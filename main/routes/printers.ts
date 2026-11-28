@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { getDatabase, now, attachEffectiveAddons, isKotPrintingEnabled, parseItemJson } from '../db';
 import { getOrderWithItems } from './bills';
 import { randomUUID } from 'node:crypto';
-import { printViaNetwork, printViaUSB, buildTestPage, printReceiptDetailed, printKOTDetailed, detectConnectedPrinters, prepareReceipt, escPosToText } from '../printers/thermal';
+import { printViaNetwork, printViaUSB, buildTestPage, printReceiptDetailed, printKOTDetailed, detectConnectedPrinters, prepareReceipt, escPosToText, openCashDrawer } from '../printers/thermal';
 import { BILL_LANGUAGE_POLICY_KEY, KOT_LANGUAGE_POLICY_KEY, parseStoredLanguagePolicy } from '../lib/print-language-settings';
 import {
   resolveKotLanguage,
@@ -281,19 +281,32 @@ router.post('/open-drawer', requireRole(...ROLE_ACCESS.ownerManagerCashier), asy
     const userId = (req as any).user?.userId || null;
     const userRole = (req as any).user?.role || null;
     const reason = req.body?.reason || 'No-sale manual drawer open';
+    const printerId = req.body?.printer_id;
+    const drawerPin = typeof req.body?.drawer_pin === 'number' ? req.body.drawer_pin : undefined;
+
+    const kickResult = await openCashDrawer(printerId, drawerPin, getHttpRequestSignal(req));
 
     recordAudit(db, {
       actor_user_id: userId,
       actor_role: userRole,
       action: 'cash_drawer_open',
       entity_type: 'cash_drawer',
-      entity_id: 'drawer-primary',
-      reason,
+      entity_id: printerId ? `drawer-${printerId}` : 'drawer-primary',
+      reason: kickResult.ok ? reason : `${reason} (hardware failed: ${kickResult.detail || 'unknown'})`,
       ip: req.ip || null,
       severity: 'warning',
     });
 
-    res.json({ success: true, message: 'Cash drawer opened' });
+    if (!kickResult.ok) {
+      return res.status(502).json({ success: false, error: kickResult.detail || 'Failed to kick cash drawer', detail: kickResult.detail });
+    }
+
+    res.json({
+      success: true,
+      message: 'Cash drawer opened',
+      printer_name: kickResult.printerName,
+      ...(kickResult.webusb ? { webusb: true, raw_command_base64: kickResult.rawCommandBase64 } : {}),
+    });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Internal server error' });
   }
@@ -652,8 +665,9 @@ router.post('/print-kot', requireRole(...ROLE_ACCESS.ownerManagerCashier), async
     let success = true;
     const warnings: NonNullable<Awaited<ReturnType<typeof printKOTDetailed>>['warnings']> = [];
     let failure: Awaited<ReturnType<typeof printKOTDetailed>> | null = null;
+    const includeHeld = req.body?.include_held === true;
     const kotSourceItems = (Array.isArray(items) ? items : orderItems)
-      .filter((item: any) => isKotItemPending(item?.status));
+      .filter((item: any) => isKotItemPending(item?.status) && (includeHeld || item?.firing_status !== 'held'));
 
     if (stationName) {
       const station = stationName || 'Kitchen';
@@ -682,6 +696,43 @@ router.post('/print-kot', requireRole(...ROLE_ACCESS.ownerManagerCashier), async
     console.error('[Print KOT] Error:', error);
     console.error("[API] Internal error:", error);
     res.status(500).json({ error: "Internal server error" });
+  }
+}));
+
+// POST /api/printers/print-void-kot — print Void KOT ticket for voided items
+router.post('/print-void-kot', requireRole(...ROLE_ACCESS.sales), asyncHandler(async (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    if (!isKotPrintingEnabled()) {
+      return res.json({ success: true, skipped: true, warnings: [] });
+    }
+    const { orderId, itemIds } = req.body || {};
+    if (!orderId) return res.status(400).json({ error: 'orderId is required' });
+    const order = getOrderWithItems(db, Number(orderId)) as any;
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+
+    const allItems = db.prepare("SELECT * FROM order_items WHERE order_id = ? AND status = 'voided'").all(orderId) as any[];
+    const voidedItems = Array.isArray(itemIds) && itemIds.length > 0
+      ? allItems.filter((it) => itemIds.includes(it.id))
+      : allItems;
+    if (voidedItems.length === 0) {
+      return res.json({ success: true, skipped: true, warnings: [] });
+    }
+
+    const formattedVoidItems = voidedItems.map((it) => ({
+      ...parseItemJson(it),
+      status: 'pending',
+      product_name: `[VOID] ${it.product_name}`,
+    }));
+    const groups = routeItemsToStations(db, formattedVoidItems).filter((g) => g.items.length > 0);
+    let success = true;
+    for (const group of groups) {
+      const result = await printKOTDetailed(order, group.items, `VOID - ${group.stationName}`, false, group.printer || undefined, getHttpRequestSignal(req));
+      success = success && result.ok;
+    }
+    res.json({ success });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
   }
 }));
 

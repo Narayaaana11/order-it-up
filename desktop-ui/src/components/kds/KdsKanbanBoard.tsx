@@ -233,6 +233,11 @@ function KanbanOrderCard({
             {order.table?.name && (
               <Badge variant="secondary" className="text-xs font-semibold">{t('tableLabel', { name: order.table.name })}</Badge>
             )}
+            {(order as any).is_rush ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-black bg-red-600 text-white tracking-wider shadow-sm animate-pulse">
+                RUSH
+              </span>
+            ) : null}
           </div>
           {/* Timer — large and urgent-colored when old */}
           <ElapsedTimeBadge dateStr={order.created_at} />

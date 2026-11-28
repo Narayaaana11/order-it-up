@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import QRCode from 'qrcode';
 import { Router, Request, Response } from 'express';
 import {
@@ -1493,8 +1493,17 @@ router.post('/:id/split-check', requireRole(...ROLE_ACCESS.ownerManagerCashier),
   try {
     const db = getDatabase();
     if (getSettingValue('split_checks_enabled') !== 'true') return res.status(403).json({ error: 'Split checks are not enabled' });
+    const splitType: 'items' | 'equal' | 'seat' =
+      req.body?.split_type === 'equal' ? 'equal' : req.body?.split_type === 'seat' ? 'seat' : 'items';
+    const splitCount = Number(req.body?.split_count || 0);
     const checks = req.body?.checks;
-    if (!Array.isArray(checks) || checks.length < 2 || checks.length > 20) return res.status(400).json({ error: 'Create between 2 and 20 guest checks' });
+    if (splitType === 'equal') {
+      if (!Number.isInteger(splitCount) || splitCount < 2 || splitCount > 20) {
+        return res.status(400).json({ error: 'split_count must be between 2 and 20 for equal split' });
+      }
+    } else if (splitType === 'items') {
+      if (!Array.isArray(checks) || checks.length < 2 || checks.length > 20) return res.status(400).json({ error: 'Create between 2 and 20 guest checks' });
+    }
 
     const result = withTxn(() => {
       const txnSource = db.prepare('SELECT * FROM bills WHERE id = ?').get(req.params.id) as any;
@@ -1511,33 +1520,59 @@ router.post('/:id/split-check', requireRole(...ROLE_ACCESS.ownerManagerCashier),
       const txnItemById = new Map(txnActiveItems.map((item) => [Number(item.id), item]));
       const txnAssigned = new Map<number, number>();
 
-      const txnNormalized = checks.map((check: any, index: number) => {
-        const label = String(check?.label || `Guest ${index + 1}`).trim().slice(0, 40) || `Guest ${index + 1}`;
-        if (!Array.isArray(check?.items) || check.items.length === 0) throw Object.assign(new Error(`${label} must contain at least one item`), { statusCode: 400 });
-        const seenItems = new Set<number>();
-        const items = check.items.map((entry: any) => {
-          const itemId = Number(entry?.order_item_id);
-          const quantity = Number(entry?.quantity);
-          const item = txnItemById.get(itemId);
-          if (!item || !Number.isSafeInteger(quantity) || quantity < 1) throw Object.assign(new Error(`Invalid item allocation in ${label}`), { statusCode: 400 });
-          if (seenItems.has(itemId)) throw Object.assign(new Error(`${label} contains the same item more than once`), { statusCode: 400 });
-          seenItems.add(itemId);
-          txnAssigned.set(itemId, (txnAssigned.get(itemId) || 0) + quantity);
-          return { item, quantity };
+      let txnNormalized: { label: string; items: { item: any; quantity: number }[] }[];
+      if (splitType === 'equal') {
+        txnNormalized = Array.from({ length: splitCount }, (_, index) => ({
+          label: `Guest ${index + 1}`,
+          items: index === 0 ? txnActiveItems.map((item) => ({ item, quantity: Number(item.quantity) })) : [],
+        }));
+      } else if (splitType === 'seat') {
+        const seatMap = new Map<number, any[]>();
+        for (const item of txnActiveItems) {
+          const seat = Number.isInteger(item.seat_number) && item.seat_number >= 1 ? Number(item.seat_number) : 0;
+          if (!seatMap.has(seat)) seatMap.set(seat, []);
+          seatMap.get(seat)!.push(item);
+        }
+        if (seatMap.size < 2 || seatMap.size > 20) {
+          throw Object.assign(new Error('Items must be assigned to between 2 and 20 seats to split by seat'), { statusCode: 400 });
+        }
+        txnNormalized = Array.from(seatMap.entries())
+          .sort(([a], [b]) => a - b)
+          .map(([seat, seatItems]) => ({
+            label: seat === 0 ? 'Shared' : `Seat ${seat}`,
+            items: seatItems.map((item) => ({ item, quantity: Number(item.quantity) })),
+          }));
+      } else {
+        txnNormalized = checks.map((check: any, index: number) => {
+          const label = String(check?.label || `Guest ${index + 1}`).trim().slice(0, 40) || `Guest ${index + 1}`;
+          if (!Array.isArray(check?.items) || check.items.length === 0) throw Object.assign(new Error(`${label} must contain at least one item`), { statusCode: 400 });
+          const seenItems = new Set<number>();
+          const items = check.items.map((entry: any) => {
+            const itemId = Number(entry?.order_item_id);
+            const quantity = Number(entry?.quantity);
+            const item = txnItemById.get(itemId);
+            if (!item || !Number.isSafeInteger(quantity) || quantity < 1) throw Object.assign(new Error(`Invalid item allocation in ${label}`), { statusCode: 400 });
+            if (seenItems.has(itemId)) throw Object.assign(new Error(`${label} contains the same item more than once`), { statusCode: 400 });
+            seenItems.add(itemId);
+            txnAssigned.set(itemId, (txnAssigned.get(itemId) || 0) + quantity);
+            return { item, quantity };
+          });
+          return { label, items };
         });
-        return { label, items };
-      });
 
-      for (const item of txnActiveItems) {
-        if ((txnAssigned.get(Number(item.id)) || 0) !== Number(item.quantity)) {
-          throw Object.assign(new Error(`Allocate all ${item.quantity} × ${item.product_name}`), { statusCode: 400 });
+        for (const item of txnActiveItems) {
+          if ((txnAssigned.get(Number(item.id)) || 0) !== Number(item.quantity)) {
+            throw Object.assign(new Error(`Allocate all ${item.quantity} × ${item.product_name}`), { statusCode: 400 });
+          }
         }
       }
 
       const groupId = randomUUID();
-      const weights = txnNormalized.map((check: { items: { item: any; quantity: number }[] }) =>
-        check.items.reduce((sum: number, entry: { item: any; quantity: number }) => sum + Number(entry.item.total || entry.item.subtotal || 0) * entry.quantity / Number(entry.item.quantity), 0)
-      );
+      const weights = splitType === 'equal'
+        ? Array(splitCount).fill(1)
+        : txnNormalized.map((check: { items: { item: any; quantity: number }[] }) =>
+            check.items.reduce((sum: number, entry: { item: any; quantity: number }) => sum + Number(entry.item.total || entry.item.subtotal || 0) * entry.quantity / Number(entry.item.quantity), 0)
+          );
 
       const tenantCurrency = getTenantCurrency();
       const minorFactor = getCurrencyMinorUnitFactor(tenantCurrency);
@@ -1649,12 +1684,14 @@ interface PaymentInput {
   payment_method_id?: number;
   amount?: number | string | null;
   transaction_id?: string;
+  gift_card_code?: string;
+  house_account_id?: string;
   notes?: string;
 }
 
 // A payment request is prepared and fully validated before any ledger or bill
 // writes. Both endpoints use this one atomic path.
-const PAYMENT_METHODS = new Set(['cash', 'card', 'wallet']);
+const PAYMENT_METHODS = new Set(['cash', 'card', 'wallet', 'gift_card', 'house_account']);
 const MAX_PAYMENT_LINES = 100;
 const MAX_PAYMENT_METADATA_BYTES = 8192;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
@@ -1869,6 +1906,8 @@ function preparePaymentBatch(
       ...(payment.payment_method_id !== undefined ? { payment_method_id: payment.payment_method_id } : {}),
     };
     if (payment.transaction_id !== undefined) normalizedPayment.transaction_id = payment.transaction_id;
+    if (payment.gift_card_code !== undefined) normalizedPayment.gift_card_code = payment.gift_card_code;
+    if (payment.house_account_id !== undefined) normalizedPayment.house_account_id = payment.house_account_id;
     if (payment.notes !== undefined) normalizedPayment.notes = payment.notes;
     return {
       payment: normalizedPayment,
@@ -1976,10 +2015,39 @@ function applyPaymentBatch(
   }));
   let walletDebited = false;
   for (const line of prepared) {
-    if (line.payment.method !== 'wallet' || line.amountCents <= 0) continue;
-    const pointsSpent = line.amountCents / minorFactor * LOYALTY_REDEMPTION_RATE;
-    db.prepare(`INSERT INTO loyalty_ledger (customer_id, bill_id, type, amount, description, created_at, updated_at) VALUES (?, ?, 'debit', ?, ?, ?, ?)`).run(effectiveCustomerId, bill.id, pointsSpent, `Payment for bill ${bill.bill_number}`, now(), now());
-    walletDebited = true;
+    if (line.payment.method === 'wallet' && line.amountCents > 0) {
+      const pointsSpent = line.amountCents / minorFactor * LOYALTY_REDEMPTION_RATE;
+      db.prepare(`INSERT INTO loyalty_ledger (customer_id, bill_id, type, amount, description, created_at, updated_at) VALUES (?, ?, 'debit', ?, ?, ?, ?)`).run(effectiveCustomerId, bill.id, pointsSpent, `Payment for bill ${bill.bill_number}`, now(), now());
+      walletDebited = true;
+    } else if (line.payment.method === 'gift_card' && line.amountCents > 0) {
+      const code = String(line.payment.gift_card_code || line.payment.transaction_id || '').trim().toUpperCase();
+      if (!code) throw Object.assign(new Error('gift_card_code is required for gift_card payment'), { statusCode: 400 });
+      const card = db.prepare('SELECT * FROM gift_cards WHERE UPPER(code) = ?').get(code) as any;
+      if (!card) throw Object.assign(new Error('Gift card not found'), { statusCode: 404 });
+      if (card.status !== 'active') throw Object.assign(new Error('Gift card is not active'), { statusCode: 409 });
+      if (Number(card.current_balance_cents) < line.amountCents) {
+        throw Object.assign(new Error('Insufficient gift card balance'), { statusCode: 409 });
+      }
+      const nextBal = Number(card.current_balance_cents) - line.amountCents;
+      const nextStatus = nextBal === 0 ? 'redeemed' : 'active';
+      db.prepare('UPDATE gift_cards SET current_balance_cents = ?, status = ?, updated_at = ? WHERE id = ?')
+        .run(nextBal, nextStatus, now(), card.id);
+      db.prepare(`INSERT INTO gift_card_transactions (id, gift_card_id, type, amount_cents, bill_id, created_at) VALUES (?, ?, 'redeem', ?, ?, ?)`)
+        .run(`gct_${randomUUID()}`, card.id, line.amountCents, bill.id, now());
+    } else if (line.payment.method === 'house_account' && line.amountCents > 0) {
+      const accountId = String(line.payment.house_account_id || line.payment.transaction_id || '').trim();
+      if (!accountId) throw Object.assign(new Error('house_account_id is required for house_account payment'), { statusCode: 400 });
+      const acct = db.prepare('SELECT * FROM house_accounts WHERE id = ?').get(accountId) as any;
+      if (!acct) throw Object.assign(new Error('House account not found'), { statusCode: 404 });
+      if (acct.status !== 'active') throw Object.assign(new Error('House account is not active'), { statusCode: 409 });
+      const nextBal = Number(acct.current_balance_cents) + line.amountCents;
+      if (Number(acct.credit_limit_cents) > 0 && nextBal > Number(acct.credit_limit_cents)) {
+        throw Object.assign(new Error('House account credit limit exceeded'), { statusCode: 409 });
+      }
+      db.prepare('UPDATE house_accounts SET current_balance_cents = ?, updated_at = ? WHERE id = ?').run(nextBal, now(), acct.id);
+      db.prepare(`INSERT INTO house_account_transactions (id, account_id, type, amount_cents, bill_id, reference, created_at) VALUES (?, ?, 'charge', ?, ?, ?, ?)`)
+        .run(`hat_${randomUUID()}`, acct.id, line.amountCents, bill.id, bill.bill_number, now());
+    }
   }
   const allPayments = existingPayments.concat(newPayments);
   const changedAt = now();
@@ -2472,6 +2540,25 @@ router.post('/:id/upi-reconcile', requireRole(...ROLE_ACCESS.ownerManagerCashier
 
 // POST /api/bills/upi-webhook - Webhook / Soundbox payment reconciliation
 router.post('/upi-webhook', asyncHandler(async (req: Request, res: Response) => {
+  const callerRole = (req as any).user?.role;
+  const hasCashierAuth = typeof callerRole === 'string' && (ROLE_ACCESS.ownerManagerCashier as readonly string[]).includes(callerRole);
+
+  if (!hasCashierAuth) {
+    const secret = process.env.UPI_WEBHOOK_SECRET || getSettingValue('upi_webhook_secret') || '';
+    const sigHeader = String(req.headers['x-webhook-signature'] || req.headers['x-upi-signature'] || '');
+    if (!secret || !sigHeader) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized: webhook signature or authenticated session required' });
+    }
+    const rawPayload = (req as any).rawBody ? String((req as any).rawBody) : JSON.stringify(req.body || {});
+    const expected = createHmac('sha256', secret).update(rawPayload).digest('hex');
+    const normalizedSig = sigHeader.replace(/^sha256=/i, '').trim();
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    const actualBuf = Buffer.from(normalizedSig, 'utf8');
+    if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+      return res.status(403).json({ ok: false, error: 'Invalid webhook signature' });
+    }
+  }
+
   const { bill_id, bill_number, tr, amount, utr, payer_vpa, status = 'SUCCESS', soundbox_id } = req.body || {};
 
   const result = reconcileUpiPayment({
@@ -2515,6 +2602,25 @@ router.get('/tips/summary', requireRole(...ROLE_ACCESS.ownerManagerCashier), (re
     res.json({ ok: true, summary });
   } catch (error: any) {
     res.status(error.statusCode || 500).json({ error: error.message || 'Failed to get tip summary' });
+  }
+});
+
+// Post-payment tip adjustment
+router.post('/:id/tip-adjust', requireRole(...ROLE_ACCESS.ownerManagerCashier), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const tipAmount = Number(req.body?.tip_amount);
+    if (!Number.isFinite(tipAmount) || tipAmount < 0) {
+      return res.status(400).json({ error: 'tip_amount must be a non-negative number' });
+    }
+    const bill = db.prepare('SELECT * FROM bills WHERE id = ?').get(req.params.id) as any;
+    if (!bill) return res.status(404).json({ error: 'Bill not found' });
+    const method = typeof req.body?.tip_payment_method === 'string' ? req.body.tip_payment_method : (bill.tip_payment_method || 'card');
+    db.prepare('UPDATE bills SET tip_amount = ?, tip_payment_method = ?, updated_at = ? WHERE id = ?')
+      .run(tipAmount, method, now(), bill.id);
+    res.json({ ok: true, bill: parseRowJson(db.prepare('SELECT * FROM bills WHERE id = ?').get(bill.id)) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to adjust tip' });
   }
 });
 

@@ -8,6 +8,11 @@ import { CreditCard, Trash2, RotateCcw, Clock, MessageCircle, Printer, XCircle, 
 import toast from 'react-hot-toast';
 import PaymentModal from '@/components/pos/PaymentModal';
 import CreateCustomerModal from '@/components/pos/CreateCustomerModal';
+import { DeliveryDispatchModal } from '@/components/orders/DeliveryDispatchModal';
+import { CancelOrderModal } from '@/components/orders/CancelOrderModal';
+import { VoidOrderItemModal } from '@/components/orders/VoidOrderItemModal';
+import { OrderDiscountModal } from '@/components/orders/OrderDiscountModal';
+import { AddOrderItemsModal } from '@/components/orders/AddOrderItemsModal';
 import { shareBillViaWhatsApp, sendBillViaOTU } from '@/lib/whatsapp-share';
 import { useConfirm } from '@/hooks/use-confirm';
 import type { OrderItem, Table, Product, Customer } from '@/lib/types';
@@ -122,6 +127,7 @@ interface DiscountModal {
 }
 
 export default function OrdersPage() {
+  const [showDeliveryDispatch, setShowDeliveryDispatch] = useState(false);
   const { currentTenant, user } = useAuthStore();
   const { printBill } = usePrinterStore();
   const heldOrdersStore = useHeldOrdersStore();
@@ -1026,6 +1032,10 @@ export default function OrdersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold text-foreground">{tNav('orders')}</h1>
+          <Button type="button" size="sm" variant="outline" onClick={() => setShowDeliveryDispatch(true)}>
+            <Bike size={14} className="me-1.5" /> Delivery Dispatch
+          </Button>
+          <DeliveryDispatchModal open={showDeliveryDispatch} onClose={() => setShowDeliveryDispatch(false)} />
           {/* View mode toggle */}
           <div className="flex items-center bg-card border border-border rounded-lg p-0.5">
             <button
@@ -1662,6 +1672,25 @@ export default function OrdersPage() {
                                   <Ban size={14} />
                                 </button>
                               )}
+                              {!['cancelled', 'voided', 'void_adjustment', 'refunded'].includes(item.status) && isOwnerOrManager && !paid && !(item as any).is_comp && (
+                                <button
+                                  onClick={async () => {
+                                    const reason = window.prompt(`Comp reason for ${item.product_name}:`);
+                                    if (!reason?.trim()) return;
+                                    try {
+                                      await api.post(`/orders/${order.id}/items/${item.id}/comp`, { comp_reason: reason.trim() });
+                                      toast.success('Item comped');
+                                      void fetchOrders();
+                                    } catch (err: any) {
+                                      toast.error(err?.response?.data?.error || 'Failed to comp item');
+                                    }
+                                  }}
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold border border-amber-300 text-amber-700 hover:bg-amber-50"
+                                  title="Comp Item (100%)"
+                                >
+                                  COMP
+                                </button>
+                              )}
                             </div>
                           </div>
                           {item.addons && item.addons.length > 0 && (
@@ -1882,373 +1911,58 @@ export default function OrdersPage() {
         </div>
       )}
 
-      {/* Cancel Order Modal */}
       {cancelModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-card rounded-xl shadow-xl p-6 w-full max-w-sm mx-4">
-            <h2 className="text-lg font-bold text-foreground mb-4">{tOrders('cancel')} #<Ltr>{cancelModal.order.order_number}</Ltr></h2>
-
-            <div className="space-y-4">
-              <div>
-                <label htmlFor="cancelReason" className="block text-sm font-medium text-foreground mb-1">
-                  {tCommon('reasonOptional')}
-                </label>
-                <input
-                  id="cancelReason"
-                  type="text"
-                  value={cancelModal.reason}
-                  onChange={(e) => updateCancelModal({ reason: e.target.value })}
-                  placeholder={tOrders('cancelReason')}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                />
-              </div>
-
-              {cancelModal.order.type === 'dine_in' && cancelModal.order.table && (
-                <div className="flex items-center gap-2">
-                  <input
-                    id="freeTable"
-                    type="checkbox"
-                    checked={cancelModal.freeTable}
-                    onChange={(e) => updateCancelModal({ freeTable: e.target.checked })}
-                    className="h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-500"
-                  />
-                  <label htmlFor="freeTable" className="text-sm text-foreground">
-                    {tOrders('freeTable', { name: cancelModal.order.table.name })}
-                  </label>
-                </div>
-              )}
-
-              {(cancelModal.order.status !== 'pending' || cancelModal.order.items?.some((i) => ['preparing', 'ready', 'served', 'completed'].includes(i.status))) && (
-                <div>
-                  <label htmlFor="overridePin" className="block text-sm font-medium text-foreground mb-1">
-                    {tOrders('overridePinLabel')}
-                  </label>
-                  <input
-                    id="overridePin"
-                    type="password"
-                    value={cancelModal.overridePin}
-                    onChange={(e) => updateCancelModal({ overridePin: e.target.value })}
-placeholder={tOrders('managerPin')}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                  />
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 mt-6">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCancelModal(null)}
-              >
-                {tCommon('cancel')}
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleCancelOrder}
-                disabled={cancellingOrderId === cancelModal.order.id}
-                className="bg-red-600 hover:bg-red-700 text-white"
-              >
-                {cancellingOrderId === cancelModal.order.id ? tOrders('cancelling') : tOrders('confirmCancel')}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <CancelOrderModal
+          cancelModal={cancelModal}
+          cancellingOrderId={cancellingOrderId}
+          onUpdate={updateCancelModal}
+          onCancel={() => setCancelModal(null)}
+          onConfirm={handleCancelOrder}
+        />
       )}
 
-      {/* Void In-Progress Item Modal */}
       {voidItemModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-card rounded-xl shadow-xl p-6 w-full max-w-sm mx-4">
-            <h2 className="text-lg font-bold text-foreground mb-1">{tOrders('voidItem')}</h2>
-            <p className="text-sm text-muted-foreground mb-4">{tOrders('voidItemConfirm', { name: voidItemModal.productName })}</p>
-
-            <div>
-              <label htmlFor="voidOverridePin" className="block text-sm font-medium text-foreground mb-1">
-                {tOrders('overridePinLabel')}
-              </label>
-              <input
-                id="voidOverridePin"
-                type="password"
-                autoFocus
-                value={voidItemModal.overridePin}
-                onChange={(e) => setVoidItemModal({ ...voidItemModal, overridePin: e.target.value })}
-                placeholder={tOrders('managerPin')}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 mt-6">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setVoidItemModal(null)}
-              >
-                {tCommon('cancel')}
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleVoidItem}
-                disabled={voidingItem || !voidItemModal.overridePin}
-                className="bg-red-600 hover:bg-red-700 text-white"
-              >
-                {voidingItem ? tOrders('voidingItem') : tOrders('confirmVoidItem')}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <VoidOrderItemModal
+          voidItemModal={voidItemModal}
+          voidingItem={voidingItem}
+          onChangePin={(overridePin) => setVoidItemModal({ ...voidItemModal, overridePin })}
+          onCancel={() => setVoidItemModal(null)}
+          onConfirm={handleVoidItem}
+        />
       )}
 
-      {/* Discount Modal */}
       {discountModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-card rounded-xl shadow-xl p-6 w-full max-w-sm mx-4">
-            <h2 className="text-lg font-bold text-foreground mb-4">{tOrders('applyDiscountTitle', { number: discountModal.order.order_number })}</h2>
-
-            <div className="space-y-4">
-              {/* Discount Type Toggle */}
-              <div className="flex rounded-lg overflow-hidden border border-border">
-                {isDiscountTypeAllowed(discountMode, 'percentage') && (
-                  <button
-                    onClick={() => updateDiscountModal({ type: 'percentage', value: 0 })}
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium transition-colors ${
-                      discountModal.type === 'percentage'
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-muted text-muted-foreground hover:bg-muted'
-                    }`}
-                  >
-                    <Percent size={14} />
-                    {tCommon('percentage')}
-                  </button>
-                )}
-                {isDiscountTypeAllowed(discountMode, 'amount') && (
-                  <button
-                    onClick={() => updateDiscountModal({ type: 'amount', value: 0 })}
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium transition-colors ${
-                      discountModal.type === 'amount'
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-muted text-muted-foreground hover:bg-muted'
-                    }`}
-                  >
-                    <Banknote size={14} />
-                    {tCommon('amount')}
-                  </button>
-                )}
-              </div>
-
-              {/* Discount Value */}
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  {discountModal.type === 'percentage' ? tOrders('discountPercentageLabel') : tOrders('discountAmountLabel')}
-                </label>
-                <div className="relative">
-                  <span className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">
-                    {discountModal.type === 'percentage' ? '%' : currency}
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={discountModal.type === 'percentage' ? 100 : Number(discountModal.order.total)}
-                    step={getDiscountInputStep(unitAdapter.maxDecimals, discountModal.type)}
-                    value={discountModal.value || ''}
-                    onChange={(e) => updateDiscountModal({ value: Number(e.target.value) })}
-                    placeholder={discountModal.type === 'percentage' ? '0' : unitAdapter.formatInput(0)}
-                    className="w-full ps-8 pe-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                  />
-                </div>
-              </div>
-
-              {/* Discount Reason */}
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  {tCommon('reasonOptional')}
-                </label>
-                <input
-                  type="text"
-                  value={discountModal.reason}
-                  onChange={(e) => updateDiscountModal({ reason: e.target.value })}
-                  placeholder={tOrders('discountReason')}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                />
-              </div>
-
-              {/* Preview */}
-              <div className="bg-muted rounded-lg p-3 space-y-1.5">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">{tCommon('subtotal')}</span>
-                  <span className="text-foreground">{fmt(Number(discountModal.order.subtotal))}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">{tCommon('tax')}</span>
-                  <span className="text-foreground">{fmt(Number(discountModal.order.tax_amount || 0))}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-purple-600">
-                    {tCommon('discount')}
-                    {discountModal.type === 'percentage' && discountModal.value > 0 && (
-                      <span className="text-gray-400 ms-1">{tOrders('percentOnSubtotal', { value: discountModal.value })}</span>
-                    )}
-                  </span>
-                  <span className="text-purple-600">
-                    -{fmt(
-                      discountModal.type === 'percentage'
-                        ? Number(discountModal.order.subtotal) * discountModal.value / 100
-                        : normalizedDiscountValue
-                    )}
-                  </span>
-                </div>
-                <div className="border-t border-border pt-1.5 flex justify-between text-sm font-bold">
-                  <span className="text-foreground">{tOrders('newTotal')}</span>
-                  <span className="text-foreground">
-                    {fmt(
-                      discountModal.type === 'percentage'
-                        ? Number(discountModal.order.subtotal) * (1 - discountModal.value / 100) + Number(discountModal.order.tax_amount || 0)
-                        : Number(discountModal.order.subtotal) - normalizedDiscountValue + Number(discountModal.order.tax_amount || 0)
-                    )}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {discountRequiresApproval && discountModal.value > 0 && (
-              <div className="mt-4">
-                <label className="block text-sm font-medium text-foreground mb-1">{tOrders('managerPinLabel')}</label>
-                <input
-                  type="password"
-                  value={discountPin}
-                  onChange={(e) => setDiscountPin(e.target.value)}
-placeholder={tOrders('managerPin')}
-                maxLength={6}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                />
-              </div>
-            )}
-
-            <div className="flex justify-end gap-2 mt-6">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setDiscountModal(null)}
-              >
-                {tCommon('cancel')}
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleApplyDiscount}
-                disabled={discountModal.value <= 0}
-                className="bg-purple-600 hover:bg-purple-700 text-white"
-              >
-                <Percent size={14} className="me-1.5" />
-                {tOrders('applyDiscount')}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <OrderDiscountModal
+          discountModal={discountModal}
+          discountMode={discountMode}
+          discountRequiresApproval={discountRequiresApproval}
+          discountPin={discountPin}
+          currency={currency}
+          maxDecimals={unitAdapter.maxDecimals}
+          formatInput={unitAdapter.formatInput}
+          normalizedDiscountValue={normalizedDiscountValue}
+          onUpdate={updateDiscountModal}
+          onChangePin={setDiscountPin}
+          onCancel={() => setDiscountModal(null)}
+          onApply={handleApplyDiscount}
+        />
       )}
 
-      {/* Add Item Modal */}
       {addItemsOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-card rounded-xl shadow-xl p-6 w-full max-w-lg mx-4 max-h-[80vh] flex flex-col">
-            <h2 className="text-lg font-bold text-foreground mb-4">{tOrders('addItems')} #<Ltr>{addItemsOrder.order_number}</Ltr></h2>
-
-            {/* Search */}
-            <div className="relative mb-3">
-              <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input
-                type="text"
-                placeholder={tOrders('searchMenu')}
-                value={productSearch}
-                onChange={(e) => setProductSearch(e.target.value)}
-                className="w-full ps-9 pe-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
-              />
-            </div>
-
-            {/* Product list */}
-            <div className="flex-1 overflow-y-auto border border-border rounded-lg mb-3 max-h-48">
-              {products
-                .filter(p => !productSearch || p.name.toLowerCase().includes(productSearch.toLowerCase()))
-                .map((product: Product) => (
-                  <button
-                    key={product.id}
-                    onClick={() => handleAddItemToSelection(product)}
-                    className="w-full flex items-center justify-between px-3 py-2 hover:bg-green-50 text-start border-b border-gray-50 last:border-0 transition-colors"
-                  >
-                    <div>
-                      <span className="text-sm font-medium text-foreground">{product.name}</span>
-                      {product.price && (
-                        <span className="text-xs text-muted-foreground ms-2">{fmt(Number(product.price))}</span>
-                      )}
-                    </div>
-                    <Plus size={14} className="text-green-500" />
-                  </button>
-                ))
-              }
-              {products.filter(p => !productSearch || p.name.toLowerCase().includes(productSearch.toLowerCase())).length === 0 && (
-                <div className="px-3 py-4 text-sm text-gray-400 text-center">{tOrders('noItemsFound')}</div>
-              )}
-            </div>
-
-            {/* Selected items */}
-            {selectedItems.length > 0 && (
-              <div className="space-y-2 mb-3">
-                <p className="text-xs font-medium text-muted-foreground uppercase">{tOrders('selectedItems')}</p>
-                {selectedItems.map(item => (
-                  <div key={item.product_id} className="flex items-center gap-2 bg-muted rounded-lg p-2">
-                    <div className="flex-1 min-w-0">
-                      <span className="text-sm font-medium text-foreground truncate block">{item.product_name}</span>
-                      <input
-                        type="text"
-                        placeholder={tOrders('notesOptional')}
-                        value={item.special_instructions}
-                        maxLength={100}
-                        onChange={(e) => handleUpdateSelectionNotes(item.product_id, e.target.value.slice(0, 100))}
-                        className="w-full text-xs text-muted-foreground bg-transparent border-0 p-0 focus:outline-none placeholder:text-gray-300"
-                      />
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => handleUpdateSelectionQty(item.product_id, item.quantity - 1)}
-                        className="w-6 h-6 rounded bg-gray-200 text-muted-foreground text-xs hover:bg-gray-300"
-                      >-</button>
-                      <span className="w-6 text-center text-sm font-medium">{item.quantity}</span>
-                      <button
-                        onClick={() => handleUpdateSelectionQty(item.product_id, item.quantity + 1)}
-                        className="w-6 h-6 rounded bg-gray-200 text-muted-foreground text-xs hover:bg-gray-300"
-                      >+</button>
-                    </div>
-                    <button
-                      onClick={() => handleRemoveFromSelection(item.product_id)}
-                      className="p-1 rounded hover:bg-red-50 text-red-400 hover:text-red-600"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Actions */}
-            <div className="flex justify-end gap-2 pt-2 border-t border-border">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openAddItemsModal(null)}
-              >
-                {tCommon('cancel')}
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleSubmitAddItems}
-                disabled={selectedItems.length === 0 || addingItems}
-                className="bg-green-600 hover:bg-green-700 text-white"
-              >
-                <Plus size={14} className="me-1.5" />
-                {addingItems ? tOrders('adding') : tOrders('addItemsCount', { count: selectedItems.length })}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <AddOrderItemsModal
+          order={addItemsOrder}
+          products={products}
+          productSearch={productSearch}
+          selectedItems={selectedItems}
+          addingItems={addingItems}
+          onSearchChange={setProductSearch}
+          onAddProduct={handleAddItemToSelection}
+          onUpdateNotes={handleUpdateSelectionNotes}
+          onUpdateQty={handleUpdateSelectionQty}
+          onRemove={handleRemoveFromSelection}
+          onCancel={() => openAddItemsModal(null)}
+          onSubmit={handleSubmitAddItems}
+        />
       )}
       {createCustomerOrderId !== null && (
         <CreateCustomerModal

@@ -28,6 +28,11 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import toast from 'react-hot-toast';
+import { StockCountModal } from '@/components/inventory/StockCountModal';
+import { IngredientFormModal } from '@/components/inventory/IngredientFormModal';
+import { StockAdjustmentModal } from '@/components/inventory/StockAdjustmentModal';
+import { VendorFormModal } from '@/components/inventory/VendorFormModal';
+import { NewPurchaseOrderModal } from '@/components/inventory/NewPurchaseOrderModal';
 
 interface RawIngredient {
   id: string;
@@ -92,6 +97,7 @@ interface PurchaseOrder {
   total_amount: number;
   paid_amount: number;
   payment_status: string;
+  status?: string;
   payment_method?: string;
   notes?: string;
   created_at: string;
@@ -113,6 +119,7 @@ export default function InventoryPage() {
 
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showStockCount, setShowStockCount] = useState(false);
   const [showAddVendorModal, setShowAddVendorModal] = useState(false);
   const [showNewPoModal, setShowNewPoModal] = useState(false);
   const [editingIngredient, setEditingIngredient] = useState<RawIngredient | null>(null);
@@ -454,6 +461,12 @@ export default function InventoryPage() {
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-border/50">
+        <StockCountModal
+          open={showStockCount}
+          onClose={() => setShowStockCount(false)}
+          ingredients={ingredients}
+          onRecorded={() => { void api.get('/inventory/ingredients').then((r) => setIngredients(r.data.ingredients || [])); }}
+        />
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Inventory & Recipe Costing</h1>
@@ -468,7 +481,11 @@ export default function InventoryPage() {
 
         <div className="flex items-center gap-2">
           {activeTab === 'ingredients' && (
-            <Button
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowStockCount(true)} className="gap-1.5">
+                <Scale className="w-4 h-4" /> Physical Count
+              </Button>
+              <Button
               onClick={() => {
                 setEditingIngredient(null);
                 setForm({ name: '', unit: 'kg', current_stock: 0, minimum_stock: 5, cost_per_unit: 0 });
@@ -480,6 +497,7 @@ export default function InventoryPage() {
               <Plus className="w-4 h-4" />
               Add Ingredient
             </Button>
+            </>
           )}
           {activeTab === 'purchases' && (
             <Button
@@ -1035,7 +1053,29 @@ export default function InventoryPage() {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-muted-foreground font-mono">
-                            {formatDate(po.created_at)}
+                            <div className="flex items-center justify-between gap-2">
+                              <span>{formatDate(po.created_at)}</span>
+                              {po.status && po.status !== 'received' && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  onClick={async () => {
+                                    try {
+                                      await api.post(`/vendors/purchases/${po.id}/receive`);
+                                      toast.success('Purchase order received (GRN)');
+                                      const res = await api.get('/vendors/purchases');
+                                      setPurchases(res.data.purchases || []);
+                                    } catch (err: any) {
+                                      toast.error(err?.response?.data?.error || 'Failed to receive PO');
+                                    }
+                                  }}
+                                >
+                                  Receive
+                                </Button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1118,497 +1158,47 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {/* Add / Edit Ingredient Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border/40">
-              <h3 className="font-bold text-base">
-                {editingIngredient ? 'Edit Ingredient' : 'New Raw Ingredient'}
-              </h3>
-              <button onClick={() => setShowAddModal(false)} className="text-muted-foreground hover:text-foreground">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveIngredient} className="space-y-4 text-xs">
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Ingredient Name</label>
-                <input
-                  type="text"
-                  required
-                  value={form.name}
-                  onChange={e => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g., Cheddar Cheese, Brioche Bun, Espresso Beans"
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none text-sm"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Measurement Unit</label>
-                  <select
-                    value={form.unit}
-                    onChange={e => setForm({ ...form, unit: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  >
-                    <option value="kg">Kilograms (kg)</option>
-                    <option value="g">Grams (g)</option>
-                    <option value="l">Liters (l)</option>
-                    <option value="ml">Milliliters (ml)</option>
-                    <option value="pcs">Pieces (pcs)</option>
-                    <option value="box">Box / Pack</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Cost Per Unit</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={form.cost_per_unit}
-                    onChange={e => setForm({ ...form, cost_per_unit: Number(e.target.value) })}
-                    placeholder="e.g., 250"
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {!editingIngredient && (
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Opening Initial Stock</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={form.current_stock}
-                    onChange={e => setForm({ ...form, current_stock: Number(e.target.value) })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono focus:outline-none"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Minimum Stock Alert Threshold</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={form.minimum_stock}
-                  onChange={e => setForm({ ...form, minimum_stock: Number(e.target.value) })}
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono focus:outline-none"
-                />
-                <p className="text-[10px] text-muted-foreground">Pings when inventory falls below this quantity.</p>
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <Button type="button" variant="ghost" onClick={() => setShowAddModal(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit">
-                  {editingIngredient ? 'Save Changes' : 'Create Ingredient'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <IngredientFormModal
+          editing={Boolean(editingIngredient)}
+          form={form}
+          onChange={setForm}
+          onClose={() => setShowAddModal(false)}
+          onSubmit={handleSaveIngredient}
+        />
       )}
 
-      {/* Stock Adjustment Modal */}
       {adjustingIngredient && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-sm p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border/40">
-              <div>
-                <h3 className="font-bold text-base">Adjust Stock Level</h3>
-                <p className="text-xs text-muted-foreground">{adjustingIngredient.name}</p>
-              </div>
-              <button onClick={() => setAdjustingIngredient(null)} className="text-muted-foreground hover:text-foreground">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleStockAdjustment} className="space-y-4 text-xs">
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Adjustment Mode</label>
-                <div className="grid grid-cols-3 gap-1 bg-muted p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setAdjustForm({ ...adjustForm, adjustment_type: 'increase' })}
-                    className={`py-1.5 rounded-lg font-medium transition-all ${
-                      adjustForm.adjustment_type === 'increase' ? 'bg-background text-emerald-500 shadow-sm' : 'text-muted-foreground'
-                    }`}
-                  >
-                    + Add Stock
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAdjustForm({ ...adjustForm, adjustment_type: 'decrease' })}
-                    className={`py-1.5 rounded-lg font-medium transition-all ${
-                      adjustForm.adjustment_type === 'decrease' ? 'bg-background text-red-500 shadow-sm' : 'text-muted-foreground'
-                    }`}
-                  >
-                    - Reduce
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAdjustForm({ ...adjustForm, adjustment_type: 'set' })}
-                    className={`py-1.5 rounded-lg font-medium transition-all ${
-                      adjustForm.adjustment_type === 'set' ? 'bg-background text-blue-500 shadow-sm' : 'text-muted-foreground'
-                    }`}
-                  >
-                    = Set Exact
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">
-                  Quantity ({adjustingIngredient.unit})
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  required
-                  value={adjustForm.quantity}
-                  onChange={e => setAdjustForm({ ...adjustForm, quantity: Number(e.target.value) })}
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono text-sm focus:outline-none"
-                />
-                <p className="text-[10px] text-muted-foreground">
-                  Current Stock: {adjustingIngredient.current_stock} {adjustingIngredient.unit}
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Reason for Adjustment</label>
-                <input
-                  type="text"
-                  value={adjustForm.reason}
-                  onChange={e => setAdjustForm({ ...adjustForm, reason: e.target.value })}
-                  placeholder="e.g. Vendor delivery, Spoilage, Physical audit"
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <Button type="button" variant="ghost" onClick={() => setAdjustingIngredient(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit">
-                  Confirm Adjustment
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <StockAdjustmentModal
+          ingredient={adjustingIngredient}
+          form={adjustForm}
+          onChange={setAdjustForm}
+          onClose={() => setAdjustingIngredient(null)}
+          onSubmit={handleStockAdjustment}
+        />
       )}
 
-      {/* Add Vendor Modal */}
       {showAddVendorModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border/40">
-              <h3 className="font-bold text-base">Add New Supplier / Vendor</h3>
-              <button onClick={() => setShowAddVendorModal(false)} className="text-muted-foreground hover:text-foreground">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveVendor} className="space-y-4 text-xs">
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Vendor Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={vendorForm.name}
-                  onChange={e => setVendorForm({ ...vendorForm, name: e.target.value })}
-                  placeholder="e.g. Metro Cash & Carry, Farm Fresh Dairy"
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 text-sm focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Contact Person</label>
-                  <input
-                    type="text"
-                    value={vendorForm.contact_person}
-                    onChange={e => setVendorForm({ ...vendorForm, contact_person: e.target.value })}
-                    placeholder="e.g. Ramesh Kumar"
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Phone Number</label>
-                  <input
-                    type="text"
-                    value={vendorForm.phone}
-                    onChange={e => setVendorForm({ ...vendorForm, phone: e.target.value })}
-                    placeholder="e.g. +91 9876543210"
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Email</label>
-                  <input
-                    type="email"
-                    value={vendorForm.email}
-                    onChange={e => setVendorForm({ ...vendorForm, email: e.target.value })}
-                    placeholder="vendor@example.com"
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">GSTIN / Tax ID</label>
-                  <input
-                    type="text"
-                    value={vendorForm.gstin}
-                    onChange={e => setVendorForm({ ...vendorForm, gstin: e.target.value })}
-                    placeholder="29AAAAA0000A1Z5"
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono uppercase focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Address / Notes</label>
-                <textarea
-                  rows={2}
-                  value={vendorForm.address}
-                  onChange={e => setVendorForm({ ...vendorForm, address: e.target.value })}
-                  placeholder="Street, City, Warehouse details..."
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <Button type="button" variant="ghost" onClick={() => setShowAddVendorModal(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit">
-                  Save Vendor
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <VendorFormModal
+          form={vendorForm}
+          onChange={setVendorForm}
+          onClose={() => setShowAddVendorModal(false)}
+          onSubmit={handleSaveVendor}
+        />
       )}
 
-      {/* New Purchase Order (GRN) Modal */}
       {showNewPoModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-2xl p-6 shadow-xl space-y-4 max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-border/40 shrink-0">
-              <div>
-                <h3 className="font-bold text-base">New Purchase Order & Goods Receipt (GRN)</h3>
-                <p className="text-xs text-muted-foreground">Inward inventory stock will automatically update upon saving</p>
-              </div>
-              <button onClick={() => setShowNewPoModal(false)} className="text-muted-foreground hover:text-foreground">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSavePo} className="space-y-4 text-xs overflow-y-auto pr-1 flex-1">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Vendor *</label>
-                  <select
-                    required
-                    value={poForm.vendor_id}
-                    onChange={e => setPoForm({ ...poForm, vendor_id: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  >
-                    <option value="">Select Vendor...</option>
-                    {vendors.map(v => (
-                      <option key={v.id} value={v.id}>{v.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Supplier Invoice #</label>
-                  <input
-                    type="text"
-                    value={poForm.invoice_number}
-                    onChange={e => setPoForm({ ...poForm, invoice_number: e.target.value })}
-                    placeholder="e.g. INV-2026-904"
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Invoice Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={poForm.invoice_date}
-                    onChange={e => setPoForm({ ...poForm, invoice_date: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Items Section */}
-              <div className="space-y-2 pt-2 border-t border-border/40">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-foreground">Received Goods / Ingredients</label>
-                  <Button type="button" size="sm" variant="outline" onClick={addPoItem} className="h-7 text-xs gap-1">
-                    <Plus className="w-3.5 h-3.5" /> Add Line
-                  </Button>
-                </div>
-
-                {poForm.items.length === 0 ? (
-                  <p className="text-center py-4 text-muted-foreground border border-dashed border-border rounded-xl">
-                    No items added. Click "Add Line" to include received ingredients.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {poForm.items.map((item, idx) => {
-                      const itemSubtotal = (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
-                      const itemTotal = itemSubtotal * (1 + (Number(item.tax_rate) || 0) / 100);
-                      return (
-                        <div key={idx} className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-muted/20 border border-border/40">
-                          <select
-                            value={item.ingredient_id}
-                            onChange={e => updatePoItem(idx, { ingredient_id: e.target.value })}
-                            className="flex-1 min-w-[140px] bg-background border border-border rounded-lg px-2.5 py-1.5 focus:outline-none"
-                          >
-                            {ingredients.map(ing => (
-                              <option key={ing.id} value={ing.id}>{ing.name} ({ing.unit})</option>
-                            ))}
-                          </select>
-                          <div className="w-20">
-                            <input
-                              type="number"
-                              step="any"
-                              value={item.quantity}
-                              onChange={e => updatePoItem(idx, { quantity: Number(e.target.value) })}
-                              placeholder="Qty"
-                              className="w-full bg-background border border-border rounded-lg px-2 py-1.5 font-mono text-right focus:outline-none"
-                            />
-                          </div>
-                          <div className="w-24">
-                            <input
-                              type="number"
-                              step="any"
-                              value={item.unit_price}
-                              onChange={e => updatePoItem(idx, { unit_price: Number(e.target.value) })}
-                              placeholder="Price"
-                              className="w-full bg-background border border-border rounded-lg px-2 py-1.5 font-mono text-right focus:outline-none"
-                            />
-                          </div>
-                          <div className="w-20">
-                            <input
-                              type="number"
-                              value={item.tax_rate}
-                              onChange={e => updatePoItem(idx, { tax_rate: Number(e.target.value) })}
-                              placeholder="Tax %"
-                              className="w-full bg-background border border-border rounded-lg px-2 py-1.5 font-mono text-right focus:outline-none"
-                            />
-                          </div>
-                          <div className="w-20 text-right font-mono font-bold text-foreground">
-                            {formatCurrency(itemTotal)}
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => removePoItem(idx)}
-                            className="h-7 w-7 p-0 text-red-500 hover:text-red-600"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Payment & Totals */}
-              <div className="p-3 rounded-xl bg-muted/30 border border-border/40 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <div className="space-y-1">
-                    <label className="font-medium text-foreground">Paid Amount Now</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={poForm.paid_amount}
-                      onChange={e => setPoForm({ ...poForm, paid_amount: Number(e.target.value) })}
-                      placeholder="0"
-                      className="w-full bg-background border border-border rounded-xl px-3 py-1.5 font-mono focus:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-medium text-foreground">Payment Method</label>
-                    <select
-                      value={poForm.payment_method}
-                      onChange={e => setPoForm({ ...poForm, payment_method: e.target.value })}
-                      className="w-full bg-background border border-border rounded-xl px-3 py-1.5 focus:outline-none"
-                    >
-                      <option value="cash">Cash</option>
-                      <option value="bank_transfer">Bank Transfer / NEFT</option>
-                      <option value="upi">UPI</option>
-                      <option value="card">Card</option>
-                      <option value="cheque">Cheque</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 text-right flex flex-col justify-end">
-                  {(() => {
-                    const subtotal = poForm.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price) || 0), 0);
-                    const tax = poForm.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price) || 0) * ((Number(item.tax_rate) || 0) / 100), 0);
-                    const grandTotal = subtotal + tax;
-                    const balance = grandTotal - (Number(poForm.paid_amount) || 0);
-
-                    return (
-                      <>
-                        <div className="flex justify-between text-muted-foreground">
-                          <span>Subtotal:</span>
-                          <span className="font-mono">{formatCurrency(subtotal)}</span>
-                        </div>
-                        <div className="flex justify-between text-muted-foreground">
-                          <span>Taxes:</span>
-                          <span className="font-mono">{formatCurrency(tax)}</span>
-                        </div>
-                        <div className="flex justify-between text-sm font-bold border-t border-border/40 pt-1">
-                          <span>Grand Total:</span>
-                          <span className="font-mono text-foreground">{formatCurrency(grandTotal)}</span>
-                        </div>
-                        <div className="flex justify-between text-xs text-amber-500 font-medium">
-                          <span>Remaining Balance:</span>
-                          <span className="font-mono">{formatCurrency(Math.max(0, balance))}</span>
-                        </div>
-                      </>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Notes / Memo</label>
-                <input
-                  type="text"
-                  value={poForm.notes}
-                  onChange={e => setPoForm({ ...poForm, notes: e.target.value })}
-                  placeholder="e.g. Received batch #402, delivered via truck"
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-border/40 shrink-0">
-                <Button type="button" variant="ghost" onClick={() => setShowNewPoModal(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" className="gap-2 bg-brand hover:bg-brand-hover text-white shadow-xs">
-                  <CheckCircle2 className="w-4 h-4" /> Receive & Post GRN
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <NewPurchaseOrderModal
+          form={poForm}
+          vendors={vendors}
+          ingredients={ingredients}
+          onChange={setPoForm}
+          onAddItem={addPoItem}
+          onUpdateItem={updatePoItem}
+          onRemoveItem={removePoItem}
+          onClose={() => setShowNewPoModal(false)}
+          onSubmit={handleSavePo}
+        />
       )}
     </div>
   );

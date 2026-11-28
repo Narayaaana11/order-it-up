@@ -171,4 +171,32 @@ router.post('/wal-checkpoint', requireRole(...ROLE_ACCESS.ownerManager), asyncHa
   }
 }));
 
+// GET /api/system/sync-outbox — inspect failed/pending cloud sync outbox events
+router.get('/sync-outbox', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (_req: Request, res: Response) => {
+  const db = getDatabase();
+  const rows = db.prepare(`
+    SELECT id, event_type, entity_type, entity_id, status, attempts, last_error, next_retry_at, created_at, updated_at
+    FROM cloud_sync_outbox
+    WHERE status != 'synced'
+    ORDER BY created_at DESC LIMIT 200
+  `).all();
+  res.json({ ok: true, events: rows });
+}));
+
+// POST /api/system/sync-outbox/:id/retry — reset failed event to pending for immediate retry
+router.post('/sync-outbox/:id/retry', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (req: Request, res: Response) => {
+  const db = getDatabase();
+  const r = db.prepare("UPDATE cloud_sync_outbox SET status = 'pending', next_retry_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(req.params.id);
+  if (r.changes === 0) return res.status(404).json({ error: 'Outbox event not found' });
+  res.json({ ok: true });
+}));
+
+// DELETE /api/system/sync-outbox/:id — discard permanently stuck event
+router.delete('/sync-outbox/:id', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (req: Request, res: Response) => {
+  const db = getDatabase();
+  const r = db.prepare('DELETE FROM cloud_sync_outbox WHERE id = ?').run(req.params.id);
+  if (r.changes === 0) return res.status(404).json({ error: 'Outbox event not found' });
+  res.json({ ok: true });
+}));
+
 export const systemRoutes = router;

@@ -216,6 +216,20 @@ router.patch('/waitlist/:id/status', requireRole(...ROLE_ACCESS.ownerManagerCash
     WHERE w.id = ?
   `).get(id);
 
+  if (status === 'notified' && existing.customer_phone) {
+    try {
+      const { getStatus, sendMessage } = require('../services/whatsapp');
+      const waStatus = getStatus();
+      if (waStatus?.connected) {
+        const storeName = getSettingValue('store_name') || 'our restaurant';
+        void sendMessage({
+          to: existing.customer_phone,
+          text: `Hi ${existing.customer_name}, your table at ${storeName} is ready! Please check in at the host stand.`,
+        }).catch(() => {});
+      }
+    } catch { /* Fail gracefully if WhatsApp is not configured or offline */ }
+  }
+
   res.json({ ok: true, entry: updated });
 }));
 

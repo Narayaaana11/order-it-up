@@ -583,3 +583,80 @@ router.post('/:id/print', requireRole(...ROLE_ACCESS.owner), async (req: Request
     res.status(500).json({ error: 'Internal server error' });
   }
 });
+
+// ── Shift Cash Drawer Sessions & Paid-In / Paid-Out Movements ────────────────
+
+router.get('/sessions/current', requireRole(...ROLE_ACCESS.ownerManagerCashier), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const session = db.prepare("SELECT * FROM cash_drawer_sessions WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1").get() as any;
+    if (!session) return res.json({ session: null, movements: [] });
+    const movements = db.prepare('SELECT * FROM cash_drawer_movements WHERE session_id = ? ORDER BY created_at DESC').all(session.id);
+    res.json({ session, movements });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});
+
+router.post('/sessions/open', requireRole(...ROLE_ACCESS.ownerManagerCashier), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const existing = db.prepare("SELECT id FROM cash_drawer_sessions WHERE status = 'open' LIMIT 1").get();
+    if (existing) return res.status(409).json({ error: 'A cash drawer session is already open' });
+    const openingFloatCents = Math.max(0, Math.round(Number(req.body?.opening_float_cents) || 0));
+    const id = `cds_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const userId = (req as any).user?.userId;
+    const ts = now();
+    db.prepare(`
+      INSERT INTO cash_drawer_sessions (id, branch_id, user_id, terminal_id, opening_float_cents, status, opened_at)
+      VALUES (?, ?, ?, ?, ?, 'open', ?)
+    `).run(id, req.body?.branch_id || null, userId, req.body?.terminal_id || 'main', openingFloatCents, ts);
+    res.status(201).json({ session: db.prepare('SELECT * FROM cash_drawer_sessions WHERE id = ?').get(id) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});
+
+router.post('/movements', requireRole(...ROLE_ACCESS.ownerManagerCashier), (req: Request, res: Response) => {
+  try {
+    const { type, amount_cents, reason, session_id } = req.body || {};
+    if (!['paid_in', 'paid_out', 'safe_drop'].includes(type)) {
+      return res.status(400).json({ error: "type must be 'paid_in', 'paid_out', or 'safe_drop'" });
+    }
+    const amt = Math.round(Number(amount_cents) || 0);
+    if (!Number.isInteger(amt) || amt <= 0) {
+      return res.status(400).json({ error: 'amount_cents must be a positive integer' });
+    }
+    if (!reason || !String(reason).trim()) {
+      return res.status(400).json({ error: 'reason is required' });
+    }
+    const db = getDatabase();
+    const activeSession = session_id
+      ? db.prepare('SELECT * FROM cash_drawer_sessions WHERE id = ?').get(session_id) as any
+      : db.prepare("SELECT * FROM cash_drawer_sessions WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1").get() as any;
+
+    const id = `cdm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const userId = (req as any).user?.userId || null;
+    const ts = now();
+    db.prepare(`
+      INSERT INTO cash_drawer_movements (id, session_id, branch_id, type, amount_cents, reason, user_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, activeSession?.id || null, req.body?.branch_id || null, type, amt, String(reason).trim(), userId, ts);
+
+    recordAudit(db, {
+      actor_user_id: userId,
+      actor_role: (req as any).user?.role || null,
+      action: 'cash_drawer_open',
+      entity_type: 'cash_drawer_movement',
+      entity_id: id,
+      after_json: { type, amount_cents: amt, reason: String(reason).trim() },
+      reason: String(reason).trim(),
+      ip: req.ip || null,
+      severity: 'info',
+    });
+
+    res.status(201).json({ movement: db.prepare('SELECT * FROM cash_drawer_movements WHERE id = ?').get(id) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { Capacitor } from '@capacitor/core';
+import { getCloudApiUrl } from '@/lib/urls';
 
 let authRedirectInProgress = false;
 
@@ -14,7 +15,7 @@ function resolveCloudApiBase(): string {
   ) {
     return window.location.origin;
   }
-  return 'http://127.0.0.1:8080';
+  return getCloudApiUrl();
 }
 
 export const CLOUD_API_BASE = resolveCloudApiBase();

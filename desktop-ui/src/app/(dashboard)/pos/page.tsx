@@ -20,7 +20,8 @@ import {
 import ProductGrid from '@/components/pos/ProductGrid';
 import CartPanel from '@/components/pos/CartPanel';
 import AddonModal from '@/components/pos/AddonModal';
-import CustomerSearch from '@/components/pos/CustomerSearch';
+import { PosScreenLockModal } from '@/components/pos/PosScreenLockModal';
+import { CustomerPromptModal } from '@/components/pos/CustomerPromptModal';
 import TablePickerModal from '@/components/pos/TablePickerModal';
 import TableCheckoutModal from '@/components/pos/TableCheckoutModal';
 import PaymentModal from '@/components/pos/PaymentModal';
@@ -72,7 +73,9 @@ interface PrepaidAttempt {
 }
 
 export default function POSPage() {
-  const { currentTenant, user } = useAuthStore();
+  const { currentTenant, user, pinLogin } = useAuthStore();
+  const [autoLockMinutes, setAutoLockMinutes] = useState(0);
+  const [screenLocked, setScreenLocked] = useState(false);
   const isRestaurant = (currentTenant?.business_type ?? 'restaurant') === 'restaurant';
   const cart = useCartStore();
   const heldOrders = useHeldOrdersStore();
@@ -302,6 +305,65 @@ export default function POSPage() {
     document.addEventListener('fullscreenchange', syncFullscreen);
     return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
+
+  // Multi-terminal LAN sync: poll table state every 10s and support fast POS keyboard shortcuts.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void api.get('/tables').then((res) => {
+          if (Array.isArray(res.data?.tables)) setTables(res.data.tables);
+        }).catch(() => {});
+      }
+    }, 10_000);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowTablePicker(false);
+        setCheckoutTable(null);
+        setEditingCartItem(null);
+      } else if (e.key === 'F8') {
+        e.preventDefault();
+        void api.post('/printers/open-drawer', { reason: 'F8 shortcut drawer open' })
+          .then(() => toast.success('Cash drawer opened'))
+          .catch((err: any) => toast.error(err?.response?.data?.error || 'Could not open cash drawer'));
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        const input = document.querySelector<HTMLInputElement>('input[type="search"], input[placeholder*="Search" i]');
+        input?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  // Optional POS inactivity auto-lock (configured via settings.pos_auto_lock_minutes)
+  useEffect(() => {
+    api.get('/settings/pos_auto_lock_minutes')
+      .then((res) => {
+        const mins = Number(res.data?.setting?.value || 0);
+        if (Number.isFinite(mins) && mins > 0) setAutoLockMinutes(mins);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (autoLockMinutes <= 0 || screenLocked) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setScreenLocked(true), autoLockMinutes * 60_000);
+    };
+    resetTimer();
+    const events = ['pointerdown', 'keydown'] as const;
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [autoLockMinutes, screenLocked]);
 
   const toggleFullscreen = useCallback(async () => {
     if (typeof window === 'undefined') return;
@@ -1004,6 +1066,11 @@ export default function POSPage() {
 
   return (
     <>
+      <PosScreenLockModal
+        open={screenLocked}
+        pinLogin={pinLogin}
+        onUnlocked={() => setScreenLocked(false)}
+      />
       {supportError && (
         <div className="fixed bottom-4 start-4 z-50 w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-red-200 bg-card p-4 shadow-xl">
           {sentTicketId ? (
@@ -1183,20 +1250,10 @@ export default function POSPage() {
         />
       )}
 
-      {showCustomerPrompt && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-card rounded-2xl p-5 w-full max-w-sm">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-lg font-bold">{t('selectCustomer')}</h3>
-              <button onClick={() => setShowCustomerPrompt(false)} className="touch-target rounded-full text-gray-400 hover:text-muted-foreground active:bg-muted" aria-label={t('close')}>
-                <X size={20} />
-              </button>
-            </div>
-            <p className="text-sm text-muted-foreground mb-4">{t('customerRequiredBeforeOrder')}</p>
-            <CustomerSearch onSelected={() => setShowCustomerPrompt(false)} />
-          </div>
-        </div>
-      )}
+      <CustomerPromptModal
+        open={showCustomerPrompt}
+        onClose={() => setShowCustomerPrompt(false)}
+      />
 
       {ConfirmDialog}
 

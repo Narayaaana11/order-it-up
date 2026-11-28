@@ -13,6 +13,7 @@ export function SplitCheckModal({ bill, order, onClose, onSplit }: { bill: Bill;
   const t = useTranslations('pos');
   const tCommon = useTranslations('common');
   const fmt = useFormatCurrency();
+  const [splitType, setSplitType] = useState<'items' | 'equal' | 'seat'>('items');
   const items = (order.items || []).filter((item) => !['cancelled', 'voided', 'void_adjustment'].includes(item.status));
   const initialCount = Math.min(8, Math.max(2, order.guest_count || 2));
   const [count, setCount] = useState(initialCount);
@@ -40,6 +41,26 @@ export function SplitCheckModal({ bill, order, onClose, onSplit }: { bill: Bill;
   const totals = useMemo(() => Array.from({ length: count }, (_, checkIndex) => items.reduce((sum, item) => sum + Number(item.total) * (allocations[item.id]?.[checkIndex] || 0) / item.quantity, 0)), [allocations, count, items]);
 
   const submit = async () => {
+    if (splitType === 'equal') {
+      setSaving(true);
+      try {
+        const { data } = await api.post(`/bills/${bill.id}/split-check`, { split_type: 'equal', split_count: count });
+        onSplit(data.bills);
+      } catch (err: any) {
+        toast.error(err?.response?.data?.error || t('splitCheckFailed'));
+      } finally { setSaving(false); }
+      return;
+    }
+    if (splitType === 'seat') {
+      setSaving(true);
+      try {
+        const { data } = await api.post(`/bills/${bill.id}/split-check`, { split_type: 'seat' });
+        onSplit(data.bills);
+      } catch (err: any) {
+        toast.error(err?.response?.data?.error || t('splitCheckFailed'));
+      } finally { setSaving(false); }
+      return;
+    }
     const invalid = items.some((item) => (allocations[item.id] || []).reduce((sum, value) => sum + value, 0) !== item.quantity)
       || Array.from({ length: count }, (_, check) => items.every((item) => !(allocations[item.id]?.[check] > 0))).some(Boolean);
     if (invalid) return toast.error(t('allocateAllItems'));
@@ -52,7 +73,7 @@ export function SplitCheckModal({ bill, order, onClose, onSplit }: { bill: Bill;
           return quantity > 0 ? [{ order_item_id: item.id, quantity }] : [];
         }),
       }));
-      const { data } = await api.post(`/bills/${bill.id}/split-check`, { checks });
+      const { data } = await api.post(`/bills/${bill.id}/split-check`, { split_type: 'items', checks });
       onSplit(data.bills);
     } catch {
       toast.error(t('splitCheckFailed'));
@@ -61,8 +82,20 @@ export function SplitCheckModal({ bill, order, onClose, onSplit }: { bill: Bill;
 
   return <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[70] p-4"><div className="bg-card rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col">
     <div className="p-5 border-b flex items-center justify-between"><div><h2 className="text-lg font-bold">{t('splitCheck')}</h2><p className="text-sm text-muted-foreground">{t('splitCheckHint')}</p></div><button onClick={onClose}><X size={20} /></button></div>
-    <div className="p-5 border-b flex items-center gap-3"><span className="text-sm text-muted-foreground">{t('numberOfChecks')}</span><button onClick={() => resize(count - 1)} className="size-7 rounded-full bg-muted flex items-center justify-center"><Minus size={13} /></button><strong>{count}</strong><button onClick={() => resize(count + 1)} className="size-7 rounded-full bg-muted flex items-center justify-center"><Plus size={13} /></button></div>
-    <div className="overflow-auto p-5"><table className="w-full text-sm"><thead><tr><th className="text-start p-2 sticky start-0 bg-card">{t('items')}</th>{Array.from({ length: count }, (_, i) => <th key={i} className="p-2 min-w-28"><input value={labels[i]} onChange={(e) => setLabels((old) => old.map((label, n) => n === i ? e.target.value.slice(0, 40) : label))} className="w-full text-center border rounded px-2 py-1" /></th>)}</tr></thead><tbody>{items.map((item: OrderItem) => <tr key={item.id} className="border-t"><td className="p-2 sticky start-0 bg-card"><div className="font-medium">{item.product_name}</div><div className="text-xs text-gray-400">{item.quantity} × {fmt(Number(item.total) / item.quantity)}</div></td>{Array.from({ length: count }, (_, i) => <td key={i} className="p-2"><input type="number" min="0" max={item.quantity} value={allocations[item.id]?.[i] || 0} onChange={(e) => { const value = Math.min(item.quantity, Math.max(0, Number(e.target.value) || 0)); setAllocations((old) => ({ ...old, [item.id]: old[item.id].map((qty, n) => n === i ? value : qty) })); }} className="w-full text-center border rounded px-2 py-1" /></td>)}</tr>)}</tbody><tfoot><tr className="border-t font-semibold"><td className="p-2">{t('estimatedItemsTotal')}</td>{totals.map((total, i) => <td key={i} className="p-2 text-center">{fmt(total)}</td>)}</tr></tfoot></table></div>
+    <div className="px-5 pt-3 flex gap-2 border-b bg-muted/30">
+      {([['items', 'By Item'], ['equal', 'Equal Split'], ['seat', 'By Seat']] as const).map(([mode, label]) => (
+        <button key={mode} type="button" onClick={() => setSplitType(mode)} className={`px-3 py-2 text-sm font-semibold border-b-2 ${splitType === mode ? 'border-brand text-brand' : 'border-transparent text-muted-foreground'}`}>{label}</button>
+      ))}
+    </div>
+    {splitType !== 'seat' && (
+      <div className="p-5 border-b flex items-center gap-3"><span className="text-sm text-muted-foreground">{t('numberOfChecks')}</span><button onClick={() => resize(count - 1)} className="size-7 rounded-full bg-muted flex items-center justify-center"><Minus size={13} /></button><strong>{count}</strong><button onClick={() => resize(count + 1)} className="size-7 rounded-full bg-muted flex items-center justify-center"><Plus size={13} /></button>{splitType === 'equal' && <span className="ms-auto text-sm font-semibold">≈ {fmt(Number(bill.total || 0) / count)} / guest</span>}</div>
+    )}
+    {splitType === 'items' && (
+      <div className="overflow-auto p-5"><table className="w-full text-sm"><thead><tr><th className="text-start p-2 sticky start-0 bg-card">{t('items')}</th>{Array.from({ length: count }, (_, i) => <th key={i} className="p-2 min-w-28"><input value={labels[i]} onChange={(e) => setLabels((old) => old.map((label, n) => n === i ? e.target.value.slice(0, 40) : label))} className="w-full text-center border rounded px-2 py-1" /></th>)}</tr></thead><tbody>{items.map((item: OrderItem) => <tr key={item.id} className="border-t"><td className="p-2 sticky start-0 bg-card"><div className="font-medium">{item.product_name}</div><div className="text-xs text-gray-400">{item.quantity} × {fmt(Number(item.total) / item.quantity)}</div></td>{Array.from({ length: count }, (_, i) => <td key={i} className="p-2"><input type="number" min="0" max={item.quantity} value={allocations[item.id]?.[i] || 0} onChange={(e) => { const value = Math.min(item.quantity, Math.max(0, Number(e.target.value) || 0)); setAllocations((old) => ({ ...old, [item.id]: old[item.id].map((qty, n) => n === i ? value : qty) })); }} className="w-full text-center border rounded px-2 py-1" /></td>)}</tr>)}</tbody><tfoot><tr className="border-t font-semibold"><td className="p-2">{t('estimatedItemsTotal')}</td>{totals.map((total, i) => <td key={i} className="p-2 text-center">{fmt(total)}</td>)}</tr></tfoot></table></div>
+    )}
+    {splitType === 'seat' && (
+      <div className="p-5 text-sm text-muted-foreground">Items will be automatically grouped into one guest check per assigned seat number (unassigned items go to Shared).</div>
+    )}
     <div className="p-5 border-t flex justify-end gap-2"><Button variant="outline" onClick={onClose}>{tCommon('cancel')}</Button><Button onClick={submit} disabled={saving}>{saving ? tCommon('saving') : t('createChecks')}</Button></div>
   </div></div>;
 }

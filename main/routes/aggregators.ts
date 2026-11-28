@@ -706,4 +706,43 @@ router.post('/aggregators/outbox/retry', requireRole(...ROLE_ACCESS.ownerManager
   res.json({ ok: true, ...result });
 }));
 
+// ── 6. Aggregator Item Mappings ──────────────────────────────────────────────
+
+router.get('/aggregators/mappings', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (_req: Request, res: Response) => {
+  const db = getDatabase();
+  const mappings = db.prepare(`
+    SELECT m.*, p.name as product_name, p.sku as product_sku
+    FROM aggregator_item_mappings m
+    LEFT JOIN products p ON m.product_id = p.id
+    ORDER BY m.platform, m.external_item_name
+  `).all();
+  res.json({ ok: true, mappings });
+}));
+
+router.post('/aggregators/mappings', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (req: Request, res: Response) => {
+  const { platform, external_item_id, external_item_name, product_id } = req.body || {};
+  if (!platform || !external_item_id || !product_id) {
+    return res.status(400).json({ error: 'platform, external_item_id, and product_id are required' });
+  }
+  const db = getDatabase();
+  const id = `agm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  db.prepare(`
+    INSERT INTO aggregator_item_mappings (id, platform, external_item_id, external_item_name, product_id)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(platform, external_item_id) DO UPDATE SET
+      external_item_name = excluded.external_item_name,
+      product_id = excluded.product_id
+  `).run(id, String(platform).toLowerCase(), String(external_item_id), external_item_name || null, product_id);
+  const row = db.prepare('SELECT * FROM aggregator_item_mappings WHERE platform = ? AND external_item_id = ?')
+    .get(String(platform).toLowerCase(), String(external_item_id));
+  res.status(201).json({ ok: true, mapping: row });
+}));
+
+router.delete('/aggregators/mappings/:id', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (req: Request, res: Response) => {
+  const db = getDatabase();
+  const r = db.prepare('DELETE FROM aggregator_item_mappings WHERE id = ?').run(req.params.id);
+  if (r.changes === 0) return res.status(404).json({ error: 'Mapping not found' });
+  res.json({ ok: true });
+}));
+
 export const aggregatorRoutes = router;

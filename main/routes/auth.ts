@@ -1072,6 +1072,39 @@ router.post('/setup/initialize', (req: Request, res: Response) => {
   }
 });
 
+// ── POST /api/auth/pin-login ────────────────────────────────────────────────────
+// Fast POS terminal login / user switch using 4-6 digit staff PIN.
+router.post('/pin-login', authRateLimit(), (req: Request, res: Response) => {
+  try {
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!/^\d{4,6}$/.test(pin)) {
+      return res.status(400).json({ error: 'PIN must be 4 to 6 numeric digits' });
+    }
+    const db = getDatabase();
+    const candidates = db.prepare('SELECT * FROM users WHERE is_active = 1 AND pin_hash IS NOT NULL').all() as any[];
+    const matched = candidates.find((u) => bcrypt.compareSync(pin, u.pin_hash));
+    if (!matched) {
+      return res.status(401).json({ error: 'Invalid PIN' });
+    }
+    const token = jwt.sign(
+      { userId: matched.id, email: matched.email, role: matched.role, jti: randomUUID() },
+      getJWTSecret(),
+      { expiresIn: JWT_EXPIRES_IN },
+    );
+    const tenant = buildLocalTenant(db, matched.role);
+    res.json({
+      access_token: token,
+      token_type: 'bearer',
+      expires_in: 86400,
+      user: { id: matched.id, name: matched.name, email: matched.email, role: matched.role },
+      tenant,
+      tenants: [tenant],
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'PIN login failed' });
+  }
+});
+
 // ── POST /api/auth/setup/seed ───────────────────────────────────────────────────
 // Legacy endpoint retained to direct callers to /api/auth/setup/initialize.
 

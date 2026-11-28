@@ -407,8 +407,12 @@ router.get('/tables/:id/code', requireRole(...ROLE_ACCESS.ownerManager), asyncHa
   if (configuredBase && configuredBase.trim()) {
     baseUrl = configuredBase.trim().replace(/\/+$/, '');
   } else {
-    // Default to the Cloudflare Pages live landing domain for real customer dine-in QR ordering
-    baseUrl = 'https://orderitup.pages.dev';
+    // Default to env-configured landing URL or Cloudflare Pages live landing domain
+    baseUrl = (
+      process.env.OIU_LANDING_URL ||
+      process.env.NEXT_PUBLIC_OIU_LANDING_URL ||
+      'https://orderitup.pages.dev'
+    ).trim().replace(/\/+$/, '');
   }
 
   // Put the bearer capability in the URL fragment so it is not sent in HTTP

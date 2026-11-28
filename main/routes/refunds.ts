@@ -91,6 +91,7 @@ router.post('/', requireRole(...ROLE_ACCESS.ownerManager), (req: Request, res: R
       shiftId: body.shift_id ?? null,
       overridePin: body.override_pin,
       managerId: body.manager_id || body.user_id,
+      restoreInventory: body.restore_inventory === true,
       createdByUserId: userId,
       clientIp,
       checkPinRateLimit,

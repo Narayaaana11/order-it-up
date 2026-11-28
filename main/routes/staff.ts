@@ -2,7 +2,7 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
-import { getDatabase, now } from '../db';
+import { getDatabase, getSettingValue, now } from '../db';
 import { requireRole, validatePassword, authRateLimit, invalidateUserAuthCache } from '../middleware/security';
 import { isValidEmail } from './auth';
 import { ROLE_ACCESS, ROLE_KEYS, OPERATIONAL_ROLES, hasRole } from '../../shared/role-permissions';
@@ -119,7 +119,7 @@ router.post('/', requireRole(...ROLE_ACCESS.ownerManager), authRateLimit(), (req
       return res.status(403).json({ error: `Managers can only create operational staff accounts (${OPERATIONAL_ROLES.join(', ')})` });
     }
 
-    if (isOperationalRole(role) && hasNonEmptyPin(pin)) {
+    if (isOperationalRole(role) && hasNonEmptyPin(pin) && getSettingValue('staff_pin_login_enabled') !== 'true') {
       return res.status(400).json({ error: 'PINs are only permitted for owner and manager roles' });
     }
     if (hasNonEmptyPin(pin) && !isValidPin(pin)) {
@@ -199,7 +199,7 @@ router.put('/:id', requireRole(...ROLE_ACCESS.ownerManager), authRateLimit(), (r
     }
 
     const targetRole = role ?? member.role;
-    if (isOperationalRole(targetRole) && hasNonEmptyPin(pin)) {
+    if (isOperationalRole(targetRole) && hasNonEmptyPin(pin) && getSettingValue('staff_pin_login_enabled') !== 'true') {
       return res.status(400).json({ error: 'PINs are only permitted for owner and manager roles' });
     }
     if (hasNonEmptyPin(pin) && !isValidPin(pin)) {
@@ -388,6 +388,103 @@ router.post('/:id/reactivate', requireRole(...ROLE_ACCESS.ownerManager), (req: R
   } catch (error: any) {
     console.error("[API] Internal error:", error);
     res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ── Timeclock (Clock-In / Break / Clock-Out) ──────────────────────────────────
+
+router.get('/time-entries', requireRole(...ROLE_ACCESS.allStaff), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const userId = (req as any).user?.userId;
+    const role = (req as any).user?.role;
+    const isManager = role === 'owner' || role === 'manager';
+    const targetUserId = isManager && typeof req.query.user_id === 'string' ? req.query.user_id : (!isManager ? userId : null);
+
+    const rows = targetUserId
+      ? db.prepare(`
+          SELECT te.*, u.name as staff_name, u.role as staff_role
+          FROM staff_time_entries te
+          JOIN users u ON te.user_id = u.id
+          WHERE te.user_id = ?
+          ORDER BY te.clock_in_at DESC LIMIT 100
+        `).all(targetUserId)
+      : db.prepare(`
+          SELECT te.*, u.name as staff_name, u.role as staff_role
+          FROM staff_time_entries te
+          JOIN users u ON te.user_id = u.id
+          ORDER BY te.clock_in_at DESC LIMIT 200
+        `).all();
+    res.json({ time_entries: rows });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});
+
+router.post('/clock-in', requireRole(...ROLE_ACCESS.allStaff), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const userId = (req as any).user?.userId;
+    const active = db.prepare("SELECT id FROM staff_time_entries WHERE user_id = ? AND status IN ('clocked_in', 'on_break')").get(userId);
+    if (active) return res.status(409).json({ error: 'Already clocked in' });
+    const id = `te_${randomUUID()}`;
+    const ts = now();
+    db.prepare(`
+      INSERT INTO staff_time_entries (id, user_id, branch_id, clock_in_at, status, notes, created_at)
+      VALUES (?, ?, ?, ?, 'clocked_in', ?, ?)
+    `).run(id, userId, req.body?.branch_id || null, ts, req.body?.notes || null, ts);
+    res.status(201).json({ time_entry: db.prepare('SELECT * FROM staff_time_entries WHERE id = ?').get(id) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});
+
+router.post('/break-start', requireRole(...ROLE_ACCESS.allStaff), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const userId = (req as any).user?.userId;
+    const entry = db.prepare("SELECT * FROM staff_time_entries WHERE user_id = ? AND status = 'clocked_in'").get(userId) as any;
+    if (!entry) return res.status(409).json({ error: 'Not currently clocked in' });
+    db.prepare("UPDATE staff_time_entries SET status = 'on_break', break_start_at = ? WHERE id = ?").run(now(), entry.id);
+    res.json({ time_entry: db.prepare('SELECT * FROM staff_time_entries WHERE id = ?').get(entry.id) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});
+
+router.post('/break-end', requireRole(...ROLE_ACCESS.allStaff), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const userId = (req as any).user?.userId;
+    const entry = db.prepare("SELECT * FROM staff_time_entries WHERE user_id = ? AND status = 'on_break'").get(userId) as any;
+    if (!entry) return res.status(409).json({ error: 'Not currently on break' });
+    const breakMins = entry.break_start_at
+      ? Math.max(0, Math.round((Date.now() - new Date(entry.break_start_at).getTime()) / 60000))
+      : 0;
+    db.prepare("UPDATE staff_time_entries SET status = 'clocked_in', break_start_at = NULL, break_minutes = COALESCE(break_minutes, 0) + ? WHERE id = ?")
+      .run(breakMins, entry.id);
+    res.json({ time_entry: db.prepare('SELECT * FROM staff_time_entries WHERE id = ?').get(entry.id) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});
+
+router.post('/clock-out', requireRole(...ROLE_ACCESS.allStaff), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const userId = (req as any).user?.userId;
+    const entry = db.prepare("SELECT * FROM staff_time_entries WHERE user_id = ? AND status IN ('clocked_in', 'on_break')").get(userId) as any;
+    if (!entry) return res.status(409).json({ error: 'No active clock-in session found' });
+    const ts = now();
+    let extraBreak = 0;
+    if (entry.status === 'on_break' && entry.break_start_at) {
+      extraBreak = Math.max(0, Math.round((Date.now() - new Date(entry.break_start_at).getTime()) / 60000));
+    }
+    db.prepare("UPDATE staff_time_entries SET status = 'clocked_out', clock_out_at = ?, break_start_at = NULL, break_minutes = COALESCE(break_minutes, 0) + ? WHERE id = ?")
+      .run(ts, extraBreak, entry.id);
+    res.json({ time_entry: db.prepare('SELECT * FROM staff_time_entries WHERE id = ?').get(entry.id) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
   }
 });
 

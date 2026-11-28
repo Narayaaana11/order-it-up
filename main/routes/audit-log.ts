@@ -7,7 +7,7 @@ import { verifyAuditChain, detectAuditAnomalies } from '../services/audit';
 const router = Router();
 
 // Only owner and manager roles can inspect or export audit logs
-router.use(requireRole(...ROLE_ACCESS.ownerManager));
+router.use('/audit-log', requireRole(...ROLE_ACCESS.ownerManager));
 
 /**
  * GET /api/audit-log

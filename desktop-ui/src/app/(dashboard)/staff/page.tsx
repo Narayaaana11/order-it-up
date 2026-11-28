@@ -12,6 +12,7 @@ import { useAuthStore } from '@/store/auth';
 import { PermissionMatrix } from '@/components/settings/PermissionMatrix';
 import { ROLE_ACCESS, ROLE_KEYS, hasRole } from '@shared/role-permissions';
 import { ROLE_LABEL_KEYS } from '@/lib/i18n-enums';
+import { StaffTimeclockPanel } from '@/components/staff/StaffTimeclockPanel';
 
 const VALID_ROLES = ROLE_KEYS;
 
@@ -223,6 +224,8 @@ export default function StaffPage() {
       </div>
 
       {staff.length === 0 && <p className="text-center text-muted-foreground py-12">{t('empty')}</p>}
+
+      <StaffTimeclockPanel />
 
       {canViewPermissionMatrix && <PermissionMatrix />}
 

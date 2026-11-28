@@ -1,11 +1,16 @@
 'use client';
 
+import { useState } from 'react';
 import PrinterStatus from './PrinterStatus';
 import CustomerSearch from './CustomerSearch';
+import { CashDrawerShiftModal } from './CashDrawerShiftModal';
+import { PinSwitchModal } from './PinSwitchModal';
+import { OpenTabsModal } from './OpenTabsModal';
+import { SyncOutboxModal } from './SyncOutboxModal';
 import { useCartStore } from '@/store/cart';
 import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore } from '@/store/pos-settings';
-import { LayoutGrid, Maximize2, Minimize2, Search, UtensilsCrossed, Package, Truck, Globe } from 'lucide-react';
+import { LayoutGrid, Maximize2, Minimize2, Search, UtensilsCrossed, Package, Truck, Globe, Vault, KeyRound, Wine, RefreshCw } from 'lucide-react';
 import type { Table } from '@/lib/types';
 import { useTranslations } from 'use-intl';
 import { cn } from '@/lib/utils';
@@ -28,6 +33,10 @@ const orderTypeIcons = {
 };
 
 export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onToggleFullscreen, search, setSearch, onSearchEnter }: Props) {
+  const [showDrawer, setShowDrawer] = useState(false);
+  const [showPinSwitch, setShowPinSwitch] = useState(false);
+  const [showOpenTabs, setShowOpenTabs] = useState(false);
+  const [showSyncOutbox, setShowSyncOutbox] = useState(false);
   const cart = useCartStore();
   const { currentTenant } = useAuthStore();
   const tablesRequired = usePosSettingsStore((s) => s.tablesRequired);
@@ -101,7 +110,19 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
         <CustomerSearch variant="topbar" />
       </div>
 
-      <div className="shrink-0 flex items-center gap-2">
+      <div className="shrink-0 flex items-center gap-1.5">
+        <button type="button" onClick={() => setShowDrawer(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Cash Drawer & Shift">
+          <Vault size={15} />
+        </button>
+        <button type="button" onClick={() => setShowPinSwitch(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Switch Operator (PIN)">
+          <KeyRound size={15} />
+        </button>
+        <button type="button" onClick={() => setShowOpenTabs(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Open Bar Tabs">
+          <Wine size={15} />
+        </button>
+        <button type="button" onClick={() => setShowSyncOutbox(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Cloud Sync Outbox">
+          <RefreshCw size={15} />
+        </button>
         <PrinterStatus />
         <button
           type="button"
@@ -113,6 +134,10 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
           {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
       </div>
+      <CashDrawerShiftModal open={showDrawer} onClose={() => setShowDrawer(false)} />
+      <PinSwitchModal open={showPinSwitch} onClose={() => setShowPinSwitch(false)} />
+      <OpenTabsModal open={showOpenTabs} onClose={() => setShowOpenTabs(false)} />
+      <SyncOutboxModal open={showSyncOutbox} onClose={() => setShowSyncOutbox(false)} />
     </div>
   );
 }

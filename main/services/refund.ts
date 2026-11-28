@@ -3,12 +3,13 @@ import { getDatabase, getSettingValue, now, parseDbTimestamp, verifyPin } from '
 import { invertTaxBreakdown, invertTaxSnapshot } from './tax';
 import { ROLE_ACCESS } from '../../shared/role-permissions';
 import { getCountryByCode, getCurrencyMinorUnitFactor } from '../countries';
+import { restoreIngredientsForOrderItems } from './inventory-engine';
 
 type Database = ReturnType<typeof getDatabase>;
 
 const OWNER_MANAGER_ROLE_PLACEHOLDERS = ROLE_ACCESS.ownerManager.map(() => '?').join(', ');
-const REFUND_ITEM_ELIGIBLE_STATUSES = ['preparing', 'ready'];
-const REFUND_WINDOW_MS = 60 * 60 * 1000;
+const REFUND_ITEM_ELIGIBLE_STATUSES = ['preparing', 'ready', 'served', 'completed'];
+const DEFAULT_REFUND_WINDOW_HOURS = 1; // 1 hour default; configurable via settings.refund_window_hours ('0' disables cap)
 // Terminal item statuses excluded from active order calculations.
 export const TERMINAL_ITEM_STATUSES = ['cancelled', 'voided', 'void_adjustment', 'refunded'];
 
@@ -28,6 +29,7 @@ export interface RefundRequest {
   shiftId?: string | null;
   overridePin: string;
   managerId?: string | null;
+  restoreInventory?: boolean;
   createdByUserId: string;
   clientIp: string;
   checkPinRateLimit: (key: string) => boolean;
@@ -108,8 +110,13 @@ export function createRefund(db: Database, req: RefundRequest): RefundResult {
     } catch { /* Old or malformed legacy payment metadata falls back to order time. */ }
   }
   if (!Number.isFinite(lastPaymentAt)) lastPaymentAt = parseDbTimestamp(order.created_at).getTime();
-  if (!Number.isFinite(lastPaymentAt) || Date.now() - lastPaymentAt > REFUND_WINDOW_MS || lastPaymentAt > Date.now() + 60_000) {
-    throw httpError('Refund window has expired. Refunds are allowed within 1 hour of the recorded payment.', 409);
+  const windowSetting = (db.prepare("SELECT value FROM settings WHERE key = 'refund_window_hours'").get() as { value?: string } | undefined)?.value;
+  const parsedWindowHours = windowSetting !== undefined ? Number(windowSetting) : DEFAULT_REFUND_WINDOW_HOURS;
+  const refundWindowMs = Number.isFinite(parsedWindowHours) && parsedWindowHours >= 0
+    ? parsedWindowHours * 60 * 60 * 1000
+    : DEFAULT_REFUND_WINDOW_HOURS * 60 * 60 * 1000;
+  if (!Number.isFinite(lastPaymentAt) || (refundWindowMs > 0 && Date.now() - lastPaymentAt > refundWindowMs) || lastPaymentAt > Date.now() + 60_000) {
+    throw httpError(`Refund window has expired. Refunds are allowed within ${parsedWindowHours} hour(s) of the recorded payment.`, 409);
   }
 
   const currency = getTenantCurrency(db);
@@ -188,6 +195,15 @@ export function createRefund(db: Database, req: RefundRequest): RefundResult {
     }
     db.prepare("UPDATE order_items SET status = 'refunded', voided_at = ?, updated_at = ? WHERE id = ?")
       .run(timestamp, timestamp, item.id);
+
+    if (req.restoreInventory) {
+      const prod = db.prepare('SELECT id, track_inventory FROM products WHERE id = ?').get(item.product_id) as { id: string; track_inventory: number } | undefined;
+      if (prod?.track_inventory) {
+        db.prepare('UPDATE products SET stock_quantity = stock_quantity + ?, updated_at = ? WHERE id = ?')
+          .run(item.quantity, timestamp, prod.id);
+      }
+      restoreIngredientsForOrderItems([item], String(bill.order_id), `Refund #${bill.bill_number || bill.id}`);
+    }
   }
 
   const insertResult = db.prepare(`

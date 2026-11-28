@@ -117,7 +117,7 @@ router.get('/orders', requireKdsEnabled, (req: Request, res: Response) => {
       params.push(stationId, ...requestedRoutingCategoryIds);
     }
 
-    query += ' ORDER BY o.created_at ASC';
+    query += ' ORDER BY o.is_rush DESC, o.created_at ASC';
 
     const orders = db.prepare(query).all(...params);
     const ordersById = new Map((orders as any[]).map((order) => [order.id, order]));
@@ -129,7 +129,9 @@ router.get('/orders', requireKdsEnabled, (req: Request, res: Response) => {
     if (orderIds.length > 0) {
       const placeholders = orderIds.map(() => '?').join(',');
       const rawItems = db.prepare(`
-        SELECT oi.*, p.category_id, c.name as category_name
+        SELECT oi.*, p.category_id, c.name as category_name,
+          COALESCE(p.prep_time_minutes, 15) as prep_time_minutes,
+          p.allergens_json, p.dietary_tags_json
         FROM order_items oi
         LEFT JOIN products p ON oi.product_id = p.id
         LEFT JOIN categories c ON p.category_id = c.id
@@ -145,6 +147,7 @@ router.get('/orders', requireKdsEnabled, (req: Request, res: Response) => {
     const allVisibleItems = (orders as any[])
       .flatMap((o) => itemsByOrder[o.id] || [])
       .filter((i) => i.status !== 'void_adjustment'
+        && i.firing_status !== 'held'
         && !['completed', 'cancelled', 'refunded'].includes(i.status)
         && (i.status !== 'voided' || isVoidedItemKdsVisible(i.voided_at))
         && (!allowedProductIds || allowedProductIds.has(String(i.product_id)))
@@ -157,6 +160,7 @@ router.get('/orders', requireKdsEnabled, (req: Request, res: Response) => {
       // item) and age voided items off the board after their grace period.
       const visibleItems = (itemsByOrder[order.id] || [])
         .filter((i) => i.status !== 'void_adjustment'
+          && i.firing_status !== 'held'
           && !['completed', 'cancelled', 'refunded'].includes(i.status)
           && (i.status !== 'voided' || isVoidedItemKdsVisible(i.voided_at))
           && (!allowedProductIds || allowedProductIds.has(String(i.product_id)))
@@ -300,6 +304,7 @@ router.get('/display', requireKdsEnabled, (req: Request, res: Response) => {
       JOIN orders o ON oi.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
       WHERE oi.status NOT IN ('completed', 'cancelled', 'served', 'void_adjustment', 'refunded')
+        AND (oi.firing_status IS NULL OR oi.firing_status != 'held')
         AND (oi.status != 'voided' OR oi.voided_at IS NULL OR oi.voided_at > ?)
         AND o.status != 'cancelled'
     `;
@@ -471,6 +476,56 @@ router.patch('/items/:id/status', requireKdsEnabled, (req: Request, res: Respons
     }
     console.error("[API] KDS item status update error:", error);
     res.status(500).json({ error: "Could not update item status" });
+  }
+});
+
+// GET /api/kds/completed — recently served tickets for KDS Recall
+router.get('/completed', (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const orders = db.prepare(`
+      SELECT o.id, o.order_number, o.type, o.status, o.table_id, t.number as table_name, o.served_at, o.updated_at, o.created_at
+      FROM orders o
+      LEFT JOIN tables t ON o.table_id = t.id
+      WHERE o.status IN ('served', 'completed')
+      ORDER BY COALESCE(o.served_at, o.updated_at) DESC
+      LIMIT ?
+    `).all(limit) as any[];
+    const orderIds = orders.map((o) => o.id);
+    const itemsByOrder: Record<number, any[]> = {};
+    if (orderIds.length > 0) {
+      const ph = orderIds.map(() => '?').join(',');
+      const items = db.prepare(`SELECT * FROM order_items WHERE order_id IN (${ph}) AND status NOT IN ('cancelled', 'void_adjustment') ORDER BY id`).all(...orderIds) as any[];
+      for (const it of items) {
+        if (!itemsByOrder[it.order_id]) itemsByOrder[it.order_id] = [];
+        itemsByOrder[it.order_id].push(it);
+      }
+    }
+    res.json({ orders: orders.map((o) => ({ ...o, items: itemsByOrder[o.id] || [] })) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Could not load completed KDS orders' });
+  }
+});
+
+// POST /api/kds/items/:id/recall — un-bump a served item back to ready
+router.post('/items/:id/recall', (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const item = db.prepare('SELECT * FROM order_items WHERE id = ?').get(req.params.id) as any;
+    if (!item) return res.status(404).json({ error: 'Order item not found' });
+    if (item.status !== 'served') {
+      return res.status(409).json({ error: 'Only served items can be recalled' });
+    }
+    const timestamp = now();
+    db.transaction(() => {
+      db.prepare("UPDATE order_items SET status = 'ready', updated_at = ? WHERE id = ?").run(timestamp, item.id);
+      db.prepare("UPDATE orders SET status = 'ready', updated_at = ? WHERE id = ? AND status IN ('served', 'completed')").run(timestamp, item.order_id);
+    })();
+    notifyKdsUpdate();
+    res.json({ ok: true, id: item.id, status: 'ready' });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Could not recall KDS item' });
   }
 });
 

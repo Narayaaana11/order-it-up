@@ -254,7 +254,7 @@ export async function callOpenRouter(
       headers: {
         'Authorization': `Bearer ${key}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://orderitup.in',
+        'HTTP-Referer': process.env.OIU_LANDING_URL || process.env.NEXT_PUBLIC_OIU_LANDING_URL || 'https://orderitup.in',
         'X-Title': 'Order It Up POS',
       },
       body: JSON.stringify({

@@ -310,7 +310,7 @@ export function withDatabaseMaintenanceLock<T>(operation: (signal: AbortSignal) 
   });
 }
 
-const DEFAULT_CLOUD_SERVER_URL = process.env.OIU_CLOUD_API_URL || 'http://127.0.0.1:8080';
+const DEFAULT_CLOUD_SERVER_URL = process.env.OIU_CLOUD_API_URL || 'https://api.orderitup.in';
 
 function randomSecret(): string {
   return crypto.randomBytes(32).toString('base64')
@@ -4546,7 +4546,7 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
           customer_phone TEXT NOT NULL,
           party_size INTEGER NOT NULL DEFAULT 2,
           estimated_wait_minutes INTEGER NOT NULL DEFAULT 15,
-          status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'notified', 'seated', 'cancelled')),
+          status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'notified', 'seated', 'cancelled', 'no_show')),
           notes TEXT,
           notified_at TEXT,
           seated_table_id TEXT REFERENCES tables(id),
@@ -4765,6 +4765,241 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
         );
         CREATE INDEX IF NOT EXISTS idx_stock_counts_ingredient ON stock_counts(ingredient_id);
         CREATE INDEX IF NOT EXISTS idx_stock_counts_created ON stock_counts(created_at);
+      `);
+    },
+  },
+  {
+    version: 99,
+    name: 'real_world_pos_completeness',
+    up: () => {
+      const addColumnIfMissing = (table: string, col: string, defSql: string) => {
+        const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+        if (!cols.some((c) => c.name === col)) {
+          db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${defSql};`);
+        }
+      };
+
+      // Order items: seat numbers, open-price, comp tracking
+      addColumnIfMissing('order_items', 'seat_number', 'INTEGER');
+      addColumnIfMissing('order_items', 'is_open_price', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('order_items', 'is_comp', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('order_items', 'comp_reason', 'TEXT');
+
+      // Orders: rush flag, bar/open tabs, in-house delivery dispatch
+      addColumnIfMissing('orders', 'is_rush', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('orders', 'tab_name', 'TEXT');
+      addColumnIfMissing('orders', 'tab_card_last4', 'TEXT');
+      addColumnIfMissing('orders', 'tab_preauth_ref', 'TEXT');
+      addColumnIfMissing('orders', 'driver_id', 'TEXT');
+      addColumnIfMissing('orders', 'driver_assigned_at', 'TEXT');
+      addColumnIfMissing('orders', 'delivery_settled_at', 'TEXT');
+      addColumnIfMissing('orders', 'delivery_cod_collected', 'REAL NOT NULL DEFAULT 0');
+
+      // Products: open-price, prep SLA, allergens/dietary tags, auto-86
+      addColumnIfMissing('products', 'allow_open_price', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('products', 'prep_time_minutes', 'INTEGER NOT NULL DEFAULT 15');
+      addColumnIfMissing('products', 'allergens_json', 'TEXT');
+      addColumnIfMissing('products', 'dietary_tags_json', 'TEXT');
+      addColumnIfMissing('products', 'auto_86_on_zero', 'INTEGER NOT NULL DEFAULT 0');
+
+      // Printers: failover backup printer + multi-drawer pin
+      addColumnIfMissing('printers', 'backup_printer_id', 'TEXT');
+      addColumnIfMissing('printers', 'drawer_pin', 'INTEGER NOT NULL DEFAULT 0');
+
+      // Cash closures: shift tracking, paid-in/out, blind close
+      addColumnIfMissing('cash_closures', 'cashier_user_id', 'TEXT');
+      addColumnIfMissing('cash_closures', 'paid_in_cents', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('cash_closures', 'paid_out_cents', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('cash_closures', 'is_blind', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('cash_closures', 'opened_at', 'TEXT');
+      addColumnIfMissing('cash_closures', 'closed_at', 'TEXT');
+
+      // Customers: birthday / anniversary promos
+      addColumnIfMissing('customers', 'date_of_birth', 'TEXT');
+      addColumnIfMissing('customers', 'anniversary_date', 'TEXT');
+
+      // Purchase orders: lifecycle status & GRN metadata
+      addColumnIfMissing('purchase_orders', 'status', "TEXT NOT NULL DEFAULT 'received'");
+      addColumnIfMissing('purchase_orders', 'received_at', 'TEXT');
+      addColumnIfMissing('purchase_orders', 'received_by', 'TEXT');
+
+      // Rebuild table_waitlist if its CHECK constraint lacks 'no_show'
+      const waitlistMeta = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'table_waitlist'`).get() as { sql?: string } | undefined;
+      if (waitlistMeta?.sql && !waitlistMeta.sql.includes("'no_show'")) {
+        db.exec(`
+          CREATE TABLE table_waitlist_v99 (
+            id TEXT PRIMARY KEY,
+            customer_name TEXT NOT NULL,
+            customer_phone TEXT NOT NULL,
+            party_size INTEGER NOT NULL DEFAULT 2,
+            estimated_wait_minutes INTEGER NOT NULL DEFAULT 15,
+            status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'notified', 'seated', 'cancelled', 'no_show')),
+            notes TEXT,
+            notified_at TEXT,
+            seated_table_id TEXT REFERENCES tables(id),
+            seated_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          INSERT INTO table_waitlist_v99 (id, customer_name, customer_phone, party_size, estimated_wait_minutes, status, notes, notified_at, seated_table_id, seated_at, created_at, updated_at)
+          SELECT id, customer_name, customer_phone, party_size, estimated_wait_minutes, status, notes, notified_at, seated_table_id, seated_at, created_at, updated_at
+          FROM table_waitlist;
+          DROP TABLE table_waitlist;
+          ALTER TABLE table_waitlist_v99 RENAME TO table_waitlist;
+          CREATE INDEX IF NOT EXISTS idx_waitlist_status ON table_waitlist(status);
+        `);
+      }
+
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS cash_drawer_sessions (
+          id TEXT PRIMARY KEY,
+          branch_id TEXT,
+          user_id TEXT NOT NULL REFERENCES users(id),
+          terminal_id TEXT,
+          opening_float_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_float_cents >= 0),
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+          opened_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          closed_at TEXT,
+          closure_id INTEGER REFERENCES cash_closures(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_drawer_sessions_status ON cash_drawer_sessions(status);
+
+        CREATE TABLE IF NOT EXISTS cash_drawer_movements (
+          id TEXT PRIMARY KEY,
+          session_id TEXT REFERENCES cash_drawer_sessions(id) ON DELETE SET NULL,
+          closure_id INTEGER REFERENCES cash_closures(id) ON DELETE SET NULL,
+          branch_id TEXT,
+          type TEXT NOT NULL CHECK (type IN ('paid_in', 'paid_out', 'safe_drop')),
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          reason TEXT NOT NULL,
+          user_id TEXT REFERENCES users(id),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_drawer_movements_created ON cash_drawer_movements(created_at);
+
+        CREATE TABLE IF NOT EXISTS gift_cards (
+          id TEXT PRIMARY KEY,
+          code TEXT UNIQUE NOT NULL,
+          initial_balance_cents INTEGER NOT NULL CHECK (initial_balance_cents >= 0),
+          current_balance_cents INTEGER NOT NULL CHECK (current_balance_cents >= 0),
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'redeemed', 'disabled')),
+          customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
+          expires_at TEXT,
+          created_by TEXT REFERENCES users(id),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_gift_cards_code ON gift_cards(code);
+
+        CREATE TABLE IF NOT EXISTS gift_card_transactions (
+          id TEXT PRIMARY KEY,
+          gift_card_id TEXT NOT NULL REFERENCES gift_cards(id) ON DELETE CASCADE,
+          type TEXT NOT NULL CHECK (type IN ('issue', 'reload', 'redeem', 'refund')),
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          bill_id INTEGER REFERENCES bills(id) ON DELETE SET NULL,
+          user_id TEXT REFERENCES users(id),
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_gc_tx_card ON gift_card_transactions(gift_card_id);
+
+        CREATE TABLE IF NOT EXISTS house_accounts (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          contact_name TEXT,
+          phone TEXT,
+          email TEXT,
+          credit_limit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_limit_cents >= 0),
+          current_balance_cents INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'closed')),
+          branch_id TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS house_account_transactions (
+          id TEXT PRIMARY KEY,
+          account_id TEXT NOT NULL REFERENCES house_accounts(id) ON DELETE CASCADE,
+          type TEXT NOT NULL CHECK (type IN ('charge', 'payment', 'adjustment')),
+          amount_cents INTEGER NOT NULL,
+          bill_id INTEGER REFERENCES bills(id) ON DELETE SET NULL,
+          reference TEXT,
+          notes TEXT,
+          user_id TEXT REFERENCES users(id),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ha_tx_account ON house_account_transactions(account_id);
+
+        CREATE TABLE IF NOT EXISTS combos (
+          id TEXT PRIMARY KEY,
+          product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          price REAL NOT NULL DEFAULT 0,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS combo_items (
+          id TEXT PRIMARY KEY,
+          combo_id TEXT NOT NULL REFERENCES combos(id) ON DELETE CASCADE,
+          product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+          quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0)
+        );
+        CREATE INDEX IF NOT EXISTS idx_combo_items_combo ON combo_items(combo_id);
+
+        CREATE TABLE IF NOT EXISTS price_schedules (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          day_of_week_mask INTEGER NOT NULL DEFAULT 127,
+          start_time TEXT NOT NULL,
+          end_time TEXT NOT NULL,
+          discount_percent REAL NOT NULL DEFAULT 0 CHECK (discount_percent >= 0 AND discount_percent <= 100),
+          channel TEXT NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'dine_in', 'takeaway', 'delivery')),
+          category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+          product_id TEXT REFERENCES products(id) ON DELETE SET NULL,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS staff_time_entries (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          branch_id TEXT,
+          clock_in_at TEXT NOT NULL,
+          clock_out_at TEXT,
+          break_start_at TEXT,
+          break_minutes INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'clocked_in' CHECK (status IN ('clocked_in', 'on_break', 'clocked_out')),
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_time_entries_user ON staff_time_entries(user_id);
+        CREATE INDEX IF NOT EXISTS idx_time_entries_status ON staff_time_entries(status);
+
+        CREATE TABLE IF NOT EXISTS delivery_drivers (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          phone TEXT NOT NULL,
+          vehicle_number TEXT,
+          status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'on_delivery', 'offline')),
+          branch_id TEXT,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS aggregator_item_mappings (
+          id TEXT PRIMARY KEY,
+          platform TEXT NOT NULL,
+          external_item_id TEXT NOT NULL,
+          external_item_name TEXT,
+          product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(platform, external_item_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_agg_map_lookup ON aggregator_item_mappings(platform, external_item_id);
       `);
     },
   },
@@ -5456,7 +5691,7 @@ function createSchema(): void {
       customer_phone TEXT NOT NULL,
       party_size INTEGER NOT NULL DEFAULT 2,
       estimated_wait_minutes INTEGER NOT NULL DEFAULT 15,
-      status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'notified', 'seated', 'cancelled')),
+      status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'notified', 'seated', 'cancelled', 'no_show')),
       notes TEXT,
       notified_at TEXT,
       seated_table_id TEXT REFERENCES tables(id),

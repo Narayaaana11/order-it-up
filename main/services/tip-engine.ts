@@ -120,6 +120,44 @@ export function distributeTips(params: {
         stmtAlloc.run(allocId, distributionId, staff.id, staff.name, staff.role, share, timestamp);
         allocations.push({ userId: staff.id, staffName: staff.name, role: staff.role, allocatedAmount: share });
       }
+    } else if (rule === 'hours_worked') {
+      // Weight tip pool by hours worked from staff_time_entries or staff_shifts on targetDate
+      const hoursByUser = new Map<string, number>();
+      const timeRows = db.prepare(`
+        SELECT user_id,
+          SUM(MAX(0, (julianday(COALESCE(clock_out_at, CURRENT_TIMESTAMP)) - julianday(clock_in_at)) * 24.0 - (COALESCE(break_minutes, 0) / 60.0))) as hours
+        FROM staff_time_entries
+        WHERE date(clock_in_at) = date(?)
+        GROUP BY user_id
+      `).all(targetDate) as Array<{ user_id: string; hours: number }>;
+      for (const r of timeRows) hoursByUser.set(r.user_id, Math.max(0, Number(r.hours) || 0));
+
+      const shiftRows = db.prepare(`
+        SELECT user_id, SUM(hours_worked) as hours
+        FROM staff_shifts
+        WHERE shift_date = ? AND user_id IS NOT NULL
+        GROUP BY user_id
+      `).all(targetDate) as Array<{ user_id: string; hours: number }>;
+      for (const r of shiftRows) {
+        if (!hoursByUser.has(r.user_id)) hoursByUser.set(r.user_id, Math.max(0, Number(r.hours) || 0));
+      }
+
+      const weights = staffList.map((s) => hoursByUser.get(s.id) || 0);
+      const totalHours = weights.reduce((a, b) => a + b, 0);
+      const effectiveWeights = totalHours > 0 ? weights : staffList.map(() => 1);
+      const effectiveTotal = effectiveWeights.reduce((a, b) => a + b, 0);
+
+      let allocatedSum = 0;
+      for (let i = 0; i < staffList.length; i++) {
+        const staff = staffList[i];
+        const share = i === staffList.length - 1
+          ? Math.round((poolToDistribute - allocatedSum) * 100) / 100
+          : Math.round((poolToDistribute * (effectiveWeights[i] / effectiveTotal)) * 100) / 100;
+        allocatedSum = Math.round((allocatedSum + share) * 100) / 100;
+        const allocId = `tip_alloc_${randomUUID()}`;
+        stmtAlloc.run(allocId, distributionId, staff.id, staff.name, staff.role, share, timestamp);
+        allocations.push({ userId: staff.id, staffName: staff.name, role: staff.role, allocatedAmount: share });
+      }
     } else {
       // Equal split with exact penny balancing to guarantee 0 rounding leakage
       const count = staffList.length;

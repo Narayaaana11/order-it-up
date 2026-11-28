@@ -1,9 +1,10 @@
 import type { MetadataRoute } from "next";
+import { getLandingUrl } from "@/lib/urls";
 
 export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = "https://orderitup.pages.dev";
+  const baseUrl = getLandingUrl();
   const routes = [
     "",
     "/legal/terms/",

@@ -31,6 +31,7 @@ import { useFormatDate } from '@/hooks/useFormatDate';
 import { useConfirm } from '@/hooks/use-confirm';
 import { printWebBill } from '@/lib/printer/web-print';
 import type { Bill } from '@/lib/types';
+import { AggregatorMappingModal } from '@/components/online-orders/AggregatorMappingModal';
 
 interface AggregatorOrder {
   id: number;
@@ -101,6 +102,7 @@ export default function OnlineOrdersPage() {
   });
   const [simulating, setSimulating] = useState<'zomato' | 'swiggy' | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [showMappings, setShowMappings] = useState(false);
 
   const fetchOnlineOrders = useCallback(async (showIndicator = false) => {
     if (showIndicator) setRefreshing(true);
@@ -274,6 +276,15 @@ export default function OnlineOrdersPage() {
 
         {/* Quick Simulation Actions for Owners */}
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowMappings(true)}
+            className="border-border text-muted-foreground hover:bg-muted"
+          >
+            Map Items
+          </Button>
+          <AggregatorMappingModal open={showMappings} onClose={() => setShowMappings(false)} />
           <Button
             variant="outline"
             size="sm"

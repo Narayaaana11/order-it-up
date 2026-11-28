@@ -5,6 +5,7 @@
 import React, { useState, useEffect } from 'react';
 
 import Link from 'next/link';
+import { getAppUrl } from '@/lib/urls';
 
 import {
 
@@ -4568,7 +4569,7 @@ export default function CloudPortalPage() {
                 <div className="flex gap-2">
                   <button
                     onClick={() => {
-                      const portalBase = (process.env.NEXT_PUBLIC_OIU_APP_URL || 'https://orderitup-app.pages.dev').replace(/\/+$/, '');
+                      const portalBase = getAppUrl();
                       const text = `Branch: ${createdBranchCredentials.branch.name} (${createdBranchCredentials.branch.code})\nEmail: ${createdBranchCredentials.credentials.email}\nPassword: ${createdBranchCredentials.credentials.password}\nPIN: ${createdBranchCredentials.credentials.pin}\nURL: ${portalBase}/auth/login/`;
                       navigator.clipboard?.writeText(text);
                       alert('Branch credentials copied to clipboard!');

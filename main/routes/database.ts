@@ -1,6 +1,8 @@
 import { Router, Request, Response } from 'express';
 import Database from 'better-sqlite3';
-import { captureKitchenStationSecurityState, captureKdsEnabledSetting, captureRestoreProtectedSettings, captureUserSecurityState, captureUserStationSecurityState, getDatabase, getDbPath, createBackup, createBackupUnlocked, getCurrentSchemaVersion, getForeignKeyViolationKeys, isSafeIdentifier, mergeKdsEnabledSetting, mergeRestoreProtectedSettings, mergeUserSecurityState, mergeUserStationSecurityState, throwIfDatabaseMaintenanceAborted, withTxn, withDatabaseMaintenanceLock } from '../db';
+import { captureKitchenStationSecurityState, captureKdsEnabledSetting, captureRestoreProtectedSettings, captureUserSecurityState, captureUserStationSecurityState, getDatabase, getDbPath, createBackup, createBackupUnlocked, getCurrentSchemaVersion, getForeignKeyViolationKeys, isSafeIdentifier, mergeKdsEnabledSetting, mergeRestoreProtectedSettings, mergeUserSecurityState, mergeUserStationSecurityState, restoreBackup, throwIfDatabaseMaintenanceAborted, withTxn, withDatabaseMaintenanceLock } from '../db';
+import { amazonS3Service } from '../services/amazon-s3';
+import * as os from 'os';
 import { clearInMemoryRevokedTokens, clearUserAuthCache, requireRole } from '../middleware/security';
 import { requireMasterPin } from '../middleware/master-pin';
 import { clearJWTSecretCache } from './auth';
@@ -529,5 +531,27 @@ router.get('/tables', requireRole(...ROLE_ACCESS.owner), (req: Request, res: Res
     res.status(500).json({ error: 'Could not fetch database tables' });
   }
 });
+
+// POST /api/db/restore-s3 — download and restore a backup file from S3/R2
+router.post('/restore-s3', requireRole(...ROLE_ACCESS.owner), requireMasterPin, asyncHandler(async (req: Request, res: Response) => {
+  const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+  if (!key) return res.status(400).json({ error: 'S3 object key is required' });
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oiu-s3-restore-'));
+  try {
+    const { buffer } = await amazonS3Service.getObjectData(key);
+    const localBackupPath = path.join(tempDir, 's3-backup.db');
+    fs.writeFileSync(localBackupPath, buffer);
+    const result = restoreBackup(localBackupPath, false, getHttpRequestSignal(req));
+    clearUserAuthCache();
+    clearInMemoryRevokedTokens();
+    clearJWTSecretCache();
+    res.json({ ok: true, result });
+  } catch (error: any) {
+    res.status(error?.statusCode || 500).json({ error: error?.message || 'S3 restore failed' });
+  } finally {
+    try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+  }
+}));
 
 export const databaseRoutes = router;

@@ -490,7 +490,7 @@ function sendActiveOrders(ws: WebSocket, categoryIds: string[], stationIds: stri
     query += ` AND (t.kitchen_station_id IN (${stationPlaceholders})${categoryRoute}${stationScope.hasUnrestrictedStation ? ' OR t.kitchen_station_id IS NULL' : ''})`;
     orderParams.push(...stationIds, ...stationRoutingCategoryIds);
   }
-  query += ' ORDER BY o.created_at ASC';
+  query += ' ORDER BY o.is_rush DESC, o.created_at ASC';
 
   const orders = db.prepare(query).all(...orderParams);
 
@@ -523,6 +523,7 @@ function sendActiveOrders(ws: WebSocket, categoryIds: string[], stationIds: stri
   const allVisibleItems = (orders as any[])
     .flatMap((o: any) => itemsByOrder[o.id] || [])
     .filter((i: any) => i.status !== 'void_adjustment'
+      && i.firing_status !== 'held'
       && !['completed', 'cancelled', 'refunded'].includes(i.status)
       && (i.status !== 'voided' || isVoidedItemKdsVisible(i.voided_at))
       && isKdsStationItemAllowed(stationIds, stationRoutingCategoryIds, (orders as any[]).find((order) => order.id === i.order_id)?.kitchen_station_id, i.category_id, (orders as any[]).find((order) => order.id === i.order_id)?.kitchen_station_id ? stationScope.categoryIdsByStation[String((orders as any[]).find((order) => order.id === i.order_id)?.kitchen_station_id)] : undefined, stationScope.hasUnrestrictedStation));
@@ -534,6 +535,7 @@ function sendActiveOrders(ws: WebSocket, categoryIds: string[], stationIds: stri
     // item) and age voided items off the board after their grace period.
     const visibleItems = (itemsByOrder[order.id] || [])
       .filter((i: any) => i.status !== 'void_adjustment'
+        && i.firing_status !== 'held'
         && !['completed', 'cancelled', 'refunded'].includes(i.status)
         && (i.status !== 'voided' || isVoidedItemKdsVisible(i.voided_at))
         && isKdsStationItemAllowed(stationIds, stationRoutingCategoryIds, order.kitchen_station_id, i.category_id, order.kitchen_station_id ? stationScope.categoryIdsByStation[String(order.kitchen_station_id)] : undefined, stationScope.hasUnrestrictedStation))

@@ -38,6 +38,7 @@ export interface TaxEngineInput {
   country: string;
   jurisdiction?: string;
   businessType?: string;
+  orderType?: 'dine_in' | 'takeaway' | 'delivery';
   storeStateCode?: string;
   transactionDate: string;
   customer?: TaxCustomer | null;
@@ -190,6 +191,10 @@ function matchesRule(
   if (!conditions) return true;
 
   if (conditions.businessTypes && !conditions.businessTypes.includes(input.businessType || '')) {
+    return false;
+  }
+  const ruleOrderTypes = (conditions as any).orderTypes as string[] | undefined;
+  if (Array.isArray(ruleOrderTypes) && ruleOrderTypes.length > 0 && input.orderType && !ruleOrderTypes.includes(input.orderType)) {
     return false;
   }
   if (conditions.customerExempt !== undefined

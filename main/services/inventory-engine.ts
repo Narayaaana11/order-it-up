@@ -280,8 +280,8 @@ export function restoreIngredientsForOrderItems(
   if (hasRestoration) return;
 
   const stmtGetRecipe = db.prepare(`
-    SELECT r.ingredient_id, r.quantity_required, r.wastage_percentage,
-           i.name as ingredient_name, i.current_stock
+    SELECT r.ingredient_id, r.quantity_required, r.wastage_percentage, r.unit as recipe_unit,
+           i.name as ingredient_name, i.current_stock, i.unit as stock_unit
     FROM product_recipes r
     JOIN raw_ingredients i ON i.id = r.ingredient_id
     WHERE r.product_id = ?
@@ -303,7 +303,8 @@ export function restoreIngredientsForOrderItems(
     const recipes = stmtGetRecipe.all(item.product_id) as any[];
     for (const rec of recipes) {
       const perItemQty = rec.quantity_required * (1 + (rec.wastage_percentage || 0) / 100);
-      const totalRestore = perItemQty * item.quantity;
+      const convertedQty = convertUnit(perItemQty, rec.recipe_unit, rec.stock_unit);
+      const totalRestore = convertedQty * item.quantity;
       stmtUpdateStock.run(totalRestore, currentTime, rec.ingredient_id);
       const newStock = rec.current_stock + totalRestore;
       stmtLogTx.run(rec.ingredient_id, totalRestore, newStock, `${reason} (#${orderNumber})`, currentTime);

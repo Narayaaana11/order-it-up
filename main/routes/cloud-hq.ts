@@ -825,7 +825,11 @@ cloudHqRoutes.post('/branches', requireRole(...ROLE_ACCESS.ownerManager), async 
         email: loginEmail,
         role: assignedRole,
         pin: quickPin,
-        pos_login_url: 'http://localhost:3001/auth/login/',
+        pos_login_url:
+          process.env.OIU_POS_LOGIN_URL ||
+          (process.env.OIU_APP_URL
+            ? `${process.env.OIU_APP_URL.trim().replace(/\/+$/, '')}/auth/login/`
+            : 'https://orderitup-app.pages.dev/auth/login/'),
       },
     });
   } catch (err: any) {

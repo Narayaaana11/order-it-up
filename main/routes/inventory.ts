@@ -237,4 +237,51 @@ router.get('/waste-summary', requireRole(...ROLE_ACCESS.ownerManager), asyncHand
   res.json({ ok: true, summary });
 }));
 
+// Physical Stock Counts & Variance
+router.get('/stock-counts', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (_req: Request, res: Response) => {
+  const db = getDatabase();
+  const counts = db.prepare(`
+    SELECT sc.*, ri.name as ingredient_name, ri.unit as ingredient_unit
+    FROM stock_counts sc
+    LEFT JOIN raw_ingredients ri ON sc.ingredient_id = ri.id
+    ORDER BY sc.created_at DESC LIMIT 200
+  `).all();
+  res.json({ ok: true, stock_counts: counts });
+}));
+
+router.post('/stock-counts', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (req: Request, res: Response) => {
+  const { ingredient_id, counted_qty, notes } = req.body || {};
+  const counted = Number(counted_qty);
+  if (!ingredient_id || !Number.isFinite(counted) || counted < 0) {
+    return res.status(400).json({ error: 'ingredient_id and non-negative counted_qty are required' });
+  }
+  const db = getDatabase();
+  const ing = db.prepare('SELECT * FROM raw_ingredients WHERE id = ?').get(ingredient_id) as any;
+  if (!ing) return res.status(404).json({ error: 'Ingredient not found' });
+
+  const systemQty = Number(ing.current_stock || 0);
+  const varianceQty = counted - systemQty;
+  const unitCost = Number(ing.cost_per_unit || 0);
+  const varianceValue = varianceQty * unitCost;
+  const id = `sc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const userId = (req as any).user?.userId || null;
+
+  db.transaction(() => {
+    db.prepare(`
+      INSERT INTO stock_counts (id, branch_id, ingredient_id, system_qty, counted_qty, variance_qty, unit_cost, variance_value, notes, counted_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, ing.branch_id || null, ing.id, systemQty, counted, varianceQty, unitCost, varianceValue, notes || null, userId, now());
+
+    db.prepare('UPDATE raw_ingredients SET current_stock = ?, updated_at = ? WHERE id = ?').run(counted, now(), ing.id);
+    if (varianceQty !== 0) {
+      db.prepare(`
+        INSERT INTO inventory_transactions (ingredient_id, type, quantity, balance_after, reference_id, created_at)
+        VALUES (?, 'adjustment', ?, ?, ?, ?)
+      `).run(ing.id, varianceQty, counted, `Stock Count ${id}`, now());
+    }
+  })();
+
+  res.status(201).json({ ok: true, stock_count: db.prepare('SELECT * FROM stock_counts WHERE id = ?').get(id) });
+}));
+
 export const inventoryRoutes = router;

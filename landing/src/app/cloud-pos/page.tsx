@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
-import { getCloudPortalUrl } from "@/lib/urls";
+import { getCloudPosRedirectUrl } from "@/lib/urls";
 
-const CLOUD_PORTAL_LOGIN_URL = getCloudPortalUrl("/auth/login/");
+const CLOUD_PORTAL_LOGIN_URL = getCloudPosRedirectUrl();
 
 export default function CloudPosRedirectPage() {
   useEffect(() => {

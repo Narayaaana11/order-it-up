@@ -6,6 +6,7 @@ import { useTranslations, type AppConfig } from 'use-intl';
 import { getLandingPage } from '@/components/layout/AuthGuard';
 import { useAuthStore, StorageUnavailableError } from '@/store/auth';
 import { parseLoginFailure } from '@/lib/login-errors';
+import { getPilotAccessUrl } from '@/lib/urls';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -558,7 +559,7 @@ function LoginContent() {
                     <p className="text-xs text-muted-foreground">
                       Don&apos;t have a store account?{' '}
                       <a
-                        href={process.env.NEXT_PUBLIC_OIU_PILOT_ACCESS_URL || 'https://orderitup.pages.dev/request-access/'}
+                        href={getPilotAccessUrl()}
                         className="font-semibold text-primary hover:underline transition-colors"
                       >
                         Register here

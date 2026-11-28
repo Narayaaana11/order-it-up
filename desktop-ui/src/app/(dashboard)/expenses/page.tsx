@@ -24,6 +24,9 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import toast from 'react-hot-toast';
+import { AddExpenseModal } from '@/components/expenses/AddExpenseModal';
+import { AddExpenseCategoryModal } from '@/components/expenses/AddExpenseCategoryModal';
+import { AddExpenseVendorModal } from '@/components/expenses/AddExpenseVendorModal';
 
 interface ExpenseCategory {
   id: string;
@@ -76,30 +79,6 @@ export default function ExpensesPage() {
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [showAddVendor, setShowAddVendor] = useState(false);
 
-  // Form states
-  const [expenseForm, setExpenseForm] = useState({
-    category_id: '',
-    amount: '',
-    payment_method: 'cash',
-    description: '',
-    vendor_id: '',
-    expense_date: new Date().toISOString().split('T')[0],
-  });
-
-  const [categoryForm, setCategoryForm] = useState({
-    name: '',
-    description: '',
-  });
-
-  const [vendorForm, setVendorForm] = useState({
-    name: '',
-    contact_person: '',
-    phone: '',
-    email: '',
-    gstin: '',
-    address: '',
-  });
-
   const loadAll = async () => {
     setLoading(true);
     try {
@@ -113,11 +92,7 @@ export default function ExpensesPage() {
         setExpenses(expRes.value.data.expenses || []);
       }
       if (catRes.status === 'fulfilled' && catRes.value.data) {
-        const cats = catRes.value.data.categories || [];
-        setCategories(cats);
-        if (cats.length > 0 && !expenseForm.category_id) {
-          setExpenseForm(prev => ({ ...prev, category_id: cats[0].id }));
-        }
+        setCategories(catRes.value.data.categories || []);
       }
       if (venRes.status === 'fulfilled' && venRes.value.data) {
         setVendors(venRes.value.data.vendors || []);
@@ -133,75 +108,6 @@ export default function ExpensesPage() {
   useEffect(() => {
     loadAll();
   }, [startDate, endDate]);
-
-  // Handle Save Expense
-  const handleSaveExpense = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!expenseForm.amount || Number(expenseForm.amount) <= 0) {
-      toast.error('Enter a valid expense amount');
-      return;
-    }
-    if (!expenseForm.description.trim()) {
-      toast.error('Expense description is required');
-      return;
-    }
-
-    try {
-      await api.post('/api/expenses', {
-        category_id: expenseForm.category_id,
-        amount: Number(expenseForm.amount),
-        payment_method: expenseForm.payment_method,
-        description: expenseForm.description,
-        vendor_id: expenseForm.vendor_id || null,
-        expense_date: expenseForm.expense_date,
-      });
-      toast.success('Expense recorded successfully');
-      setShowAddExpense(false);
-      setExpenseForm({
-        category_id: categories[0]?.id || '',
-        amount: '',
-        payment_method: 'cash',
-        description: '',
-        vendor_id: '',
-        expense_date: new Date().toISOString().split('T')[0],
-      });
-      loadAll();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Failed to record expense');
-    }
-  };
-
-  // Handle Save Category
-  const handleSaveCategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!categoryForm.name.trim()) return;
-
-    try {
-      await api.post('/api/expenses/categories', categoryForm);
-      toast.success('Expense category created');
-      setShowAddCategory(false);
-      setCategoryForm({ name: '', description: '' });
-      loadAll();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Failed to create category');
-    }
-  };
-
-  // Handle Save Vendor
-  const handleSaveVendor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!vendorForm.name.trim()) return;
-
-    try {
-      await api.post('/api/vendors', vendorForm);
-      toast.success('Vendor profile created');
-      setShowAddVendor(false);
-      setVendorForm({ name: '', contact_person: '', phone: '', email: '', gstin: '', address: '' });
-      loadAll();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Failed to create vendor');
-    }
-  };
 
   // Delete Expense
   const handleDeleteExpense = async (id: string) => {
@@ -544,238 +450,25 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      {/* Add Expense Modal */}
-      {showAddExpense && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border/40">
-              <h3 className="font-bold text-base">Record New Expense</h3>
-              <button onClick={() => setShowAddExpense(false)} className="text-muted-foreground hover:text-foreground">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      <AddExpenseModal
+        open={showAddExpense}
+        categories={categories}
+        vendors={vendors}
+        onClose={() => setShowAddExpense(false)}
+        onSaved={loadAll}
+      />
 
-            <form onSubmit={handleSaveExpense} className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Description / Purpose</label>
-                <input
-                  type="text"
-                  required
-                  value={expenseForm.description}
-                  onChange={e => setExpenseForm({ ...expenseForm, description: e.target.value })}
-                  placeholder="e.g. Milk & Dairy daily delivery, Kitchen plumbing repair"
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 text-sm focus:outline-none"
-                />
-              </div>
+      <AddExpenseCategoryModal
+        open={showAddCategory}
+        onClose={() => setShowAddCategory(false)}
+        onSaved={loadAll}
+      />
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Amount</label>
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={expenseForm.amount}
-                    onChange={e => setExpenseForm({ ...expenseForm, amount: e.target.value })}
-                    placeholder="0.00"
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono text-sm focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Payment Method</label>
-                  <select
-                    value={expenseForm.payment_method}
-                    onChange={e => setExpenseForm({ ...expenseForm, payment_method: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  >
-                    <option value="cash">Cash (Petty Drawer)</option>
-                    <option value="upi">UPI / QR</option>
-                    <option value="card">Debit / Credit Card</option>
-                    <option value="bank_transfer">Bank Transfer / NEFT</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Expense Category</label>
-                  <select
-                    value={expenseForm.category_id}
-                    onChange={e => setExpenseForm({ ...expenseForm, category_id: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  >
-                    {categories.map(cat => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Paid To Vendor (Optional)</label>
-                  <select
-                    value={expenseForm.vendor_id}
-                    onChange={e => setExpenseForm({ ...expenseForm, vendor_id: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  >
-                    <option value="">None / Local Store</option>
-                    {vendors.map(ven => (
-                      <option key={ven.id} value={ven.id}>
-                        {ven.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Expense Date</label>
-                <input
-                  type="date"
-                  value={expenseForm.expense_date}
-                  onChange={e => setExpenseForm({ ...expenseForm, expense_date: e.target.value })}
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono focus:outline-none"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <Button type="button" variant="ghost" onClick={() => setShowAddExpense(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit">
-                  Record Expense
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Add Category Modal */}
-      {showAddCategory && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-sm p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-border/40">
-              <h3 className="font-bold text-base">New Expense Category</h3>
-              <button onClick={() => setShowAddCategory(false)}>
-                <X className="w-5 h-5 text-muted-foreground" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveCategory} className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Category Name</label>
-                <input
-                  type="text"
-                  required
-                  value={categoryForm.name}
-                  onChange={e => setCategoryForm({ ...categoryForm, name: e.target.value })}
-                  placeholder="e.g., Dairy, LPG Gas, Cleaning"
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Description (Optional)</label>
-                <input
-                  type="text"
-                  value={categoryForm.description}
-                  onChange={e => setCategoryForm({ ...categoryForm, description: e.target.value })}
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                />
-              </div>
-              <div className="pt-2 flex justify-end gap-2">
-                <Button type="button" variant="ghost" onClick={() => setShowAddCategory(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit">Create Category</Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Add Vendor Modal */}
-      {showAddVendor && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-border/40">
-              <h3 className="font-bold text-base">Register New Vendor</h3>
-              <button onClick={() => setShowAddVendor(false)}>
-                <X className="w-5 h-5 text-muted-foreground" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveVendor} className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Vendor / Business Name</label>
-                <input
-                  type="text"
-                  required
-                  value={vendorForm.name}
-                  onChange={e => setVendorForm({ ...vendorForm, name: e.target.value })}
-                  placeholder="e.g., Metro Cash & Carry, Amul Dairy Supply"
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none text-sm"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Contact Person</label>
-                  <input
-                    type="text"
-                    value={vendorForm.contact_person}
-                    onChange={e => setVendorForm({ ...vendorForm, contact_person: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Phone Number</label>
-                  <input
-                    type="text"
-                    value={vendorForm.phone}
-                    onChange={e => setVendorForm({ ...vendorForm, phone: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none font-mono"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">Email</label>
-                  <input
-                    type="email"
-                    value={vendorForm.email}
-                    onChange={e => setVendorForm({ ...vendorForm, email: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-foreground">GSTIN (Optional)</label>
-                  <input
-                    type="text"
-                    value={vendorForm.gstin}
-                    onChange={e => setVendorForm({ ...vendorForm, gstin: e.target.value })}
-                    className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none font-mono uppercase"
-                  />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <label className="font-medium text-foreground">Address / Notes</label>
-                <input
-                  type="text"
-                  value={vendorForm.address}
-                  onChange={e => setVendorForm({ ...vendorForm, address: e.target.value })}
-                  className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-                />
-              </div>
-              <div className="pt-2 flex justify-end gap-2">
-                <Button type="button" variant="ghost" onClick={() => setShowAddVendor(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit">Save Vendor</Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <AddExpenseVendorModal
+        open={showAddVendor}
+        onClose={() => setShowAddVendor(false)}
+        onSaved={loadAll}
+      />
     </div>
   );
 }

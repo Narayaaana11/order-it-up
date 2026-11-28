@@ -30,6 +30,7 @@ interface AuthState {
   printLanguageLoadErrors: Language[];
 
   login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
+  pinLogin: (pin: string) => Promise<void>;
   selectTenant: (tenantId: number | string) => Promise<void>;
   logout: () => void;
   loadFromStorage: () => Promise<void>;
@@ -93,6 +94,34 @@ export const useAuthStore = create<AuthState>((set) => ({
           status: 'active',
           role: data.user.role || 'owner',
         }] : []));
+    const currentTenant = data.tenant || (tenants.length === 1 ? tenants[0] : null);
+    persistSession(token, currentTenant);
+    if (data.user) {
+      try { localStorage.setItem('user', JSON.stringify(data.user)); } catch {}
+    }
+    syncTenantLanguage(currentTenant);
+    const failedLanguages = currentTenant
+      ? await syncPrintPoliciesAtBootstrap(currentTenant, usePosSettingsStore, () => operation === authOperation)
+      : [];
+    if (operation !== authOperation) return;
+    set({
+      user: data.user,
+      token,
+      tenants,
+      currentTenant,
+      printLanguageLoadErrors: failedLanguages,
+    });
+  },
+
+  pinLogin: async (pin: string) => {
+    const operation = ++authOperation;
+    clearBillTemplateProvenance();
+    const { data } = await api.post('/auth/pin-login', { pin });
+    if (operation !== authOperation) return;
+    const token = data.access_token || data.token;
+    const tenants: Tenant[] = Array.isArray(data.tenants) && data.tenants.length > 0
+      ? data.tenants
+      : (data.tenant ? [data.tenant] : []);
     const currentTenant = data.tenant || (tenants.length === 1 ? tenants[0] : null);
     persistSession(token, currentTenant);
     if (data.user) {

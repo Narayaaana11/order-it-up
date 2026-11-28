@@ -50,7 +50,7 @@ const CLOUD_API_BASE =
   process.env.NEXT_PUBLIC_CLOUD_API_URL ||
   (typeof window !== 'undefined' && window.location.port !== '3000' && window.location.port !== '3004'
     ? window.location.origin
-    : 'http://127.0.0.1:8080');
+    : 'https://api.orderitup.in');
 
 export default function RestaurantTableQrClient() {
   return (

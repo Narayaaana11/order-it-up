@@ -1,5 +1,7 @@
 "use client";
 
+import { getCloudApiUrl } from "@/lib/urls";
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -23,10 +25,7 @@ export const DEMO_USERS: Record<string, DemoProfile> = {
 
 const AUTH_STORAGE_KEY = "orderitup_auth_user";
 const DEMO_PREVIEW_KEY = "orderitup_demo_preview_user";
-const CLOUD_API_BASE = (
-  process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL ||
-  "http://127.0.0.1:8080"
-).replace(/\/$/, "");
+const CLOUD_API_BASE = getCloudApiUrl();
 
 export function getCloudApiBase(): string {
   if (process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL) {

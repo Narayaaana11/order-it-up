@@ -723,7 +723,8 @@ router.post('/', requireRole(...ROLE_ACCESS.ownerManager), (req: Request, res: R
       category_id, name, sku, barcode, description, price, cost_price,
       sale_unit, allow_fractional_quantity, weight_precision,
       tax_category_id, tax_behavior, track_inventory, stock_quantity,
-      low_stock_threshold, is_active, image_url, sort_order, cb_percent, tags, addon_group_ids
+      low_stock_threshold, is_active, image_url, sort_order, cb_percent, tags, addon_group_ids,
+      allow_open_price, auto_86_on_zero, prep_time_minutes, allergens_json, dietary_tags_json
     } = req.body;
     const normalizedBarcode = normalizeBarcode(barcode);
     const productName = normalizeRequiredName(name);
@@ -787,8 +788,10 @@ router.post('/', requireRole(...ROLE_ACCESS.ownerManager), (req: Request, res: R
         INSERT INTO products (id, category_id, name, sku, barcode, description, price, cost,
           sale_unit, allow_fractional_quantity, weight_precision,
           tax_type, tax_rate, tax_category_id, tax_behavior, track_inventory, stock_quantity, low_stock_threshold,
-          is_active, image_url, sort_order, cb_percent, tags, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          is_active, image_url, sort_order, cb_percent, tags,
+          allow_open_price, auto_86_on_zero, prep_time_minutes, allergens_json, dietary_tags_json,
+          created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id, normalizeNullableString(category_id), productName, normalizeNullableString(sku), normalizedBarcode, normalizeNullableString(description), price, cost_price || 0,
         normalizeSaleUnit(sale_unit), allow_fractional_quantity ? 1 : 0, weight_precision ?? 3,
@@ -796,6 +799,10 @@ router.post('/', requireRole(...ROLE_ACCESS.ownerManager), (req: Request, res: R
         track_inventory ? 1 : 0, stock_quantity || 0, low_stock_threshold || 0,
         is_active !== false ? 1 : 0, normalizeNullableString(image_url),
         sort_order || 0, cb_percent !== undefined ? cb_percent : null, JSON.stringify(tags || []),
+        allow_open_price ? 1 : 0, auto_86_on_zero ? 1 : 0,
+        Number.isFinite(Number(prep_time_minutes)) ? Number(prep_time_minutes) : 15,
+        allergens_json ? (typeof allergens_json === 'string' ? allergens_json : JSON.stringify(allergens_json)) : null,
+        dietary_tags_json ? (typeof dietary_tags_json === 'string' ? dietary_tags_json : JSON.stringify(dietary_tags_json)) : null,
         now(), now()
       );
 
@@ -831,7 +838,8 @@ router.put('/:id', requireRole(...ROLE_ACCESS.ownerManager), (req: Request, res:
       category_id, name, sku, barcode, description, price, cost_price,
       sale_unit, allow_fractional_quantity, weight_precision,
       tax_category_id, tax_behavior, track_inventory, stock_quantity,
-      low_stock_threshold, is_active, image_url, sort_order, cb_percent, tags, addon_group_ids
+      low_stock_threshold, is_active, image_url, sort_order, cb_percent, tags, addon_group_ids,
+      allow_open_price, auto_86_on_zero, prep_time_minutes, allergens_json, dietary_tags_json
     } = req.body;
     const normalizedBarcode = normalizeBarcode(barcode);
     const hasName = hasOwn(req.body, 'name');
@@ -929,6 +937,11 @@ router.put('/:id', requireRole(...ROLE_ACCESS.ownerManager), (req: Request, res:
           sort_order = COALESCE(@sort_order, sort_order),
           cb_percent = CASE WHEN @has_cb_percent = 1 THEN @cb_percent ELSE cb_percent END,
           tags = CASE WHEN @has_tags = 1 THEN @tags ELSE tags END,
+          allow_open_price = COALESCE(@allow_open_price, allow_open_price),
+          auto_86_on_zero = COALESCE(@auto_86_on_zero, auto_86_on_zero),
+          prep_time_minutes = COALESCE(@prep_time_minutes, prep_time_minutes),
+          allergens_json = COALESCE(@allergens_json, allergens_json),
+          dietary_tags_json = COALESCE(@dietary_tags_json, dietary_tags_json),
           updated_at = @updated_at
         WHERE id = @id
       `).run({
@@ -965,6 +978,11 @@ router.put('/:id', requireRole(...ROLE_ACCESS.ownerManager), (req: Request, res:
         cb_percent: hasCbPercent ? cb_percent : null,
         has_tags: hasTags ? 1 : 0,
         tags: hasTags ? JSON.stringify(tags || []) : null,
+        allow_open_price: allow_open_price !== undefined ? (allow_open_price ? 1 : 0) : null,
+        auto_86_on_zero: auto_86_on_zero !== undefined ? (auto_86_on_zero ? 1 : 0) : null,
+        prep_time_minutes: prep_time_minutes !== undefined && Number.isFinite(Number(prep_time_minutes)) ? Number(prep_time_minutes) : null,
+        allergens_json: allergens_json !== undefined ? (typeof allergens_json === 'string' ? allergens_json : JSON.stringify(allergens_json)) : null,
+        dietary_tags_json: dietary_tags_json !== undefined ? (typeof dietary_tags_json === 'string' ? dietary_tags_json : JSON.stringify(dietary_tags_json)) : null,
         updated_at: now(),
         id: req.params.id
       });

@@ -210,7 +210,7 @@ export class MockPaymentProvider implements PaymentProvider {
       amount: params.amount,
       currency: params.currency || 'INR',
       status: 'created',
-      checkoutUrl: `https://checkout.orderitup.in/pay/${orderId}`,
+      checkoutUrl: `${(process.env.OIU_CHECKOUT_BASE_URL || 'https://checkout.orderitup.in').trim().replace(/\/+$/, '')}/pay/${orderId}`,
     };
   }
 

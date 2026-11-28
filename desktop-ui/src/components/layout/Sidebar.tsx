@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { getLandingUrl } from '@/lib/urls';
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -274,7 +275,7 @@ export default function AppSidebar() {
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild className="cursor-pointer">
                   <a
-                    href={process.env.NEXT_PUBLIC_OIU_LANDING_URL || 'https://orderitup.pages.dev/'}
+                    href={getLandingUrl('/')}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-2 text-orange-600 dark:text-orange-400 font-medium"

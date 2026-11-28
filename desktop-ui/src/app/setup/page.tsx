@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import api, { isElectronEnvironment } from '@/lib/api';
+import { getCloudApiUrl } from '@/lib/urls';
 import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import { Button } from '@/components/ui/button';
@@ -48,7 +49,7 @@ const SELECTABLE_LANGUAGES: Language[] = (Object.keys(LANGUAGES) as Language[]).
   (lang) => LANGUAGES[lang].selectable,
 );
 
-const DEFAULT_CLOUD_SERVER_URL = process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL || 'http://127.0.0.1:8080';
+const DEFAULT_CLOUD_SERVER_URL = getCloudApiUrl();
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SUSPECT_EMAIL_TLDS = new Set(['example', 'invalid', 'lcaol', 'local', 'localhost', 'test']);
 

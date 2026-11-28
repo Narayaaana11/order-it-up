@@ -289,4 +289,34 @@ router.post('/purchases/:id/payment', requireRole(...ROLE_ACCESS.ownerManager), 
   res.json({ ok: true, paid_amount: newPaid, remaining_due: purchase.total_amount - newPaid, payment_status: newStatus });
 }));
 
+// POST /api/vendors/purchases/:id/receive — GRN: mark draft/sent PO as received and update ingredient stock
+router.post('/purchases/:id/receive', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (req: Request, res: Response) => {
+  const db = getDatabase();
+  const purchase = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(req.params.id) as any;
+  if (!purchase) return res.status(404).json({ error: 'Purchase order not found' });
+  if (purchase.status === 'received') return res.status(409).json({ error: 'Purchase order is already received' });
+
+  const items = db.prepare('SELECT * FROM purchase_order_items WHERE purchase_id = ?').all(purchase.id) as any[];
+  const ts = now();
+  const userId = (req as any).user?.userId || null;
+
+  db.transaction(() => {
+    for (const item of items) {
+      const ing = db.prepare('SELECT current_stock FROM raw_ingredients WHERE id = ?').get(item.ingredient_id) as { current_stock: number } | undefined;
+      if (!ing) continue;
+      const newStock = Number(ing.current_stock || 0) + Number(item.quantity || 0);
+      db.prepare('UPDATE raw_ingredients SET current_stock = ?, cost_per_unit = ?, updated_at = ? WHERE id = ?')
+        .run(newStock, item.unit_price, ts, item.ingredient_id);
+      db.prepare(`
+        INSERT INTO inventory_transactions (ingredient_id, type, quantity, balance_after, reference_id, created_at)
+        VALUES (?, 'purchase_inward', ?, ?, ?, ?)
+      `).run(item.ingredient_id, item.quantity, newStock, `GRN ${purchase.po_number}`, ts);
+    }
+    db.prepare("UPDATE purchase_orders SET status = 'received', received_at = ?, received_by = ?, updated_at = ? WHERE id = ?")
+      .run(ts, userId, ts, purchase.id);
+  })();
+
+  res.json({ ok: true, purchase: db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(purchase.id) });
+}));
+
 export const vendorRoutes = router;

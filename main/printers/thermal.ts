@@ -1030,7 +1030,7 @@ export function resolvePrinterContext(
   return { profile, columns, capabilities };
 }
 
-async function dispatchPrint(printer: any, data: Buffer, signal?: AbortSignal): Promise<DispatchResult> {
+async function dispatchSinglePrint(printer: any, data: Buffer, signal?: AbortSignal): Promise<DispatchResult> {
   switch (printer.connection_type) {
     case 'network':
       return await printViaNetwork(printer.ip_address, printer.port || 9100, data, signal);
@@ -1050,6 +1050,26 @@ async function dispatchPrint(printer: any, data: Buffer, signal?: AbortSignal): 
     default:
       console.log(`[Printer] Unsupported connection type: ${printer.connection_type}`);
       return { ok: false, detail: `Unsupported connection type: ${printer.connection_type}` };
+  }
+}
+
+async function dispatchPrint(printer: any, data: Buffer, signal?: AbortSignal): Promise<DispatchResult> {
+  const primary = await dispatchSinglePrint(printer, data, signal);
+  if (primary.ok || !printer?.backup_printer_id) {
+    return primary;
+  }
+  try {
+    const db = getDatabase();
+    const backup = db.prepare('SELECT * FROM printers WHERE id = ? AND connection_type != ?').get(printer.backup_printer_id, 'webusb') as any;
+    if (!backup) return primary;
+    console.warn(`[Printer] Primary printer "${printer.name}" failed (${primary.detail}); failing over to backup "${backup.name}"`);
+    const fallback = await dispatchSinglePrint(backup, data, signal);
+    if (fallback.ok) {
+      return { ...fallback, detail: `Printed via backup printer "${backup.name}"` };
+    }
+    return primary;
+  } catch {
+    return primary;
   }
 }
 
@@ -2395,8 +2415,30 @@ function makeUnsupportedLineWarning(isStoreName: boolean, text: string): string 
   return `${label} was not printed because ${why}: ${text}`;
 }
 
-export function appendCashDrawerPulse(data: Buffer): Buffer {
-  return Buffer.concat([data, Buffer.from([0x1B, 0x70, 0x00, 0x19, 0xFA])]);
+export function appendCashDrawerPulse(data: Buffer, drawerPin: number = 0): Buffer {
+  const pin = drawerPin === 1 ? 0x01 : 0x00;
+  return Buffer.concat([data, Buffer.from([0x1B, 0x70, pin, 0x19, 0xFA])]);
+}
+
+export async function openCashDrawer(printerId?: number | string, drawerPin?: number, signal?: AbortSignal): Promise<{ ok: boolean; detail?: string; printerName?: string; webusb?: boolean; rawCommandBase64?: string }> {
+  const db = getDatabase();
+  const printer = printerId
+    ? (db.prepare('SELECT * FROM printers WHERE id = ?').get(printerId) as any)
+    : (db.prepare("SELECT * FROM printers WHERE connection_type != 'webusb' ORDER BY is_default DESC, name LIMIT 1").get() as any);
+
+  if (!printer) {
+    return { ok: false, detail: 'No printer configured for cash drawer kick' };
+  }
+
+  const pin = typeof drawerPin === 'number' ? drawerPin : Number(printer.drawer_pin || 0);
+  const pulse = appendCashDrawerPulse(Buffer.alloc(0), pin);
+
+  if (printer.connection_type === 'webusb') {
+    return { ok: true, webusb: true, printerName: printer.name, rawCommandBase64: pulse.toString('base64') };
+  }
+
+  const result = await dispatchPrint(printer, pulse, signal);
+  return { ok: result.ok, detail: result.detail, printerName: printer.name };
 }
 
 /** Build ESC/POS bytes and classify unsupported financial rows for transport guard. */

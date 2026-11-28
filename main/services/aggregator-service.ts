@@ -271,6 +271,14 @@ export function ingestAggregatorOrder(order: NormalizedAggregatorOrder): {
     createdOrderId = Number(result.lastInsertRowid);
 
     // 4. Insert Order Items (resolving to local products if possible)
+    const findMappedStmt = db.prepare(`
+      SELECT p.id, p.name, p.price, p.sku, p.track_inventory
+      FROM aggregator_item_mappings m
+      JOIN products p ON m.product_id = p.id
+      WHERE m.platform = ? AND m.external_item_id = ? AND p.is_active = 1
+      LIMIT 1
+    `);
+
     const findProductStmt = db.prepare(`
       SELECT id, name, price, sku, track_inventory
       FROM products
@@ -293,11 +301,12 @@ export function ingestAggregatorOrder(order: NormalizedAggregatorOrder): {
     `);
 
     for (const item of order.items) {
-      const match = findProductStmt.get(
-        item.product_id || '',
-        item.sku || '',
-        item.name.trim()
-      ) as any;
+      const match = (item.product_id ? findMappedStmt.get(order.platform.toLowerCase(), String(item.product_id)) : undefined) as any
+        || findProductStmt.get(
+          item.product_id || '',
+          item.sku || '',
+          item.name.trim()
+        ) as any;
 
       const productId = match ? match.id : (item.product_id || `agg-${crypto.randomBytes(4).toString('hex')}`);
       const productName = match ? match.name : item.name;

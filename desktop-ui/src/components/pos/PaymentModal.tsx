@@ -124,6 +124,11 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
   const [processing, setProcessing] = useState(false);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [walletAmount, setWalletAmount] = useState('');
+  const [giftCardCode, setGiftCardCode] = useState('');
+  const [giftCardAmount, setGiftCardAmount] = useState('');
+  const [houseAccounts, setHouseAccounts] = useState<any[]>([]);
+  const [houseAccountId, setHouseAccountId] = useState('');
+  const [houseAccountAmount, setHouseAccountAmount] = useState('');
   const [customMethods, setCustomMethods] = useState<CustomPaymentMethod[]>([]);
 
   // Discount state
@@ -210,10 +215,18 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
         ]);
       })
       .catch(() => setCustomMethods([]));
+    api.get('/house-accounts')
+      .then((res) => setHouseAccounts((res.data?.house_accounts || []).filter((a: any) => a.status === 'active')))
+      .catch(() => setHouseAccounts([]));
   }, [bill.customer_id, cartCustomerId]);
 
   const walletAmt = toStoredUnit(parseFloat(walletAmount) || 0);
-  const totalPaymentMinor = payments.reduce((s, p) => s + toMinorUnits(toStoredUnit(parseFloat(p.amount) || 0)), 0) + toMinorUnits(walletAmt);
+  const giftCardAmt = toStoredUnit(parseFloat(giftCardAmount) || 0);
+  const houseAccountAmt = toStoredUnit(parseFloat(houseAccountAmount) || 0);
+  const totalPaymentMinor = payments.reduce((s, p) => s + toMinorUnits(toStoredUnit(parseFloat(p.amount) || 0)), 0)
+    + toMinorUnits(walletAmt)
+    + toMinorUnits(giftCardAmt)
+    + toMinorUnits(houseAccountAmt);
   const totalPayment = totalPaymentMinor / minorFactor;
   const remainingMinor = toMinorUnits(remaining);
 
@@ -358,7 +371,7 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
     }
     const nonCashTotalMinor = payments
       .filter((p) => p.method !== 'cash')
-      .reduce((sum, p) => sum + toMinorUnits(toStoredUnit(Number(p.amount) || 0)), 0) + toMinorUnits(walletAmt);
+      .reduce((sum, p) => sum + toMinorUnits(toStoredUnit(Number(p.amount) || 0)), 0) + toMinorUnits(walletAmt) + toMinorUnits(giftCardAmt) + toMinorUnits(houseAccountAmt);
     if (nonCashTotalMinor > remainingMinor) {
       toast.error(t('paymentAboveBalance'));
       return;
@@ -379,7 +392,7 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
     }
     setProcessing(true);
     try {
-      const splitLines = payments
+      const splitLines: any[] = payments
         .map((p) => ({
           method: p.payment_method_id === undefined ? p.method : 'custom',
           ...(p.payment_method_id !== undefined ? { payment_method_id: p.payment_method_id } : {}),
@@ -387,6 +400,22 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
         }))
         .filter((p) => p.amount > 0 && !isNaN(p.amount));
       if (walletAmt > 0) splitLines.push({ method: 'wallet', amount: walletAmt });
+      if (giftCardAmt > 0) {
+        if (!giftCardCode.trim()) {
+          toast.error('Enter gift card code');
+          setProcessing(false);
+          return;
+        }
+        splitLines.push({ method: 'gift_card', gift_card_code: giftCardCode.trim(), amount: giftCardAmt });
+      }
+      if (houseAccountAmt > 0) {
+        if (!houseAccountId) {
+          toast.error('Select a house account');
+          setProcessing(false);
+          return;
+        }
+        splitLines.push({ method: 'house_account', house_account_id: houseAccountId, amount: houseAccountAmt });
+      }
 
       // Atomic call ensures all split payment lines succeed together
       // or fail together without leaving partial payments.
@@ -682,6 +711,51 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
                 </div>
               </div>;
             })}
+          </div>
+
+          {/* Gift Card & House Account Split Tenders */}
+          <div className="space-y-2 pt-2 border-t">
+            <div className="grid grid-cols-3 gap-2 items-center">
+              <input
+                type="text"
+                value={giftCardCode}
+                onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
+                placeholder="Gift Card Code"
+                className="col-span-2 px-3 py-2 text-xs border rounded-lg bg-card font-mono"
+              />
+              <input
+                type="number"
+                min="0"
+                step={inputCurrencyStep}
+                value={giftCardAmount}
+                onChange={(e) => { setPaymentsTouched(true); setGiftCardAmount(e.target.value); }}
+                placeholder="Amount"
+                className="px-3 py-2 text-xs border rounded-lg bg-card text-end font-semibold"
+              />
+            </div>
+            {houseAccounts.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 items-center">
+                <select
+                  value={houseAccountId}
+                  onChange={(e) => setHouseAccountId(e.target.value)}
+                  className="col-span-2 px-3 py-2 text-xs border rounded-lg bg-card"
+                >
+                  <option value="">House Account (Credit)...</option>
+                  {houseAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name}</option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  step={inputCurrencyStep}
+                  value={houseAccountAmount}
+                  onChange={(e) => { setPaymentsTouched(true); setHouseAccountAmount(e.target.value); }}
+                  placeholder="Amount"
+                  className="px-3 py-2 text-xs border rounded-lg bg-card text-end font-semibold"
+                />
+              </div>
+            )}
           </div>
 
           {/* Change Returned */}

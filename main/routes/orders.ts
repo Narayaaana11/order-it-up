@@ -232,8 +232,11 @@ router.get('/', orderReadRateLimit, requireRole(...ROLE_ACCESS.sales), (req: Req
       wheres.push('table_id = ?');
       params.push(req.query.table_id);
     }
+    if (req.query.open_tabs === '1' || req.query.open_tabs === 'true') {
+      wheres.push("tab_name IS NOT NULL AND tab_name != '' AND status NOT IN ('completed', 'cancelled')");
+    }
     if (user.role === 'server') {
-      wheres.push('user_id = ?');
+      wheres.push("(user_id = ? OR (type = 'dine_in' AND status NOT IN ('completed', 'cancelled')))");
       params.push(user.userId);
     }
     // Cursor pagination: `before` / `after` are ORDER BY keys (created_at),
@@ -479,6 +482,21 @@ router.post('/', orderWriteRateLimit, requireRole(...ROLE_ACCESS.sales), (req: R
           }
         }
       }
+      // Prevent concurrent dine-in order race on the same table.
+      if (type === 'dine_in' && table_id) {
+        const existingActive = db.prepare(`
+          SELECT id, order_number FROM orders
+          WHERE table_id = ? AND status NOT IN ('completed', 'cancelled')
+          LIMIT 1
+        `).get(table_id) as { id: number; order_number: string } | undefined;
+        if (existingActive) {
+          throw Object.assign(
+            new Error(`Table already has an active order (${existingActive.order_number})`),
+            { statusCode: 409, code: 'TABLE_ALREADY_OCCUPIED', active_order_id: existingActive.id },
+          );
+        }
+      }
+
       // Generate order number inside transaction to prevent race conditions
       const orderNumber = generateOrderNumber();
 
@@ -508,13 +526,19 @@ router.post('/', orderWriteRateLimit, requireRole(...ROLE_ACCESS.sales), (req: R
       const orderResult = db.prepare(`
         INSERT INTO orders (order_number, table_id, customer_id, user_id, type, guest_count, special_instructions,
           packaging_charge, delivery_charge, packaging_tax_category_id, delivery_tax_category_id,
-          service_charge, service_charge_tax_category_id, online_platform, external_order_id, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+          service_charge, service_charge_tax_category_id, online_platform, external_order_id,
+          tab_name, tab_card_last4, tab_preauth_ref, is_rush, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
       `).run(orderNumber, table_id || null, customer_id || null, authenticatedUserId, type, guest_count || null,
         special_instructions || null, pkgCharge, delCharge,
         chargeContext.packaging_tax_category_id, chargeContext.delivery_tax_category_id,
         serviceCharge, chargeContext.service_charge_tax_category_id,
-        onlinePlatform || null, externalOrderId || null, now(), now());
+        onlinePlatform || null, externalOrderId || null,
+        req.body?.tab_name ? String(req.body.tab_name).trim().slice(0, 60) : null,
+        req.body?.tab_card_last4 ? String(req.body.tab_card_last4).trim().slice(0, 4) : null,
+        req.body?.tab_preauth_ref ? String(req.body.tab_preauth_ref).trim().slice(0, 64) : null,
+        req.body?.is_rush ? 1 : 0,
+        now(), now());
 
       const orderId = orderResult.lastInsertRowid;
 
@@ -539,11 +563,39 @@ function normalizeFiringStatus(status: any): 'held' | 'fired' {
   return 'fired';
 }
 
+function resolveScheduledUnitPrice(
+  db: ReturnType<typeof getDatabase>,
+  product: any,
+  orderType: string,
+  basePrice: number,
+): number {
+  try {
+    const d = new Date();
+    const dayBit = 1 << d.getDay();
+    const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const schedules = db.prepare('SELECT * FROM price_schedules WHERE is_active = 1').all() as any[];
+    let bestDiscount = 0;
+    for (const s of schedules) {
+      if ((Number(s.day_of_week_mask) & dayBit) === 0) continue;
+      if (s.channel !== 'all' && s.channel !== orderType) continue;
+      if (hhmm < s.start_time || hhmm > s.end_time) continue;
+      if (s.product_id && s.product_id !== product.id) continue;
+      if (s.category_id && s.category_id !== product.category_id) continue;
+      const pct = Number(s.discount_percent) || 0;
+      if (pct > bestDiscount) bestDiscount = pct;
+    }
+    if (bestDiscount > 0 && bestDiscount <= 100) {
+      return Math.max(0, Math.round(basePrice * (1 - bestDiscount / 100) * 100) / 100);
+    }
+  } catch { /* price_schedules table unavailable */ }
+  return basePrice;
+}
+
       const insertItem = db.prepare(`
         INSERT INTO order_items (order_id, product_id, product_name, product_sku, unit_price, quantity, inventory_deducted_quantity,
           subtotal, tax_amount, tax_breakdown, tax_snapshot, tax_type, discount_amount, total, variant_selection,
-          modifier_selection, special_instructions, status, course, firing_status, fired_at, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
+          modifier_selection, special_instructions, status, course, firing_status, fired_at, seat_number, is_open_price, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
       `);
 
       const trackedProductDemand = new Map<string, { name: string; quantity: number }>();
@@ -553,7 +605,9 @@ function normalizeFiringStatus(status: any): 'held' | 'fired' {
           throw new Error(`Product ${item.product_id} not found`);
         }
 
-        const unitPrice = parseFloat(product.price);
+        const isOpenPrice = Boolean(product.allow_open_price) && typeof item.unit_price === 'number' && Number.isFinite(item.unit_price) && item.unit_price >= 0;
+        const unitPrice = isOpenPrice ? item.unit_price : resolveScheduledUnitPrice(db, product, type, parseFloat(product.price));
+        const seatNumber = Number.isInteger(item.seat_number) && item.seat_number >= 1 && item.seat_number <= 99 ? item.seat_number : null;
         const quantity = item.quantity;
         // Item discounts are applied via dedicated discount routes, not creation.
         const itemDiscount = 0;
@@ -611,7 +665,7 @@ function normalizeFiringStatus(status: any): 'held' | 'fired' {
           JSON.stringify(item.variant_selection || null),
           JSON.stringify(item.modifier_selection || null),
           item.special_instructions || null,
-          itemCourse, itemFiringStatus, itemFiredAt,
+          itemCourse, itemFiringStatus, itemFiredAt, seatNumber, isOpenPrice ? 1 : 0,
           itemCreatedAt, itemCreatedAt
         );
         insertOrderItemAddons(db, insertItemResult.lastInsertRowid, item.addons, itemCreatedAt);
@@ -627,6 +681,10 @@ function normalizeFiringStatus(status: any): 'held' | 'fired' {
         const result = deductTrackedProduct.run(demand.quantity, now(), productId, demand.quantity);
         if (result.changes !== 1) {
           throw Object.assign(new Error(`Insufficient stock for ${demand.name}: need ${demand.quantity}`), { statusCode: 409 });
+        }
+        const auto86 = db.prepare("UPDATE products SET is_active = 0, updated_at = ? WHERE id = ? AND track_inventory = 1 AND auto_86_on_zero = 1 AND stock_quantity <= 0").run(now(), productId);
+        if (auto86.changes > 0) {
+          notifyKdsUpdate();
         }
       }
 
@@ -719,8 +777,8 @@ router.post('/:id/items', orderWriteRateLimit, requireRole(...ROLE_ACCESS.sales)
     }
 
     const authUser = (req as any).user;
-    if (authUser?.role === 'server' && order.user_id !== authUser.userId) {
-      return res.status(403).json({ error: 'Servers can only modify their own orders' });
+    if (authUser?.role === 'server' && order.user_id !== authUser.userId && order.type !== 'dine_in') {
+      return res.status(403).json({ error: 'Servers can only modify their own non-dine-in orders' });
     }
 
     // Return stored idempotent replay if already processed.
@@ -802,11 +860,39 @@ function normalizeFiringStatus(status: any): 'held' | 'fired' {
   return 'fired';
 }
 
+function resolveScheduledUnitPrice(
+  db: ReturnType<typeof getDatabase>,
+  product: any,
+  orderType: string,
+  basePrice: number,
+): number {
+  try {
+    const d = new Date();
+    const dayBit = 1 << d.getDay();
+    const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const schedules = db.prepare('SELECT * FROM price_schedules WHERE is_active = 1').all() as any[];
+    let bestDiscount = 0;
+    for (const s of schedules) {
+      if ((Number(s.day_of_week_mask) & dayBit) === 0) continue;
+      if (s.channel !== 'all' && s.channel !== orderType) continue;
+      if (hhmm < s.start_time || hhmm > s.end_time) continue;
+      if (s.product_id && s.product_id !== product.id) continue;
+      if (s.category_id && s.category_id !== product.category_id) continue;
+      const pct = Number(s.discount_percent) || 0;
+      if (pct > bestDiscount) bestDiscount = pct;
+    }
+    if (bestDiscount > 0 && bestDiscount <= 100) {
+      return Math.max(0, Math.round(basePrice * (1 - bestDiscount / 100) * 100) / 100);
+    }
+  } catch { /* price_schedules table unavailable */ }
+  return basePrice;
+}
+
       const insertItem = db.prepare(`
         INSERT INTO order_items (order_id, product_id, product_name, product_sku, unit_price, quantity, inventory_deducted_quantity,
           subtotal, tax_amount, tax_breakdown, tax_snapshot, tax_type, discount_amount, total, variant_selection,
-          modifier_selection, special_instructions, status, course, firing_status, fired_at, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
+          modifier_selection, special_instructions, status, course, firing_status, fired_at, seat_number, is_open_price, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
       `);
 
       for (const item of items) {
@@ -815,7 +901,9 @@ function normalizeFiringStatus(status: any): 'held' | 'fired' {
           throw new Error(`Product ${item.product_id} not found`);
         }
 
-        const unitPrice = parseFloat(product.price);
+        const isOpenPrice = Boolean(product.allow_open_price) && typeof item.unit_price === 'number' && Number.isFinite(item.unit_price) && item.unit_price >= 0;
+        const unitPrice = isOpenPrice ? item.unit_price : resolveScheduledUnitPrice(db, product, currentOrder.type || 'takeaway', parseFloat(product.price));
+        const seatNumber = Number.isInteger(item.seat_number) && item.seat_number >= 1 && item.seat_number <= 99 ? item.seat_number : null;
         const quantity = item.quantity;
         // Item discounts are applied via dedicated discount routes, not creation.
         const itemDiscount = 0;
@@ -863,7 +951,7 @@ function normalizeFiringStatus(status: any): 'held' | 'fired' {
           JSON.stringify(item.variant_selection || null),
           JSON.stringify(item.modifier_selection || null),
           item.special_instructions || null,
-          itemCourse, itemFiringStatus, itemFiredAt,
+          itemCourse, itemFiringStatus, itemFiredAt, seatNumber, isOpenPrice ? 1 : 0,
           itemCreatedAt, itemCreatedAt
         );
         insertOrderItemAddons(db, insertItemResult.lastInsertRowid, item.addons, itemCreatedAt);
@@ -1913,6 +2001,99 @@ router.patch('/:id/items/:itemId/discount', orderWriteRateLimit, requireRole(...
   } catch (error: any) {
     console.error("[API] Internal error:", error);
     res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : "Internal server error" });
+  }
+});
+
+// Toggle rush/priority status on an active order
+router.patch('/:id/rush', requireRole(...ROLE_ACCESS.sales), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id) as any;
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+    const isRush = req.body?.is_rush ? 1 : 0;
+    db.prepare('UPDATE orders SET is_rush = ?, updated_at = ? WHERE id = ?').run(isRush, now(), req.params.id);
+    notifyKdsUpdate();
+    notifyOrderUpdated();
+    res.json({ ok: true, id: order.id, is_rush: Boolean(isRush) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});
+
+// Comp (100% complimentary) a specific order item with reason + Manager PIN
+router.post('/:id/items/:itemId/comp', requireRole(...ROLE_ACCESS.ownerManagerCashier), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const compReason = typeof req.body?.comp_reason === 'string' ? req.body.comp_reason.trim() : '';
+    if (!compReason) {
+      return res.status(400).json({ error: 'comp_reason is required' });
+    }
+    const overridePin = typeof req.body?.override_pin === 'string' ? req.body.override_pin.trim() : '';
+    const callerRole = (req as any).user?.role;
+    const isManagerOrOwner = callerRole === 'owner' || callerRole === 'manager';
+    if (!isManagerOrOwner && !overridePin) {
+      return res.status(403).json({ error: 'Manager PIN is required to comp an item' });
+    }
+    if (overridePin) {
+      const managers = db.prepare(`SELECT id, pin_hash FROM users WHERE role IN (${OWNER_MANAGER_ROLE_PLACEHOLDERS}) AND is_active = 1 AND pin_hash IS NOT NULL`).all(...ROLE_ACCESS.ownerManager) as any[];
+      const matched = managers.some((m) => verifyPin(overridePin, m.pin_hash));
+      if (!matched) {
+        return res.status(403).json({ error: 'Invalid manager PIN' });
+      }
+    }
+
+    const updatedItem = withTxn(() => {
+      const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id) as any;
+      if (!order) throw Object.assign(new Error('Order not found'), { statusCode: 404 });
+      const item = db.prepare('SELECT * FROM order_items WHERE id = ? AND order_id = ?').get(req.params.itemId, req.params.id) as any;
+      if (!item) throw Object.assign(new Error('Order item not found'), { statusCode: 404 });
+      if (['cancelled', 'voided', 'void_adjustment', 'refunded'].includes(item.status)) {
+        throw Object.assign(new Error('Cannot comp a cancelled, voided, or refunded item'), { statusCode: 400 });
+      }
+
+      const compDiscount = Number(item.subtotal || 0);
+      db.prepare(`
+        UPDATE order_items
+        SET discount_amount = ?, tax_amount = 0, total = 0, is_comp = 1, comp_reason = ?, updated_at = ?
+        WHERE id = ?
+      `).run(compDiscount, compReason, now(), item.id);
+
+      const activeItems = db.prepare("SELECT * FROM order_items WHERE order_id = ? AND status NOT IN ('cancelled','voided','void_adjustment','refunded')").all(req.params.id) as any[];
+      const newSubtotal = activeItems.reduce((s, r) => s + Number(r.subtotal || 0), 0);
+      const newTax = activeItems.reduce((s, r) => s + Number(r.tax_amount || 0), 0);
+      const newItemDiscounts = activeItems.reduce((s, r) => s + Number(r.discount_amount || 0), 0);
+      const newTotal = Math.max(0, newSubtotal + newTax - newItemDiscounts + Number(order.packaging_charge || 0) + Number(order.delivery_charge || 0) + Number(order.service_charge || 0));
+
+      db.prepare('UPDATE orders SET tax_amount = ?, discount_amount = ?, total = ?, updated_at = ? WHERE id = ?')
+        .run(newTax, newItemDiscounts, newTotal, now(), req.params.id);
+
+      const existingBill = db.prepare("SELECT * FROM bills WHERE order_id = ? AND payment_status != 'paid'").get(req.params.id) as any;
+      if (existingBill) {
+        const newBalance = Math.max(0, newTotal - Number(existingBill.paid_amount || 0));
+        db.prepare('UPDATE bills SET total = ?, balance = ?, tax_amount = ?, discount_amount = ?, updated_at = ? WHERE id = ?')
+          .run(newTotal, newBalance, newTax, newItemDiscounts, now(), existingBill.id);
+      }
+
+      recordAudit({
+        action: 'item_comp',
+        entity_type: 'order_item',
+        entity_id: String(item.id),
+        before_json: JSON.stringify({ total: item.total, discount_amount: item.discount_amount }),
+        after_json: JSON.stringify({ total: 0, is_comp: 1, comp_reason: compReason }),
+        reason: compReason,
+        actor_user_id: (req as any).user?.userId || null,
+        actor_role: callerRole || null,
+        ip: req.ip || null,
+        severity: 'warning',
+      }, db);
+
+      return db.prepare('SELECT * FROM order_items WHERE id = ?').get(item.id);
+    });
+
+    notifyOrderUpdated();
+    res.json({ ok: true, item: updatedItem });
+  } catch (error: any) {
+    res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Internal server error' });
   }
 });
 

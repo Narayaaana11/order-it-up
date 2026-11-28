@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button';
 
 
 import toast from 'react-hot-toast';
-import { Plus, Search, X, Edit, Wallet, History, TrendingUp, TrendingDown, AlertCircle } from 'lucide-react';
+import { Plus, Search, X, Edit, Wallet, History, TrendingUp, TrendingDown, AlertCircle, CreditCard, Building2 } from 'lucide-react';
+import { GiftCardsModal } from '@/components/customers/GiftCardsModal';
+import { HouseAccountsModal } from '@/components/customers/HouseAccountsModal';
 import { useSearchParams, useRouter } from 'next/navigation';
 
 import type { Customer } from '@/lib/types';
@@ -47,6 +49,8 @@ export default function CustomersPage() {
   const [sortField, setSortField] = useState('name');
   const [sortOrder, setSortOrder] = useState<'asc'|'desc'>('asc');
   const [showForm, setShowForm] = useState(false);
+  const [showGiftCards, setShowGiftCards] = useState(false);
+  const [showHouseAccounts, setShowHouseAccounts] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
 
   const [form, setForm] = useState({ name: '', phone: '', email: '', country_code: dialCode });
@@ -157,8 +161,18 @@ export default function CustomersPage() {
             </span>
           )}
         </div>
-        <Button onClick={openAdd}><Plus size={16} className="me-1" /> {tCustomer('add')}</Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setShowGiftCards(true)}>
+            <CreditCard size={16} className="me-1" /> Gift Cards
+          </Button>
+          <Button variant="outline" onClick={() => setShowHouseAccounts(true)}>
+            <Building2 size={16} className="me-1" /> House Accounts
+          </Button>
+          <Button onClick={openAdd}><Plus size={16} className="me-1" /> {tCustomer('add')}</Button>
+        </div>
       </div>
+      <GiftCardsModal open={showGiftCards} onClose={() => setShowGiftCards(false)} />
+      <HouseAccountsModal open={showHouseAccounts} onClose={() => setShowHouseAccounts(false)} />
 
       <div className="relative mb-5">
         <Search size={20} className="absolute start-4 top-1/2 -translate-y-1/2 text-gray-400" />
