@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
   XCircle,
@@ -401,8 +402,15 @@ export function BillingDashboard() {
   }, [token, baseUrl]);
 
   useEffect(() => {
-    void fetchSubscription();
-    void fetchInvoices();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      void fetchSubscription();
+      void fetchInvoices();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [fetchSubscription, fetchInvoices]);
 
   const handleUpgrade = useCallback(
@@ -602,12 +610,12 @@ export function BillingDashboard() {
               Activate unlimited terminals without internet using our Ed25519 signed OIU2 license tokens.
             </p>
           </div>
-          <a
+          <Link
             href="/request-access?type=airgapped"
             className="shrink-0 px-4 py-2 rounded-xl bg-white text-slate-900 font-bold text-xs hover:bg-slate-100 transition-all flex items-center gap-1.5"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Request Air-Gapped Key
-          </a>
+          </Link>
         </div>
       </section>
     </div>

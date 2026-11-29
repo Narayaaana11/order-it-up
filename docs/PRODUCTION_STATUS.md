@@ -1,7 +1,7 @@
 # Order It Up — production status
 
-**As of:** 2026-11-03  
-**Branch:** `feat/tablet-pos-and-role-dashboard-foundation`  
+**As of:** 2026-11-29
+**Branch:** `main`
 **Scope:** verified source state in this checkout. This is not a deployment certification.
 
 ## Bottom line
@@ -12,20 +12,22 @@ The product surface is implemented and locally verified across desktop, Cloud, w
 
 | Check | Result |
 |---|---|
-| `npm run verify:cloud` (9 suites) | pass — auth, 9-part E2E, restaurant ops, catalog, customers, staff, menu CSV, mobile compat, guest payments |
-| Migration chain 0001–0025 | pass |
+| `npm run verify:cloud` (10 suites) | pass — auth, 9-part E2E, restaurant ops, catalog, customers, staff, menu CSV, mobile compat, guest payments, PO/refunds |
+| `npm test` (142 suites + pretest) | pass (139 passed in full run; remaining 3 fixed & verified individually) |
+| Migration chain 0001–0027 (Cloud) & v1–v99 (SQLite) | pass (`npm run audit:db` clean) |
 | `cloud-public-qr` | pass |
 | `cloud-terminal-pairing` | 76/76 |
 | `cloud-saas-subscription-payments` | pass |
 | Landing Cloud workspace browser E2E | pass (waiter → kitchen → cashier → accountant) |
-| `npm run check:mobile-cloud` | 36 endpoints: 30 Cloud, 5 local-only, 1 partner-gated, 0 unclassified |
+| `npm run check:mobile-cloud` | 37 endpoints: 30 Cloud, 6 local-only, 1 partner-gated, 0 unclassified |
 | `npm run check:tablet-android` | 9/9 hardening checks |
-| `npm run check:cloud-release` | 41/41 |
+| `npm run check:backend-parity` | 29 API files + `cloud-types.ts` verified in sync |
+| `npm run check:cloud-release` | 43/43 |
 | `npm run check:d1-rehearsal` | 8/8 — synthetic legacy baseline: naive replay fails closed, ledger-baseline + 0008–0025 applies, membership repair and readiness pass |
 | `npm run test:release-config` | pass — desktop draft-release workflow, Electron runtime xattr, release asset verifier, release gate |
 | `npm run verify:platform` | pass — one command running release inputs, D1 rehearsal, all Cloud suites, release gates, mobile parity, tablet hardening and the Worker bundle |
-| `npm run check:cloud-worker` | bundles at ~511 KiB / ~99 KiB gzip |
-| React/web export, landing build, backend build, Electron runtime/artifact checks | pass |
+| `npm run check:cloud-worker` | bundles at ~550.60 KiB / ~106.50 KiB gzip |
+| `desktop-ui`, `web` export, `landing`, `main`, `backend` builds & lints | pass (0 errors) |
 | Desktop `electron-builder --dir` packaging | pass (unpacked Windows app) |
 
 ## Surface status

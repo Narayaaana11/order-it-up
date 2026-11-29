@@ -63,13 +63,10 @@ import { handleListInvoices, handleGetInvoice } from './routes/invoices';
 
 function corsHeaders(request?: Request, env?: Env): Record<string, string> {
   const requestOrigin = request?.headers.get('Origin');
-  const configuredOrigins = (env?.FRONTEND_ORIGIN || '')
+  const allowedOrigins = (env?.FRONTEND_ORIGIN || '')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
-  const allowedOrigins = configuredOrigins.length > 0
-    ? configuredOrigins
-    : ['https://orderitup.pages.dev', 'https://orderitup-app.pages.dev'];
   const restrictedEnvironment = env?.ENVIRONMENT === 'production' || env?.ENVIRONMENT === 'staging';
 
   // Keep the CORS policy explicit. Reflect only requested header names that are
@@ -216,10 +213,20 @@ export default {
     }
   },
   scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext): void {
-    context.waitUntil(purgeExpiredPilotRequests(env).catch((error) => {
-      console.error('[PilotRequest] Scheduled retention purge failed:', error);
-      throw error;
-    }));
+    const pingCron = async (suffix = '') => {
+      const base = env.HEALTHCHECKS_CRON_URL?.trim().replace(/\/+$/, '');
+      if (!base) return;
+      await fetch(`${base}${suffix}`, { method: 'GET' }).catch(() => {});
+    };
+    context.waitUntil(
+      purgeExpiredPilotRequests(env)
+        .then(() => pingCron())
+        .catch(async (error) => {
+          console.error('[PilotRequest] Scheduled retention purge failed:', error);
+          await pingCron('/fail');
+          throw error;
+        })
+    );
   },
 };
 

@@ -1211,8 +1211,9 @@ class ApiService {
         final insights = res['insights'] is Map<String, dynamic>
             ? res['insights'] as Map<String, dynamic>
             : res;
-        final bcg = insights['bcgMatrix'] is Map<String, dynamic>
-            ? insights['bcgMatrix'] as Map<String, dynamic>
+        final rawBcg = insights['bcg_matrix'] ?? insights['bcgMatrix'];
+        final bcg = rawBcg is Map<String, dynamic>
+            ? rawBcg
             : <String, dynamic>{};
         final matrixItems = <Map<String, dynamic>>[];
         for (final entry in bcg.entries) {
@@ -1228,15 +1229,22 @@ class ApiService {
             }
           }
         }
+        final rawKitchen = insights['kitchen_metrics'];
+        final kitchenMetrics = rawKitchen is Map<String, dynamic>
+            ? rawKitchen
+            : <String, dynamic>{};
         return {
-          'prepItems':
-              insights['prepRecommendations'] ?? insights['prepItems'] ?? [],
+          'prepItems': insights['prep_forecast'] ??
+              insights['prepRecommendations'] ??
+              insights['prepItems'] ??
+              [],
           'menuMatrix': matrixItems.isNotEmpty
               ? matrixItems
               : (insights['menuMatrix'] ?? []),
-          'peakRushHour': insights['peakHour'] ??
+          'peakRushHour': kitchenMetrics['peak_delay_item'] ??
+              insights['peakHour'] ??
               insights['peakRushHour'] ??
-              '08:30 PM - 10:15 PM',
+              'N/A',
         };
       }
       return {};

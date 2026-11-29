@@ -171,6 +171,8 @@ async function importCategories(env: Env, orgId: string, records: Record<string,
   return { created, updated, skipped, failed: 0, groups_created: 0, addons_created: 0, errors, warnings: [] };
 }
 
+const TAX_BEHAVIORS = new Set(['country_default', 'inclusive', 'exclusive', 'exempt']);
+
 async function importProducts(env: Env, orgId: string, records: Record<string, string>[]) {
   let created = 0; let updated = 0; let skipped = 0;
   const errors: string[] = [];
@@ -178,7 +180,6 @@ async function importProducts(env: Env, orgId: string, records: Record<string, s
   const now = new Date().toISOString();
   const categories = await env.DB.prepare('SELECT id, name FROM master_categories WHERE organization_id = ?').bind(orgId).all<any>();
   const categoryByName = new Map((categories.results || []).map((row: any) => [String(row.name).toLowerCase(), row.id]));
-  let warnedTax = false;
 
   for (let index = 0; index < records.length; index += 1) {
     const record = records[index];
@@ -196,12 +197,16 @@ async function importProducts(env: Env, orgId: string, records: Record<string, s
     if (cashback !== null && (!Number.isFinite(cashback) || cashback < 0 || cashback > 100)) {
       skipped += 1; errors.push(`Row ${index + 2} (${name}): cashback_percent must be between 0 and 100`); continue;
     }
+    const taxCategory = (record.tax_category || '').trim().slice(0, 100) || null;
+    if (taxCategory && !/^[a-zA-Z0-9_.:-]+$/.test(taxCategory)) {
+      skipped += 1; errors.push(`Row ${index + 2} (${name}): tax_category "${record.tax_category}" contains invalid characters`); continue;
+    }
+    const taxBehavior = (record.tax_behavior || '').trim().toLowerCase() || 'country_default';
+    if (!TAX_BEHAVIORS.has(taxBehavior)) {
+      skipped += 1; errors.push(`Row ${index + 2} (${name}): tax_behavior must be one of country_default, inclusive, exclusive, exempt`); continue;
+    }
     const tags = record.tags ? JSON.stringify(record.tags.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 30)) : null;
     const isActive = truthy(record.is_active) ? 1 : 0;
-    if (record.tax_category && !warnedTax) {
-      warnedTax = true;
-      warnings.push('Tax category IDs are stored as supplied; Cloud tax-rule validation is not implemented yet.');
-    }
 
     const existing = record.id
       ? await env.DB.prepare('SELECT id FROM master_products WHERE id = ? AND organization_id = ?').bind(record.id, orgId).first<any>()
@@ -212,8 +217,8 @@ async function importProducts(env: Env, orgId: string, records: Record<string, s
         UPDATE master_products SET name = ?, category_id = ?, sku = ?, base_price = ?, tax_category_id = ?,
           tax_behavior = ?, cost_price = ?, cb_percent = ?, tags_json = ?, is_active = ?, version = version + 1, updated_at = ?
         WHERE id = ? AND organization_id = ?
-      `).bind(name, categoryId, record.sku || null, price, record.tax_category || null,
-        record.tax_behavior || 'country_default', cost, cashback, tags, isActive, now, existing.id, orgId).run();
+      `).bind(name, categoryId, record.sku || null, price, taxCategory,
+        taxBehavior, cost, cashback, tags, isActive, now, existing.id, orgId).run();
       updated += 1;
     } else {
       await env.DB.prepare(`
@@ -224,7 +229,7 @@ async function importProducts(env: Env, orgId: string, records: Record<string, s
           created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, NULL, ?, 0, ?, 1, ?, ?, 'each', 0, 3, ?, ?, ?, 0, 0, NULL, ?, NULL, ?, ?)
       `).bind(crypto.randomUUID(), orgId, categoryId, name, record.sku || null, price, isActive,
-        record.description || null, cost, record.tax_category || null, record.tax_behavior || 'country_default',
+        record.description || null, cost, taxCategory, taxBehavior,
         cashback, tags, now, now).run();
       created += 1;
     }

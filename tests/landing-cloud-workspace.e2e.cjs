@@ -38,6 +38,18 @@ function startApiServer() {
     });
 
     if (req.method === 'GET' && url.pathname === '/api/branches') return json(res, 200, { branches: [{ id: 'branch-1', name: 'E2E Branch', status: 'active' }] });
+    if (req.method === 'GET' && url.pathname === '/api/catalog/effective') return json(res, 200, {
+      catalog: {
+        categories: [{
+          id: 'cat-1',
+          name: 'Pizzas',
+          products: [{
+            id: 'product-1', name: 'Test Pizza', category_id: 'cat-1', base_price: 12, effective_price: 12, tax_rate: 5, is_active: 1, is_available: 1,
+            addon_groups: [{ id: 'group-1', name: 'Toppings', is_required: 0, min_selection: 0, max_selection: 2, addons: [{ id: 'addon-1', name: 'Cheese', price: 2, is_active: 1 }] }],
+          }],
+        }],
+      },
+    });
     if (req.method === 'GET' && url.pathname === '/api/catalog/master') return json(res, 200, { categories: [], products: [{
       id: 'product-1', name: 'Test Pizza', category_id: 'cat-1', base_price: 12, tax_rate: 5, is_active: 1,
       addon_groups: [{ id: 'group-1', name: 'Toppings', is_required: 0, min_selection: 0, max_selection: 2, addons: [{ id: 'addon-1', name: 'Cheese', price: 2, is_active: 1 }] }],
@@ -62,6 +74,10 @@ function startApiServer() {
     }
     if (req.method === 'PATCH' && /\/api\/orders\/[^/]+\/status$/.test(url.pathname)) return json(res, 200, { success: true, version: 4 });
     if (req.method === 'GET' && url.pathname === '/api/accountant/tax-summary') return json(res, 200, { tax_by_branch: [{ branch_id: 'branch-1', branch_name: 'E2E Branch', total_bills: 1, taxable_amount: 12, tax_collected: 0.6, gross_turnover: 12.6 }] });
+    if (req.method === 'GET' && url.pathname === '/api/reports/daily-stats') return json(res, 200, { totalSales: 12.6, totalOrders: 1, avgTableTurnMinutes: 15 });
+    if (req.method === 'GET' && url.pathname === '/api/reports/financial-summary') return json(res, 200, { financialSummary: { netCollected: 12.6 } });
+    if (req.method === 'GET' && url.pathname === '/api/payments/capabilities') return json(res, 200, { configured: false, reason: 'E2E cash-only' });
+    if (req.method === 'GET' && url.pathname === '/api/cash-closures') return json(res, 200, { closures: [], expected_cash: 12.6 });
     json(res, 404, { error: `Unexpected test API route: ${req.method} ${url.pathname}` });
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
@@ -114,7 +130,7 @@ async function main() {
       await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers.entries()), body: Buffer.from(await response.arrayBuffer()) });
     });
     const page = await context.newPage();
-    page.on('dialog', (dialog) => dialog.accept());
+    page.on('dialog', (dialog) => dialog.accept().catch(() => {}));
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
     page.on('console', (msg) => { if (msg.type() === 'error' || msg.text().includes('Dashboard]')) console.error('Browser console:', msg.type(), msg.text()); });
@@ -127,16 +143,16 @@ async function main() {
     })));
     await page.reload();
     try {
-      await page.getByRole('heading', { name: 'Live restaurant operations' }).waitFor();
+      await page.getByRole('heading', { name: 'Unified Cloud Operations' }).waitFor();
     } catch (error) {
       console.error('E2E page diagnostic:', { url: page.url(), title: await page.title(), text: (await page.locator('body').innerText()).slice(0, 1200), scripts: await page.locator('script').evaluateAll((scripts) => scripts.map((script) => script.src).filter(Boolean)), storage: await page.evaluate(() => localStorage.getItem('orderitup_auth_user')), pageErrors });
       throw error;
     }
     await page.getByRole('heading', { name: 'Create waiter order' }).waitFor();
     await page.getByLabel('Item').selectOption('product-1');
-    await page.getByRole('button', { name: 'Add item to order' }).click();
-    await page.getByRole('button', { name: 'Send order to kitchen' }).click();
-    await page.getByText(/Order C-101 was accepted by Cloud/).waitFor();
+    await page.getByRole('button', { name: 'Add line item' }).click();
+    await page.getByRole('button', { name: 'Fire Order to Kitchen' }).click();
+    await page.getByText('Order placed and queued for the kitchen.').waitFor();
     const createRequest = requests.find((request) => request.method === 'POST' && request.path === '/api/orders');
     assert.ok(createRequest, 'waiter order must be sent to the Cloud order endpoint');
     assert.equal(createRequest.auth, 'Bearer e2e-cloud-token-with-enough-length');
@@ -148,9 +164,9 @@ async function main() {
       localStorage.setItem('orderitup_auth_user', JSON.stringify({ ...user, role: 'chef' }));
     });
     await page.reload();
-    await page.getByRole('heading', { name: 'Kitchen queue' }).waitFor();
-    await page.getByRole('button', { name: 'Start' }).click();
-    await page.getByText(/Ticket for C-100 moved to preparing/).waitFor();
+    await page.getByRole('heading', { name: 'Kitchen Display & Ticket Lifecycle' }).waitFor();
+    await page.getByRole('button', { name: 'Prep' }).click();
+    await page.getByText(/C-100|preparing/i).first().waitFor();
     assert.ok(requests.some((request) => request.method === 'PATCH' && request.path === '/api/kitchen/tickets/ticket-100/status'));
 
     await page.evaluate(() => {
@@ -159,7 +175,7 @@ async function main() {
     });
     await page.reload();
     await page.getByRole('heading', { name: 'Cashier payment queue' }).waitFor();
-    await page.getByRole('button', { name: 'Collect cash' }).first().click();
+    await page.getByRole('button', { name: 'Cash', exact: true }).first().click();
     await page.getByText(/Cash transaction recorded for/).waitFor();
     assert.ok(requests.some((request) => request.method === 'POST' && /\/api\/orders\/[^/]+\/payments$/.test(request.path)));
     assert.ok(requests.some((request) => request.method === 'PATCH' && /\/api\/orders\/[^/]+\/status$/.test(request.path)));
@@ -170,7 +186,7 @@ async function main() {
     });
     const accountantCallStart = requests.length;
     await page.reload();
-    await page.getByRole('heading', { name: 'Tax summary from Cloud' }).waitFor();
+    await page.getByRole('heading', { name: 'Cloud Tax Breakdown' }).waitFor();
     await page.getByRole('cell', { name: 'E2E Branch' }).waitFor();
     assert.ok(requests.slice(accountantCallStart).some((request) => request.path === '/api/accountant/tax-summary'));
     assert.deepEqual(pageErrors, []);

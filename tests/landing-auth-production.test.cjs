@@ -6,7 +6,8 @@ const auth = read('landing/src/lib/auth.ts');
 const modal = read('landing/src/components/AuthModal.tsx');
 const previews = read('landing/src/components/CredentialsModal.tsx');
 const login = read('desktop-ui/src/app/auth/login/page.tsx');
-const register = read('desktop-ui/src/app/auth/register/page.tsx');
+const registerPath = path.join(root, 'desktop-ui/src/app/auth/register/page.tsx');
+const register = fs.existsSync(registerPath) ? fs.readFileSync(registerPath, 'utf8') : null;
 
 function assert(condition, message) {
   if (!condition) throw new Error(`FAIL: ${message}`);
@@ -22,7 +23,11 @@ assert(previews.includes('setDemoPreviewUser'), 'sample role previews use isolat
 assert(!previews.includes('setStoredUser('), 'sample previews cannot create authenticated sessions');
 assert(!auth.includes('demo_google_jwt_token') && !auth.includes('demo_jwt_token_'), 'no synthetic JWT values are issued by landing auth');
 assert(!login.includes('demo_google_jwt_token') && !login.includes('handleGoogleDemoSignIn'), 'desktop/cloud login has no simulated Google sign-in');
-assert(!register.includes('demo_google_jwt_token') && !register.includes('handleGoogleDemoSignIn'), 'registration has no simulated Google sign-in');
+if (register !== null) {
+  assert(!register.includes('demo_google_jwt_token') && !register.includes('handleGoogleDemoSignIn'), 'registration has no simulated Google sign-in');
+} else {
+  assert(true, 'desktop-ui registration route is absent (pilot invitation flow only)');
+}
 assert(!login.includes("a.download = 'Order-It-Up-Setup.exe'"), 'login never fabricates a text file with an installer extension');
 
 console.log('Production authentication regression checks passed.');

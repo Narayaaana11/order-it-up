@@ -333,7 +333,13 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
   }, [branchId, branches.length, loadBranches, loadCatalog, loadTab, refreshOperational, tab]);
 
   useEffect(() => {
-    void refresh();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void refresh();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [refresh]);
 
   const run = async (task: () => Promise<void>) => {

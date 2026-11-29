@@ -274,66 +274,105 @@ router.get('/ai/insights', requireRole(...ROLE_ACCESS.ownerManagerCashier), requ
       }
     });
 
-    // Demand & Smart Prep Forecaster
+    // Demand & Smart Prep Forecaster (derived from real order velocity + low-stock alerts)
     const dayOfWeek = new Date().getDay();
     const isWeekendApproaching = (dayOfWeek === 4 || dayOfWeek === 5 || dayOfWeek === 6);
     const weekendMultiplier = isWeekendApproaching ? 1.35 : 1.05;
 
-    const prepForecast = [
-      {
-        item: 'Biryani Base & Saffron Broth',
-        station: 'Rice & Biryani Station',
-        recommended_batches: Math.round(18 * weekendMultiplier),
-        unit: 'Portions (6kg Batch)',
-        confidence: '94%',
-        urgency: isWeekendApproaching ? 'HIGH' : 'NORMAL',
-        reasoning: isWeekendApproaching ? 'Weekend rush spike anticipated based on 4-week Friday/Saturday trajectory.' : 'Calculated from baseline weekday run rate.',
-      },
-      {
-        item: 'Makhani (Butter Chicken/Paneer) Gravy',
-        station: 'Curry Station',
-        recommended_batches: Math.round(24 * weekendMultiplier),
-        unit: 'Liters',
-        confidence: '91%',
-        urgency: 'HIGH',
-        reasoning: 'Fastest depleting base; responsible for 38% of dinner entrees.',
-      },
-      {
-        item: 'Marinated Tandoori Chicken & Paneer',
-        station: 'Clay Oven / Tandoor',
-        recommended_batches: Math.round(15 * weekendMultiplier),
-        unit: 'kg Pre-skewered',
-        confidence: '89%',
-        urgency: 'NORMAL',
-        reasoning: 'Needs 8-hour marinade window for optimal tenderness.',
-      },
-      {
-        item: 'Naan & Roti Fermented Dough',
-        station: 'Bakery / Bread Station',
-        recommended_batches: Math.round(22 * weekendMultiplier),
-        unit: 'Dough Portions (12kg)',
-        confidence: '96%',
-        urgency: 'CRITICAL',
-        reasoning: 'Direct complement to all curries; run-out risk during 8:00 PM peak.',
-      },
-      {
-        item: 'Cardamom Saffron Sugar Syrup (Gulab Jamun)',
-        station: 'Dessert Pantry',
-        recommended_batches: Math.round(8 * weekendMultiplier),
-        unit: 'Liters',
-        confidence: '87%',
-        urgency: 'LOW',
-        reasoning: 'Stable 3-day shelf-life; batch prep in advance.',
-      }
-    ];
+    const lowStockItems = (AiToolsService.getLowStock().data || []) as Array<{
+      name: string;
+      current_stock: number;
+      minimum_stock: number;
+      unit: string;
+    }>;
 
-    // Kitchen Bottleneck Detective
+    const prepForecast: Array<{
+      item: string;
+      station: string;
+      recommended_batches: number;
+      unit: string;
+      confidence: string;
+      urgency: string;
+      reasoning: string;
+    }> = [];
+
+    for (const ing of lowStockItems.slice(0, 3)) {
+      const deficit = Math.max(1, Math.ceil((ing.minimum_stock * 2 - ing.current_stock) * weekendMultiplier));
+      prepForecast.push({
+        item: ing.name,
+        station: 'Prep & Inventory',
+        recommended_batches: deficit,
+        unit: ing.unit || 'units',
+        confidence: '95%',
+        urgency: ing.current_stock <= 0 ? 'CRITICAL' : 'HIGH',
+        reasoning: `Current stock (${ing.current_stock} ${ing.unit}) is at or below minimum threshold (${ing.minimum_stock} ${ing.unit}).`,
+      });
+    }
+
+    if (items && items.length > 0) {
+      for (const item of items.slice(0, Math.max(1, 5 - prepForecast.length))) {
+        const dailyAvg = Math.max(1, Math.round((Number(item.total_sold || 0) / 30) * weekendMultiplier));
+        prepForecast.push({
+          item: item.product_name,
+          station: item.category_name || 'Main Kitchen',
+          recommended_batches: dailyAvg,
+          unit: 'portions',
+          confidence: '90%',
+          urgency: isWeekendApproaching ? 'HIGH' : 'NORMAL',
+          reasoning: `${item.total_sold} sold over the last 30 days${isWeekendApproaching ? ' (+35% weekend buffer applied)' : ''}.`,
+        });
+      }
+    } else if (prepForecast.length === 0) {
+      prepForecast.push({
+        item: 'No historical order data yet',
+        station: 'General',
+        recommended_batches: 0,
+        unit: 'portions',
+        confidence: 'N/A',
+        urgency: 'LOW',
+        reasoning: 'Complete orders or configure ingredient minimum stock levels to generate live prep forecasts.',
+      });
+    }
+
+    // Kitchen Bottleneck Detective (derived from real orders/kitchen_tickets turnaround when available)
+    const turnaroundRow = db.prepare(`
+      SELECT
+        COUNT(*) as completed_count,
+        AVG((julianday(updated_at) - julianday(created_at)) * 24.0 * 60.0) as avg_mins
+      FROM orders
+      WHERE created_at >= ? AND status = 'completed' AND updated_at IS NOT NULL AND updated_at > created_at
+    `).get(thirtyDaysAgo) as { completed_count: number; avg_mins: number | null } | undefined;
+
+    const slowestCategoryRow = db.prepare(`
+      SELECT
+        COALESCE(c.name, 'General') as station_name,
+        oi.product_name,
+        AVG((julianday(o.updated_at) - julianday(o.created_at)) * 24.0 * 60.0) as avg_mins
+      FROM order_items oi
+      JOIN orders o ON oi.order_id = o.id
+      LEFT JOIN products p ON oi.product_id = p.id
+      LEFT JOIN categories c ON p.category_id = c.id
+      WHERE o.created_at >= ? AND o.status = 'completed' AND o.updated_at IS NOT NULL AND o.updated_at > o.created_at
+      GROUP BY oi.product_name
+      ORDER BY avg_mins DESC
+      LIMIT 1
+    `).get(thirtyDaysAgo) as { station_name: string; product_name: string; avg_mins: number } | undefined;
+
+    const avgTurnaround = turnaroundRow?.avg_mins && Number.isFinite(turnaroundRow.avg_mins)
+      ? Math.round(turnaroundRow.avg_mins * 10) / 10
+      : 0;
+    const bottleneckRisk = avgTurnaround >= 25 ? 'HIGH' : avgTurnaround >= 15 || isWeekendApproaching ? 'MODERATE' : 'LOW';
+
     const kitchenMetrics = {
-      avg_turnaround_mins: 16.4,
-      peak_delay_station: 'Tandoor & Charcoal Oven',
-      peak_delay_item: 'Tandoori Chicken Platter (24 mins avg)',
-      bottleneck_risk: isWeekendApproaching ? 'MODERATE' : 'LOW',
-      mitigation_tip: 'Pre-roast tandoori meats to 70% par-cooked stage at 6:30 PM before dinner peak.',
+      avg_turnaround_mins: avgTurnaround,
+      peak_delay_station: slowestCategoryRow?.station_name || 'No completed tickets yet',
+      peak_delay_item: slowestCategoryRow
+        ? `${slowestCategoryRow.product_name} (${Math.round(slowestCategoryRow.avg_mins)} mins avg)`
+        : 'N/A',
+      bottleneck_risk: bottleneckRisk,
+      mitigation_tip: slowestCategoryRow
+        ? `Pre-prep components for ${slowestCategoryRow.product_name} before peak service to reduce ticket turnaround.`
+        : 'Complete orders in POS/KDS to measure live station turnaround times.',
     };
 
     const config = getOpenRouterConfig();
@@ -405,6 +444,7 @@ router.post('/ai/ask', requireRole(...ROLE_ACCESS.ownerManagerCashier), requireS
         revenue: salesSummary.revenue,
       },
       topSeller,
+      toolResult,
     });
 
     res.json({

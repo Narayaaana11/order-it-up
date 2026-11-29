@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import {
   Play,
   WifiOff,
@@ -112,12 +113,12 @@ export default function Hero() {
                 thickness={2}
                 className="w-full sm:w-auto"
               >
-                <a
+                <Link
                   href="/request-access"
                   className="w-full sm:w-auto h-14 px-8 rounded-xl bg-[#F07928] hover:bg-[#EA580C] text-white font-bold text-base shadow-xl shadow-orange-500/25 hover:shadow-orange-500/40 active:scale-[0.98] transition-all flex items-center justify-center gap-3"
                 >
                   <span>Request Pilot Access</span>
-                </a>
+                </Link>
               </StarBorder>
             </Magnet>
 

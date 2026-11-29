@@ -123,15 +123,22 @@ function RestaurantTableQrContent() {
   };
 
   useEffect(() => {
-    // Extract token from hash (#token=...) or query parameter
-    if (typeof window !== 'undefined') {
-      const hash = window.location.hash.slice(1);
-      const fragmentToken = new URLSearchParams(hash).get('token');
-      if (fragmentToken) setTableToken(fragmentToken);
-      const fragmentTableId = new URLSearchParams(hash).get('tableId');
-      if (fragmentTableId) setTableId(fragmentTableId);
-    }
-    setQrTokenReady(true);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      // Extract token from hash (#token=...) or query parameter
+      if (typeof window !== 'undefined') {
+        const hash = window.location.hash.slice(1);
+        const fragmentToken = new URLSearchParams(hash).get('token');
+        if (fragmentToken) setTableToken(fragmentToken);
+        const fragmentTableId = new URLSearchParams(hash).get('tableId');
+        if (fragmentTableId) setTableId(fragmentTableId);
+      }
+      setQrTokenReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

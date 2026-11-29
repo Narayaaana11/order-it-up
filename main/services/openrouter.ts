@@ -546,6 +546,7 @@ export async function analyzeRestaurantCopilot(
     bcgMatrix?: any;
     prepForecast?: any[];
     kitchenBottlenecks?: any;
+    toolResult?: { tool: string; params: Record<string, any>; data: any } | null;
   }
 ): Promise<{ answer: string; action_item: string; powered_by: 'openrouter' | 'local_analytics_engine' }> {
   const config = getOpenRouterConfig();
@@ -559,8 +560,12 @@ Provide sharp, actionable, financially grounded, and encouraging business guidan
 Output format MUST be strictly JSON (with no outer markdown fences):
 {
   "answer": "A crisp, executive 2-4 sentence analysis answering the user's inquiry grounded directly in their sales, margin, and order data.",
-  "action_item": "A single concrete, high-impact tactical step the manager can take right now (e.g. 'Adjust Makhani batch size by +4L for dinner rush' or 'Increase Naan pairing prompt at checkout')."
+  "action_item": "A single concrete, high-impact tactical step the manager can take right now (e.g. 'Adjust batch size for top sellers' or 'Reorder low-stock ingredients')."
 }`;
+
+      const toolSection = contextData.toolResult
+        ? `\n- Live Tool Query (${contextData.toolResult.tool}): ${JSON.stringify(contextData.toolResult.data).slice(0, 1500)}`
+        : '';
 
       const userPrompt = `Owner/Manager Question: "${question}"
 
@@ -568,11 +573,11 @@ Current Live Restaurant Telemetry:
 - Today's Total Revenue: ₹${Number(contextData.todaySales?.revenue || 0).toLocaleString('en-IN')} across ${contextData.todaySales?.order_count || 0} completed orders
 - Top Revenue Generating Item: ${contextData.topSeller?.product_name || 'N/A'} (Sold: ${contextData.topSeller?.qty || 0}, Rev: ₹${Number(contextData.topSeller?.rev || 0).toLocaleString('en-IN')})
 - Average Order Value (AOV): ₹${contextData.todaySales?.order_count ? Math.round(Number(contextData.todaySales.revenue) / Number(contextData.todaySales.order_count)) : 0}
-- Stars (High Volume, High Margin): ${contextData.bcgMatrix?.stars?.map((s: any) => s.name).join(', ') || 'Dum Biryani, Butter Chicken'}
-- Plowhorses (High Volume, Lower Margin): ${contextData.bcgMatrix?.plowhorses?.map((s: any) => s.name).join(', ') || 'Garlic Naan, Paneer Butter Masala'}
-- Puzzles (Low Volume, High Margin): ${contextData.bcgMatrix?.puzzles?.map((s: any) => s.name).join(', ') || 'Tandoori Platter'}
-- Dogs (Low Volume, Low Margin): ${contextData.bcgMatrix?.dogs?.map((s: any) => s.name).join(', ') || 'Crispy Corn'}
-- Kitchen Turnaround: ${contextData.kitchenBottlenecks?.avg_turnaround_mins || 16.4} mins average; Peak bottleneck station: ${contextData.kitchenBottlenecks?.peak_delay_station || 'Tandoor'}
+- Stars (High Volume, High Margin): ${contextData.bcgMatrix?.stars?.map((s: any) => s.name).join(', ') || 'N/A'}
+- Plowhorses (High Volume, Lower Margin): ${contextData.bcgMatrix?.plowhorses?.map((s: any) => s.name).join(', ') || 'N/A'}
+- Puzzles (Low Volume, High Margin): ${contextData.bcgMatrix?.puzzles?.map((s: any) => s.name).join(', ') || 'N/A'}
+- Dogs (Low Volume, Low Margin): ${contextData.bcgMatrix?.dogs?.map((s: any) => s.name).join(', ') || 'N/A'}
+- Kitchen Turnaround: ${contextData.kitchenBottlenecks?.avg_turnaround_mins ?? 'N/A'} mins average; Peak bottleneck station: ${contextData.kitchenBottlenecks?.peak_delay_station || 'N/A'}${toolSection}
 
 Provide the executive advice JSON:`;
 
@@ -602,34 +607,102 @@ Provide the executive advice JSON:`;
     }
   }
 
-  // Local heuristic fallback
+  // Local heuristic fallback grounded in live toolResult & todaySales
   const qLower = question.toLowerCase();
-  const rev = Number(contextData.todaySales?.revenue || 24500);
-  const count = Number(contextData.todaySales?.order_count || 19);
-  const avg = count > 0 ? Math.round(rev / count) : 1250;
+  const rev = Number(contextData.todaySales?.revenue ?? 0);
+  const count = Number(contextData.todaySales?.order_count ?? 0);
+  const avg = count > 0 ? Math.round(rev / count) : 0;
+  const tool = contextData.toolResult;
+
+  if (tool?.tool === 'low_stock' && Array.isArray(tool.data)) {
+    if (tool.data.length === 0) {
+      return {
+        answer: 'All tracked raw ingredients are currently above their configured minimum stock thresholds.',
+        action_item: 'No urgent reorders needed right now; review weekly par levels before weekend service.',
+        powered_by: 'local_analytics_engine',
+      };
+    }
+    const itemsList = tool.data
+      .slice(0, 4)
+      .map((i: any) => `${i.name} (${i.current_stock} ${i.unit} left, min ${i.minimum_stock})`)
+      .join(', ');
+    return {
+      answer: `${tool.data.length} ingredient(s) are at or below minimum stock: ${itemsList}.`,
+      action_item: `Create a purchase order for ${tool.data[0].name} and other low-stock items immediately.`,
+      powered_by: 'local_analytics_engine',
+    };
+  }
+
+  if (tool?.tool === 'food_cost_by_item' && Array.isArray(tool.data) && tool.data.length > 0) {
+    const topMargin = tool.data[0];
+    return {
+      answer: `Analyzed ${tool.data.length} recipe-linked menu items. Highest food-cost item is ${topMargin.product_name} at ${topMargin.food_cost_percent}% food cost (₹${topMargin.ingredient_cost} cost vs ₹${topMargin.selling_price} price).`,
+      action_item: `Review portioning or pricing on ${topMargin.product_name} to protect gross margin.`,
+      powered_by: 'local_analytics_engine',
+    };
+  }
+
+  if (tool?.tool === 'payment_split' && Array.isArray(tool.data) && tool.data.length > 0) {
+    const breakdown = tool.data
+      .map((p: any) => `${p.method}: ₹${Number(p.amount || 0).toLocaleString('en-IN')} (${p.transactions} txns)`)
+      .join(', ');
+    return {
+      answer: `Payment tender breakdown: ${breakdown}.`,
+      action_item: 'Reconcile cash drawer totals against recorded cash tenders at shift close.',
+      powered_by: 'local_analytics_engine',
+    };
+  }
+
+  if (tool?.tool === 'hourly_sales' && Array.isArray(tool.data) && tool.data.length > 0) {
+    const peak = [...tool.data].sort((a: any, b: any) => Number(b.revenue || 0) - Number(a.revenue || 0))[0];
+    return {
+      answer: `Today's peak hour was ${peak.hour}:00 with ${peak.orders} order(s) generating ₹${Number(peak.revenue || 0).toLocaleString('en-IN')}.`,
+      action_item: `Schedule extra kitchen & floor coverage around ${peak.hour}:00.`,
+      powered_by: 'local_analytics_engine',
+    };
+  }
+
+  if (tool?.tool === 'top_items' && Array.isArray(tool.data) && tool.data.length > 0) {
+    const summary = tool.data
+      .slice(0, 3)
+      .map((i: any) => `${i.product_name} (${i.quantity} sold, ₹${Number(i.revenue || 0).toLocaleString('en-IN')})`)
+      .join(', ');
+    return {
+      answer: `Top selling items: ${summary}.`,
+      action_item: `Ensure prep par levels for ${tool.data[0].product_name} are topped up before peak service.`,
+      powered_by: 'local_analytics_engine',
+    };
+  }
 
   if (qLower.includes('prep') || qLower.includes('waste') || qLower.includes('tomorrow') || qLower.includes('stock')) {
+    const topName = contextData.topSeller?.product_name;
     return {
-      answer: `Based on your recent order velocity, your highest prep priority is Makhani Curry Gravy and Naan Dough. We project a healthy dinner surge between 7:45 PM and 9:30 PM. Ensuring your Tandoori skewers are pre-marinated before 5:00 PM will reduce kitchen ticket turnaround by ~4 minutes.`,
-      action_item: 'Review tomorrow\'s Smart Prep forecast in the AI Prep Planner.',
+      answer: topName
+        ? `Based on live sales, your highest prep priority is ${topName} (${contextData.topSeller?.qty} sold today). Prioritizing prep for your top sellers before peak service reduces kitchen ticket turnaround.`
+        : `No completed orders recorded yet today to forecast prep quantities. Once orders flow in, prep recommendations will automatically reflect item velocity and low-stock alerts.`,
+      action_item: topName
+        ? `Check ingredient stock and prep par levels for ${topName}.`
+        : 'Review ingredient stock levels in Inventory before opening service.',
       powered_by: 'local_analytics_engine',
     };
   } else if (qLower.includes('profit') || qLower.includes('margin') || qLower.includes('money') || qLower.includes('price')) {
     return {
-      answer: `Your most profitable category is Breads & Mixology with an estimated gross contribution margin above 76%. Meanwhile, dishes like 'Butter Chicken' and 'Paneer Tikka' are high-volume plowhorses where a slight +₹15 adjustment would yield substantial net profit uplift with negligible demand elasticity.`,
-      action_item: 'Apply recommended price elasticity adjustments in Products catalog.',
+      answer: `Today's revenue is ₹${rev.toLocaleString('en-IN')} across ${count} order(s) (AOV ₹${avg.toLocaleString('en-IN')}). Link raw ingredient recipes to your top-selling items in Inventory to track exact food-cost percentages.`,
+      action_item: 'Audit high-volume items with missing or high-cost recipes in Products & Inventory.',
       powered_by: 'local_analytics_engine',
     };
   } else if (qLower.includes('today') || qLower.includes('revenue') || qLower.includes('sales') || qLower.includes('performing')) {
     return {
-      answer: `Today's performance: ${count} completed orders generating ₹${rev.toLocaleString('en-IN')} with an Average Order Value (AOV) of ₹${avg.toLocaleString('en-IN')}. Your top sales contributor is '${contextData.topSeller?.product_name || 'Hyderabadi Dum Biryani'}'.`,
-      action_item: 'Promote high-margin beverage or dessert add-ons during checkout to push AOV above ₹1,400.',
+      answer: `Today's performance: ${count} completed orders generating ₹${rev.toLocaleString('en-IN')} with an Average Order Value (AOV) of ₹${avg.toLocaleString('en-IN')}.${contextData.topSeller ? ` Top contributor: '${contextData.topSeller.product_name}'.` : ''}`,
+      action_item: count > 0
+        ? 'Promote high-margin beverage or dessert add-ons during checkout to lift AOV.'
+        : 'Start taking orders in POS to populate live revenue analytics.',
       powered_by: 'local_analytics_engine',
     };
   } else {
     return {
-      answer: `Here is your restaurant executive pulse: Daily gross sales are pacing stably with a healthy table turnaround of ~16.4 minutes. Optimizing the Tandoor prep bottleneck and activating tableside beverage upselling will lift average ticket size by 14%.`,
-      action_item: 'Ask me about: "Prep recommendations for dinner", "Which items to price hike?", or "How to increase ticket size?".',
+      answer: `Live store pulse: ${count} completed order(s) today totaling ₹${rev.toLocaleString('en-IN')} (AOV ₹${avg.toLocaleString('en-IN')}).${contextData.topSeller ? ` Top item: ${contextData.topSeller.product_name}.` : ''}`,
+      action_item: 'Ask about "low stock", "food cost margin", "payment split", "peak hours", or "today\'s sales".',
       powered_by: 'local_analytics_engine',
     };
   }

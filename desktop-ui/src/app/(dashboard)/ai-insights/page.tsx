@@ -101,7 +101,13 @@ export default function AiInsightsPage() {
   // Copilot chat state
   const [question, setQuestion] = useState('');
   const [answering, setAnswering] = useState(false);
-  const [chatHistory, setChatHistory] = useState<Array<{ role: 'user' | 'ai'; text: string; action?: string }>>([
+  const [chatHistory, setChatHistory] = useState<Array<{
+    role: 'user' | 'ai';
+    text: string;
+    action?: string;
+    toolUsed?: string | null;
+    poweredBy?: string;
+  }>>([
     {
       role: 'ai',
       text: "Hello Chef! I'm your Order It Up AI Copilot. Ask me about prep quantities for dinner, margin optimization opportunities, or how your revenue is pacing today.",
@@ -197,7 +203,13 @@ export default function AiInsightsPage() {
       if (data.ok) {
         setChatHistory((prev) => [
           ...prev,
-          { role: 'ai', text: data.answer, action: data.action_item },
+          {
+            role: 'ai',
+            text: data.answer,
+            action: data.action_item,
+            toolUsed: data.tool_used || null,
+            poweredBy: data.powered_by,
+          },
         ]);
       } else {
         toast.error(data.error || 'AI Copilot encountered an error');
@@ -436,6 +448,14 @@ export default function AiInsightsPage() {
                 }`}
               >
                 <p className="leading-relaxed">{msg.text}</p>
+                {msg.toolUsed && (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span className="px-1.5 py-0.5 rounded bg-muted font-mono">{msg.toolUsed}</span>
+                    {msg.poweredBy && (
+                      <span>· {msg.poweredBy === 'openrouter' ? 'OpenRouter LLM' : 'Local SQLite Analytics'}</span>
+                    )}
+                  </div>
+                )}
                 {msg.action && (
                   <div className="mt-2.5 pt-2 border-t border-border/60 flex items-center gap-1.5 text-xs text-purple-700 dark:text-purple-300 font-semibold">
                     <Lightbulb className="size-3.5 shrink-0" />

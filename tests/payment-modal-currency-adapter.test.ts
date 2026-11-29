@@ -456,37 +456,65 @@ async function runCatalogSaveBoundaryTests() {
   React.useEffect = (() => undefined) as typeof React.useEffect;
 
   try {
-    const ProductsPage = require('../desktop-ui/src/app/(dashboard)/products/page').default;
-    const renderProductsPage = (activeTab: 'products' | 'addons') => {
-      let stateCall = 0;
-      React.useState = ((initial: unknown) => {
-        stateCall += 1;
-        if (stateCall === 1) return [activeTab, () => undefined];
-        if (stateCall === 7) return [false, () => undefined];
-        if (stateCall === 8) return [activeTab === 'products', () => undefined];
-        if (stateCall === 14) return [activeTab === 'addons', () => undefined];
-        if (stateCall === 15) return [[{ name: 'Extra Sauce', price: 1.5 }], () => undefined];
-        if (stateCall === 16) return [{
-          name: 'Coffee', category_id: '', price: '1.5', cost_price: '2.5', cb_percent: '', sku: '', barcode: '',
-          sale_unit: 'each', allow_fractional_quantity: false, weight_precision: '3', tax_category_id: '',
-          tax_behavior: 'country_default', description: '', track_inventory: false, stock_quantity: '0',
-          low_stock_threshold: '5', is_active: true, tags: [], customTag: '', addon_group_ids: [], image_url: null,
-        }, () => undefined];
-        return [initial, () => undefined];
-      }) as typeof React.useState;
-      return ProductsPage();
-    };
-    const productTree = renderProductsPage('products');
+    const { ProductFormModal } = require('../desktop-ui/src/components/products/ProductFormModal');
+    const { AddonsTab } = require('../desktop-ui/src/components/products/AddonsTab');
+    const unitAdapter = getCurrencyUnitAdapter('JPY', 'JP');
+
+    let productStateCall = 0;
+    React.useState = ((initial: unknown) => {
+      productStateCall += 1;
+      if (productStateCall === 1) return [{
+        name: 'Coffee', category_id: '', price: '1.5', cost_price: '2.5', cb_percent: '', sku: '', barcode: '',
+        sale_unit: 'each', allow_fractional_quantity: false, weight_precision: '3', tax_category_id: '',
+        tax_behavior: 'country_default', description: '', track_inventory: false, stock_quantity: '0',
+        low_stock_threshold: '5', is_active: true, tags: [], customTag: '', addon_group_ids: [], image_url: null,
+      }, () => undefined];
+      return [initial, () => undefined];
+    }) as typeof React.useState;
+    const productTree = ProductFormModal({
+      open: true,
+      editingProduct: null,
+      categories: [],
+      addonGroups: [],
+      taxCategories: [],
+      defaultTaxCategoryId: '',
+      loyaltyEnabled: false,
+      globalCashbackPercent: 0,
+      currency: 'JPY',
+      unitAdapter,
+      isRestaurant: true,
+      onClose: () => undefined,
+      onSaved: () => undefined,
+    });
     const submitForms = collectElements(productTree, (element) => typeof element.props?.onSubmit === 'function');
-    assert.equal(submitForms.length, 1, 'ProductsPage exposes the product save form');
+    assert.equal(submitForms.length, 1, 'ProductFormModal exposes the product save form');
     await submitForms[0].props.onSubmit({ preventDefault: () => undefined });
     const productSave = calls.find((call) => call.method === 'post' && call.path === '/products');
     assert.equal(productSave?.payload?.price, 2, 'product price is rounded at the save handler');
     assert.equal(productSave?.payload?.cost_price, 3, 'product cost price is rounded at the save handler');
 
-    const addonGroupTree = renderProductsPage('addons');
+    let addonsStateCall = 0;
+    React.useState = ((initial: unknown) => {
+      addonsStateCall += 1;
+      if (addonsStateCall === 1) return [true, () => undefined];
+      if (addonsStateCall === 2) return [null, () => undefined];
+      if (addonsStateCall === 3) return [{
+        name: 'Extras', description: '', is_required: false, allow_multiple_quantities: false,
+        min_selection: 0, max_selection: 10,
+      }, () => undefined];
+      if (addonsStateCall === 4) return [[{ name: 'Extra Sauce', price: 1.5 }], () => undefined];
+      return [initial, () => undefined];
+    }) as typeof React.useState;
+    const addonGroupTree = AddonsTab({
+      addonGroups: [],
+      unitAdapter,
+      isOwnerOrManager: true,
+      confirm: async () => true,
+      onOpenCsv: () => undefined,
+      onSaved: () => undefined,
+    });
     const addonGroupForms = collectElements(addonGroupTree, (element) => typeof element.props?.onSubmit === 'function');
-    assert.equal(addonGroupForms.length, 1, 'ProductsPage exposes the add-on group save form');
+    assert.equal(addonGroupForms.length, 1, 'AddonsTab exposes the add-on group save form');
     await addonGroupForms[0].props.onSubmit({ preventDefault: () => undefined });
     const addonGroupSave = calls.find((call) => call.method === 'post' && call.path === '/addon-groups');
     assert.equal(addonGroupSave?.payload?.addons?.[0]?.price, 2, 'inline add-on price is rounded at the save handler');

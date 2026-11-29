@@ -50,6 +50,26 @@ interface TrayItem {
 function SwiggyMenuContent() {
   const searchParams = useSearchParams();
   const tableParam = searchParams.get('table') || searchParams.get('tableId') || '';
+  const queryToken = searchParams.get('token') || searchParams.get('table_token') || '';
+  const [hashToken, setHashToken] = useState('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const tokenFromHash = params.get('token') || params.get('table_token') || '';
+    if (tokenFromHash) {
+      Promise.resolve().then(() => setHashToken(tokenFromHash));
+    }
+  }, []);
+
+  const getAiAuth = () => {
+    const qrToken = hashToken || queryToken;
+    const staffToken = typeof window !== 'undefined' ? localStorage.getItem('token') || '' : '';
+    const headers: Record<string, string> = {};
+    if (qrToken) headers['x-table-token'] = qrToken;
+    else if (staffToken) headers['Authorization'] = `Bearer ${staffToken}`;
+    return { qrToken, staffToken, hasAuth: Boolean(qrToken || staffToken), headers };
+  };
 
   // Restaurant & Menu Data
   const [restaurantName, setRestaurantName] = useState('The Royal Heritage Bistro');
@@ -115,6 +135,20 @@ function SwiggyMenuContent() {
     setSommelierLoading(true);
     setSommelierData(null);
     setSommelierQuery('');
+    const { qrToken, hasAuth, headers } = getAiAuth();
+    if (!hasAuth) {
+      setSommelierData({
+        story: 'AI Dish Sommelier requires an active table QR code or staff sign-in.',
+        flavor_profile: 'Scan your table QR code to unlock live AI culinary insights for this dish.',
+        spice_level: dish.is_veg ? 'Vegetarian' : 'Non-Vegetarian',
+        portion_size: 'Standard serving',
+        allergens: 'Ask your server for allergen details',
+        pairings: 'Scan table QR for personalized pairings',
+        server_tip: 'Open this menu via a table QR link or sign in to the POS to use AI Sommelier.',
+      });
+      setSommelierLoading(false);
+      return;
+    }
     try {
       const res = await axios.post('/api/ai/dish-sommelier', {
         dish_name: dish.name,
@@ -122,7 +156,9 @@ function SwiggyMenuContent() {
         category: dish.category_name,
         price: dish.price,
         is_veg: dish.is_veg,
-      });
+        table_id: tableParam || undefined,
+        table_token: qrToken || undefined,
+      }, { headers });
       if (res.data?.ok) {
         setSommelierData(res.data);
       } else {
@@ -130,13 +166,13 @@ function SwiggyMenuContent() {
       }
     } catch {
       setSommelierData({
-        story: `Artfully prepared fresh to order by our kitchen brigade using stone-ground spices and traditional slow cooking.`,
-        flavor_profile: `Savory, aromatic, and richly textured with authentic regional herbs.`,
-        spice_level: dish.is_veg ? 'Mild & Creamy' : 'Medium Spice',
-        portion_size: 'Comfortably serves 1 to 2 diners',
-        allergens: dish.is_veg ? 'Contains Dairy' : 'Contains Dairy & Poultry',
-        pairings: 'Garlic Butter Naan & Chilled Mint Chaas',
-        server_tip: 'Our chef recommends savoring this while steaming hot from the clay oven!',
+        story: 'AI Sommelier is temporarily unavailable for this session.',
+        flavor_profile: dish.description || 'Freshly prepared to order.',
+        spice_level: dish.is_veg ? 'Vegetarian' : 'Non-Vegetarian',
+        portion_size: 'Standard serving',
+        allergens: 'Please confirm allergen details with your server',
+        pairings: 'Ask your server for pairing suggestions',
+        server_tip: 'Your table QR token may have expired — rescan the table QR or ask your server.',
       });
     } finally {
       setSommelierLoading(false);
@@ -146,6 +182,11 @@ function SwiggyMenuContent() {
   const handleAskSommelierQuery = async (queryText?: string) => {
     const q = queryText || sommelierQuery;
     if (!q.trim() || !explainingDish || sommelierAsking) return;
+    const { qrToken, hasAuth, headers } = getAiAuth();
+    if (!hasAuth) {
+      setSommelierData((prev) => prev ? { ...prev, custom_answer: 'Please scan your table QR code or sign in to ask the AI Sommelier.' } : null);
+      return;
+    }
     setSommelierAsking(true);
     setSommelierQuery('');
     try {
@@ -156,12 +197,14 @@ function SwiggyMenuContent() {
         price: explainingDish.price,
         is_veg: explainingDish.is_veg,
         guest_query: q,
-      });
+        table_id: tableParam || undefined,
+        table_token: qrToken || undefined,
+      }, { headers });
       if (res.data?.ok && res.data.custom_answer) {
         setSommelierData((prev) => prev ? { ...prev, custom_answer: res.data.custom_answer } : null);
       }
     } catch {
-      setSommelierData((prev) => prev ? { ...prev, custom_answer: `As your server, I can confirm the chef can gladly customize ${explainingDish.name} to your taste!` } : null);
+      setSommelierData((prev) => prev ? { ...prev, custom_answer: 'Unable to reach AI Sommelier right now. Please ask your server.' } : null);
     } finally {
       setSommelierAsking(false);
     }
@@ -175,6 +218,19 @@ function SwiggyMenuContent() {
     const updatedMessages = [...waiterMessages, nextUserMsg];
     setWaiterMessages(updatedMessages);
     if (!customPrompt) setWaiterInput('');
+
+    const { qrToken, hasAuth, headers } = getAiAuth();
+    if (!hasAuth) {
+      setWaiterMessages((prev) => [
+        ...prev,
+        {
+          role: 'waiter',
+          text: 'To chat with the AI Tableside Waiter, please scan the QR code at your table or sign in as staff.',
+        },
+      ]);
+      return;
+    }
+
     setWaiterThinking(true);
 
     try {
@@ -183,15 +239,9 @@ function SwiggyMenuContent() {
           role: m.role === 'waiter' ? 'assistant' : 'user',
           content: m.text,
         })),
-        menu_items: items.map((i) => ({
-          id: i.id,
-          name: i.name,
-          description: i.description,
-          category: i.category_name,
-          price: i.price,
-          is_veg: i.is_veg,
-        })),
-      });
+        table_id: tableParam || undefined,
+        table_token: qrToken || undefined,
+      }, { headers });
 
       if (res.data?.ok && res.data.text) {
         let mappedRecs: MenuItem[] = [];

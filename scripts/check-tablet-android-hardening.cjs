@@ -32,7 +32,7 @@ check('launcher activity is exported', /android:exported="true"/.test(manifest))
 
 const capacitor = fs.readFileSync(capacitorPath, 'utf8');
 check('app id is the tablet POS package', /appId:\s*'com\.orderitup\.tabletpos'/.test(capacitor));
-check('web assets point at the frontend export', /webDir:\s*'\.\.\/frontend\/out'/.test(capacitor));
+check('web assets point at the frontend export', /webDir:\s*'\.\.\/desktop-ui\/out'/.test(capacitor));
 check('start path targets the exported POS document', /appStartPath:\s*'\/tablet-pos\/index\.html'/.test(capacitor));
 check('Android scheme is https', /androidScheme:\s*'https'/.test(capacitor));
 

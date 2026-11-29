@@ -21,7 +21,7 @@ assert.match(tables, /\[table\.floor, table\.section\]/, 'floor and section rema
 const whatsapp = source('desktop-ui/src/components/settings/WhatsAppEnableCard.tsx');
 assert.match(whatsapp, /font-semibold text-foreground/, 'WhatsApp enable heading uses theme foreground');
 
-const settings = source('desktop-ui/src/app/(dashboard)/settings/page.tsx');
+const settings = source('desktop-ui/src/components/settings/UpdatesSettingsPanel.tsx');
 assert.match(settings, /dark:bg-yellow-950\/50 dark:border-yellow-800/, 'update warning has a dark-mode surface');
 assert.match(settings, /text-yellow-700 dark:text-yellow-300/, 'update warning copy has dark-mode contrast');
 assert.match(settings, /text-red-600 dark:text-red-300/, 'update failure copy has dark-mode contrast');

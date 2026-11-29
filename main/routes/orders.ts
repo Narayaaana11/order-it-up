@@ -236,7 +236,7 @@ router.get('/', orderReadRateLimit, requireRole(...ROLE_ACCESS.sales), (req: Req
       wheres.push("tab_name IS NOT NULL AND tab_name != '' AND status NOT IN ('completed', 'cancelled')");
     }
     if (user.role === 'server') {
-      wheres.push("(user_id = ? OR (type = 'dine_in' AND status NOT IN ('completed', 'cancelled')))");
+      wheres.push('user_id = ?');
       params.push(user.userId);
     }
     // Cursor pagination: `before` / `after` are ORDER BY keys (created_at),

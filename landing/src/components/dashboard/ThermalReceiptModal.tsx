@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import { Printer, X, Download, Copy, Check } from "lucide-react";
 
 export interface ReceiptOrderLine {
@@ -63,7 +63,8 @@ export function ThermalReceiptModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const formattedDate = new Date(order.ordered_at || Date.now()).toLocaleString("en-IN", {
+  const [fallbackNow] = useState(() => Date.now());
+  const formattedDate = new Date(order.ordered_at || fallbackNow).toLocaleString("en-IN", {
     dateStyle: "medium",
     timeStyle: "short",
   });

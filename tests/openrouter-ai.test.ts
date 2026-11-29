@@ -220,6 +220,22 @@ async function runTests() {
     assert(typeof resAsk.body.answer === 'string', 'Copilot returns answer');
     assert(typeof resAsk.body.action_item === 'string', 'Copilot returns action item');
 
+    // Seed a low-stock ingredient and verify /api/ai/ask + /api/ai/insights ground in real DB rows
+    getDatabase().prepare(`
+      INSERT INTO raw_ingredients (id, name, unit, current_stock, minimum_stock, cost_per_unit, is_active, created_at, updated_at)
+      VALUES ('ing-saffron', 'Kashmiri Saffron', 'g', 2, 10, 450, 1, datetime('now'), datetime('now'))
+    `).run();
+
+    const resLowStockAsk = await request(app)
+      .post('/api/ai/ask')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        question: 'Which ingredients are low in stock right now?',
+      });
+    assert(resLowStockAsk.status === 200, 'POST /api/ai/ask low-stock query returns 200');
+    assert(resLowStockAsk.body.tool_used === 'low_stock', 'AI copilot selects low_stock tool');
+    assert(String(resLowStockAsk.body.answer).includes('Kashmiri Saffron'), 'AI copilot answer is grounded in live low_stock tool data');
+
     // GET /api/ai/insights (Protected endpoint)
     const resInsights = await request(app)
       .get('/api/ai/insights')
@@ -228,7 +244,15 @@ async function runTests() {
     assert(resInsights.status === 200, 'GET /api/ai/insights responds with 200');
     assert(resInsights.body.ok === true, 'AI insights response has ok: true');
     assert(Array.isArray(resInsights.body.prep_forecast), 'Prep forecast returned');
+    assert(resInsights.body.prep_forecast.some((p: any) => p.item === 'Kashmiri Saffron'), 'Prep forecast includes live low-stock ingredient');
     assert(resInsights.body.bcg_matrix !== undefined, 'BCG matrix returned');
+    assert(resInsights.body.kitchen_metrics && typeof resInsights.body.kitchen_metrics.avg_turnaround_mins === 'number', 'Kitchen metrics returned with numeric turnaround');
+
+    // Verify guest menu & mobile client wiring
+    const menuPageSrc = fs.readFileSync(path.join(process.cwd(), 'desktop-ui/src/app/menu/page.tsx'), 'utf8');
+    assert(menuPageSrc.includes('x-table-token'), 'Menu page sends x-table-token header for guest AI calls');
+    const mobileApiSrc = fs.readFileSync(path.join(process.cwd(), 'mobile/lib/services/api_service.dart'), 'utf8');
+    assert(mobileApiSrc.includes("insights['bcg_matrix']") && mobileApiSrc.includes("insights['prep_forecast']"), 'Flutter ApiService maps snake_case AI insights keys');
 
     console.log(`\n========================================`);
     console.log(`OpenRouter AI Test Summary: ${passed}/${total} passed (${failed} failed)`);
