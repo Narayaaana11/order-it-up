@@ -25,8 +25,8 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUD_API_URL: ${{ vars.CLOUD_API_URL }}
-      CLOUD_WS_URL: ${{ vars.CLOUD_WS_URL }}
+      CLOUD_API_URL: ${{ vars.CLOUD_API_URL || 'https://orderitup-cloud-api.narayaana11.workers.dev' }}
+      CLOUD_WS_URL: ${{ vars.CLOUD_WS_URL || 'wss://orderitup-cloud-api.narayaana11.workers.dev' }}
       CF_PAGES_LANDING_PROJECT: ${{ vars.CF_PAGES_LANDING_PROJECT || 'orderitup' }}
       CF_PAGES_APP_PROJECT: ${{ vars.CF_PAGES_APP_PROJECT || 'orderitup-app' }}
       LANDING_PUBLIC_URL: ${{ vars.LANDING_PUBLIC_URL || 'https://orderitup.pages.dev' }}
@@ -37,8 +37,8 @@ jobs:
       NEXT_PUBLIC_OIU_CLOUD_PORTAL_URL: ${{ vars.APP_PUBLIC_URL || 'https://orderitup-app.pages.dev' }}
       NEXT_PUBLIC_OIU_REDIRECT_URL: ${{ vars.APP_PUBLIC_URL || 'https://orderitup-app.pages.dev' }}/auth/login/
       NEXT_PUBLIC_OIU_PILOT_ACCESS_URL: ${{ vars.LANDING_PUBLIC_URL || 'https://orderitup.pages.dev' }}/request-access/
-      NEXT_PUBLIC_OIU_CLOUD_API_URL: ${{ vars.CLOUD_API_URL }}
-      NEXT_PUBLIC_OIU_WS_URL: ${{ vars.CLOUD_WS_URL }}
+      NEXT_PUBLIC_OIU_CLOUD_API_URL: ${{ vars.CLOUD_API_URL || 'https://orderitup-cloud-api.narayaana11.workers.dev' }}
+      NEXT_PUBLIC_OIU_WS_URL: ${{ vars.CLOUD_WS_URL || 'wss://orderitup-cloud-api.narayaana11.workers.dev' }}
     steps:
       - name: Check out main
         uses: actions/checkout@v4

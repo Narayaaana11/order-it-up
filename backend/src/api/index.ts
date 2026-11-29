@@ -63,10 +63,13 @@ import { handleListInvoices, handleGetInvoice } from './routes/invoices';
 
 function corsHeaders(request?: Request, env?: Env): Record<string, string> {
   const requestOrigin = request?.headers.get('Origin');
-  const allowedOrigins = (env?.FRONTEND_ORIGIN || '')
+  const configuredOrigins = (env?.FRONTEND_ORIGIN || '')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
+  const allowedOrigins = configuredOrigins.length > 0
+    ? configuredOrigins
+    : ['https://orderitup.pages.dev', 'https://orderitup-app.pages.dev'];
   const restrictedEnvironment = env?.ENVIRONMENT === 'production' || env?.ENVIRONMENT === 'staging';
 
   // Keep the CORS policy explicit. Reflect only requested header names that are
