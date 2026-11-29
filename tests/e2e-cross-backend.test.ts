@@ -34,7 +34,7 @@ Module._load = function (requestName: string, parent: unknown, isMain: boolean) 
 };
 
 import { startUnifiedServer } from '../backend/src/index';
-import { hashPassword } from '../backend/src/api/auth';
+import { hashPassword } from '../apps/cloud-api/src/auth';
 import { initDatabase, closeDatabase, getDatabase } from '../main/db';
 import { startServer, stopServer, getServerPort } from '../main/server';
 import { startKdsServer, stopKdsServer, getKdsPort } from '../main/kds-server';

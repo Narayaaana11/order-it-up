@@ -485,7 +485,8 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
 
   // Authenticated Portal Endpoints (Require Bearer JWT; WebSocket upgrades may pass ?token=)
   const authHeader = request.headers.get('Authorization') || '';
-  const isWsUpgrade = path === '/api/realtime/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket';
+  const isRealtimeWsPath = path === '/api/realtime/ws' || path === '/api/ws/pos' || path === '/api/ws/kds' || rawPath === '/ws/pos' || rawPath === '/ws/kds';
+  const isWsUpgrade = isRealtimeWsPath && request.headers.get('Upgrade')?.toLowerCase() === 'websocket';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim() || (isWsUpgrade ? (url.searchParams.get('token') || '').trim() : '');
   const claims = token && isSecretValid(env.JWT_SECRET) ? await verifyJWT(token, env.JWT_SECRET) : null;
 
@@ -563,7 +564,7 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     return Response.json({ error: 'Forbidden: No active organization memberships' }, { status: 403 });
   }
 
-  if (path === '/api/realtime/ws' || path === '/api/realtime/events') {
+  if (isRealtimeWsPath || path === '/api/realtime/events') {
     if (!env.REALTIME_HUB) {
       return Response.json({ error: 'Real-time Durable Object hub is not configured' }, { status: 503 });
     }
@@ -582,6 +583,31 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
       return stub.fetch('https://realtime-hub.internal/events', { method: 'GET' });
     }
     return stub.fetch(request);
+  }
+
+  if (path === '/api/admin/backups' && method === 'GET') {
+    if (!isOrgOwnerOrAdmin(memberships)) {
+      return Response.json({ error: 'Forbidden: owner or admin access required' }, { status: 403 });
+    }
+    if (!env.MEDIA_BUCKET) {
+      return Response.json({
+        ok: true,
+        engine: 'd1-time-travel',
+        r2Enabled: false,
+        backups: [],
+      });
+    }
+    const listing = await env.MEDIA_BUCKET.list({ prefix: `${orgId}/backups/`, limit: 50 });
+    return Response.json({
+      ok: true,
+      engine: 'd1-time-travel+r2',
+      r2Enabled: true,
+      backups: listing.objects.map((obj) => ({
+        key: obj.key,
+        size: obj.size,
+        uploaded: obj.uploaded.toISOString(),
+      })),
+    });
   }
 
   const storageResponse = await handleStorageRequest(request, env, path, method, orgId);

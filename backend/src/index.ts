@@ -6,11 +6,11 @@ import { runMigrations } from './db/migrator';
 import { RealtimeWsHub } from './ws-hub';
 import { BackupService } from './services/backup-service';
 import { tryServeStaticFile } from './static-server';
-import cloudWorker from './api/index';
-import { seedDemoUsersAndWorkspace } from './api/demo-seed';
-import { Env } from './api/routes/pairing';
-import { verifyJWT, hashString } from './api/auth';
-import { getUserMemberships, isOrgOwnerOrAdmin } from './api/rbac';
+import cloudWorker from '../../apps/cloud-api/src/index';
+import { seedDemoUsersAndWorkspace } from '../../apps/cloud-api/src/demo-seed';
+import { Env } from '../../apps/cloud-api/src/routes/pairing';
+import { verifyJWT, hashString } from '../../apps/cloud-api/src/auth';
+import { getUserMemberships, isOrgOwnerOrAdmin } from '../../apps/cloud-api/src/rbac';
 
 export interface UnifiedServerOptions {
   port?: number;
@@ -110,10 +110,9 @@ async function sendWebResponse(res: http.ServerResponse, webRes: Response): Prom
 
 function resolveDefaultMigrationDirs(): string[] {
   const candidates = [
-    path.resolve(__dirname, '../migrations'),
-    path.resolve(__dirname, '../../migrations'),
-    path.resolve(process.cwd(), 'migrations'),
-    path.resolve(process.cwd(), 'backend/migrations'),
+    path.resolve(__dirname, '../../apps/cloud-api/migrations'),
+    path.resolve(__dirname, '../../../apps/cloud-api/migrations'),
+    path.resolve(process.cwd(), 'apps/cloud-api/migrations'),
   ];
   return [...new Set(candidates)].filter((dir) => fs.existsSync(dir));
 }

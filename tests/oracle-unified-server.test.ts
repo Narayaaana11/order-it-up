@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import WebSocket from 'ws';
 import { D1SqliteAdapter } from '../backend/src/db/d1-sqlite-adapter';
 import { startUnifiedServer } from '../backend/src/index';
-import { hashPassword } from '../backend/src/api/auth';
+import { hashPassword } from '../apps/cloud-api/src/auth';
 
 async function run(): Promise<void> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oiu-oracle-test-'));

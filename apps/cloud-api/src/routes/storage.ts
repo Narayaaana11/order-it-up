@@ -64,10 +64,10 @@ export async function handleStorageRequest(
 
     if (contentTypeHeader.includes('multipart/form-data')) {
       const formData = await request.formData();
-      const fileEntry = formData.get('file');
+      const fileEntry = formData.get('file') as unknown as { name?: string; type?: string; arrayBuffer?: () => Promise<ArrayBuffer> } | string | null;
       const kindEntry = formData.get('kind');
       if (typeof kindEntry === 'string' && kindEntry.trim()) kind = kindEntry.trim();
-      if (!(fileEntry instanceof File)) {
+      if (!fileEntry || typeof fileEntry === 'string' || typeof fileEntry.arrayBuffer !== 'function') {
         return Response.json({ error: 'A file field is required in multipart/form-data' }, { status: 400 });
       }
       filename = fileEntry.name || filename;

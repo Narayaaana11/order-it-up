@@ -1,8 +1,8 @@
 import * as http from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
-import { verifyJWT, hashString, JWTPayload } from './api/auth';
+import { verifyJWT, hashString, JWTPayload } from '../../apps/cloud-api/src/auth';
 import { D1SqliteAdapter } from './db/d1-sqlite-adapter';
-import { getUserMemberships, isAuthorizedForBranch, isOrgOwnerOrAdmin } from './api/rbac';
+import { getUserMemberships, isAuthorizedForBranch, isOrgOwnerOrAdmin } from '../../apps/cloud-api/src/rbac';
 
 export interface WsClientMeta {
   userId: string;
