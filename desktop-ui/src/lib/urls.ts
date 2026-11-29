@@ -1,7 +1,7 @@
 const DEFAULT_LANDING_URL = 'https://orderitup.pages.dev';
 const DEFAULT_APP_URL = 'https://orderitup-app.pages.dev';
-const DEFAULT_CLOUD_API_URL = 'https://orderitup-cloud-api.narayaana11.workers.dev';
-const DEFAULT_WS_URL = 'wss://orderitup-cloud-api.narayaana11.workers.dev';
+const DEFAULT_CLOUD_API_URL = 'https://orderitup-cloud-api.narayaaana11.workers.dev';
+const DEFAULT_WS_URL = 'wss://orderitup-cloud-api.narayaaana11.workers.dev';
 
 function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
