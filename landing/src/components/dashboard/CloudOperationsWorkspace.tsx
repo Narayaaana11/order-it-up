@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   Activity, CalendarDays, ChefHat, CircleDollarSign, ClipboardList, LoaderCircle,
   Package, Plus, Receipt, RefreshCw, Store, Truck, Utensils, Wallet, X,
-  Users, UserCheck, Building2, QrCode, Printer, Split, Check, Search, KeyRound, Copy
+  Users, UserCheck, Building2, QrCode, Printer, Split, Check, Search, Copy
 } from "lucide-react";
 import type { AuthUser } from "@/lib/auth";
 import { getCloudApiBase, setStoredUser } from "@/lib/auth";
@@ -81,7 +80,6 @@ function loadRazorpayCheckout(): Promise<void> {
 }
 
 export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
-  const router = useRouter();
   const role = user.role.toLowerCase();
 
   const canFloor = ["owner", "admin", "manager", "branch_manager", "super_admin", "cashier", "server", "waiter", "host"].includes(role);
@@ -126,10 +124,10 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
   const [orders, setOrders] = useState<Order[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
-  const [lowStock, setLowStock] = useState<Ingredient[]>([]);
-  const [stockTransactions, setStockTransactions] = useState<StockTransaction[]>([]);
+  const [, setLowStock] = useState<Ingredient[]>([]);
+  const [, setStockTransactions] = useState<StockTransaction[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategory[]>([]);
+  const [, setExpenseCategories] = useState<ExpenseCategory[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [deliveryJobs, setDeliveryJobs] = useState<DeliveryJob[]>([]);
   const [shiftSummary, setShiftSummary] = useState<ShiftSummary | null>(null);
@@ -162,7 +160,7 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
   const [scForm, setScForm] = useState({ ingredient_id: "", counted_stock: "0", notes: "Daily physical count" });
 
   const [reservationDate, setReservationDate] = useState(todayIso());
-  const [expenseDate, setExpenseDate] = useState(todayIso());
+  const [expenseDate] = useState(todayIso());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -194,10 +192,6 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
     cost_per_unit: "0",
   });
 
-  const [adjusting, setAdjusting] = useState<{ id: string; name: string; unit: string } | null>(null);
-  const [adjustmentQuantity, setAdjustmentQuantity] = useState("1");
-  const [adjustmentReason, setAdjustmentReason] = useState("Restock");
-
   const [expenseForm, setExpenseForm] = useState({
     description: "",
     amount: "0",
@@ -212,7 +206,6 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
 
   const activeBranch = branches.find((branch) => branch.id === branchId) || branches[0];
   const availableTables = useMemo(() => tables.filter((table) => table.status === "available"), [tables]);
-  const currentProduct = useMemo(() => products.find((product) => product.id === productId), [products, productId]);
 
   const loadBranches = useCallback(async () => {
     const result = await cloudRequest<{ branches?: Branch[] }>(user, "/api/branches");
@@ -825,21 +818,6 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
     });
     setIngredientForm({ name: "", unit: "kg", current_stock: "0", minimum_stock: "0", cost_per_unit: "0" });
     setNotice("Ingredient added to the stock ledger.");
-    await loadTab(branchId, "inventory").catch(() => undefined);
-  });
-
-  const applyAdjustment = async () => run(async () => {
-    if (!adjusting) return;
-    await cloudRequest(user, "/api/inventory/adjust", {
-      method: "POST",
-      body: JSON.stringify({
-        ingredient_id: adjusting.id,
-        quantity: Number(adjustmentQuantity),
-        reason: adjustmentReason,
-      }),
-    });
-    setAdjusting(null);
-    setNotice(`Stock adjustment recorded for ${adjusting.name}.`);
     await loadTab(branchId, "inventory").catch(() => undefined);
   });
 

@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
+import { useState, useEffect, useMemo, Suspense } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { 
-  ShoppingBag, Search, Plus, Minus, Check, ChefHat, 
-  Sparkles, AlertCircle, UtensilsCrossed, ChevronRight, X, Clock, CheckCircle
+  Search, Plus, Minus, Check,
+  AlertCircle, ChevronRight, X, Clock
 } from 'lucide-react';
 
 interface Addon {
@@ -90,9 +90,9 @@ function RestaurantTableQrContent() {
   // Cart & Customer CRM
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
-  const [activeModalProduct, setActiveModalProduct] = useState<Product | null>(null);
-  const [modalSelectedAddons, setModalSelectedAddons] = useState<Addon[]>([]);
-  const [modalInstructions, setModalInstructions] = useState('');
+  const [, setActiveModalProduct] = useState<Product | null>(null);
+  const [, setModalSelectedAddons] = useState<Addon[]>([]);
+  const [, setModalInstructions] = useState('');
 
   const [customerName, setCustomerName] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -178,10 +178,10 @@ function RestaurantTableQrContent() {
           setCategories(data.categories || []);
           setProducts(data.products || []);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (isMounted) {
           console.error('[QR] Failed to load table menu:', err);
-          setError(err.message || 'Unable to load menu. Please ask staff for assistance.');
+          setError(err instanceof Error ? err.message : 'Unable to load menu. Please ask staff for assistance.');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -309,8 +309,8 @@ function RestaurantTableQrContent() {
       setOrderStatus('pending');
       setCart([]);
       setCartOpen(false);
-    } catch (err: any) {
-      alert(err.message || 'Failed to place order. Please check with your server.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to place order. Please check with your server.');
     } finally {
       setIsSubmitting(false);
     }

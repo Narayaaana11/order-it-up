@@ -138,7 +138,7 @@ export default function OfflineArchitecture() {
                     <span className="text-slate-500 font-medium">Database Engine</span>
                     <span className="text-slate-800 font-semibold">
                       <DecryptedText
-                        text="SQLite WAL (flo.db)"
+                        text="SQLite WAL (oiu.db)"
                         speed={35}
                         animateOnHover={true}
                         className="text-slate-900 font-bold"

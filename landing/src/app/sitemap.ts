@@ -7,6 +7,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = getLandingUrl();
   const routes = [
     "",
+    "/request-access/",
     "/legal/terms/",
     "/legal/privacy/",
     "/legal/pilot-disclaimer/",

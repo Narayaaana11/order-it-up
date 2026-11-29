@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Printer, X, Download, Copy, Check } from "lucide-react";
+import { Printer, X, Copy, Check } from "lucide-react";
 
 export interface ReceiptOrderLine {
   product_name: string;

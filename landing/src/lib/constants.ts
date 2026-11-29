@@ -5,7 +5,7 @@ export const BRAND = {
   description:
     "An early-stage restaurant operations product exploring local-first billing, kitchen display workflows and compatible hardware integrations with pilot users.",
   company: "Order It Up pilot team",
-  version: "v1.2.0-desktop",
+  version: "v1.0.0-desktop",
 };
 
 export const UNSPLASH_ASSETS = {
@@ -192,7 +192,7 @@ export const ARCHITECTURE_LAYERS = [
   {
     level: "Local Counter Hardware",
     port: "Port 3001 (Internal)",
-    tech: "Electron 34 + Node.js 22 + SQLite WAL (`flo.db`)",
+    tech: "Electron 43 + Node.js 22 + SQLite WAL (`oiu.db`)",
     description: "Local desktop transaction engine designed to operate without a continuous internet connection for supported workflows.",
     status: "Local-first design",
   },

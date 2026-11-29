@@ -244,7 +244,7 @@ export default function Hero() {
                     <div className="w-3 h-3 rounded-full bg-[#f59e0b]" />
                     <div className="w-3 h-3 rounded-full bg-[#10b981]" />
                     <span className="ml-3 text-xs font-mono text-slate-600 hidden sm:inline flex items-center gap-1.5">
-                      <span>Order It Up POS Desktop — v1.2.0 • </span>
+                      <span>Order It Up POS Desktop — v1.0.0 • </span>
                       <DecryptedText
                         text="Sample data • not connected to a live system"
                         speed={35}

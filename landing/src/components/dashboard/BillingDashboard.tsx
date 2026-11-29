@@ -380,7 +380,7 @@ export function BillingDashboard() {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const data = await r.json();
       setSub(data.subscription);
-    } catch (e) {
+    } catch {
       setError("Could not load subscription status. Check your connection.");
     } finally {
       setSubLoading(false);
@@ -442,9 +442,18 @@ export function BillingDashboard() {
         }
         const { order } = await orderRes.json();
 
+        type RazorpayInstance = {
+          on: (event: string, cb: (response: { error?: { description?: string } }) => void) => void;
+          open: () => void;
+        };
+        type RazorpayWindow = Window & {
+          Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+        };
+        const rzpWindow = window as RazorpayWindow;
+
         // Load Razorpay checkout script dynamically
         await new Promise<void>((resolve, reject) => {
-          if ((window as any).Razorpay) { resolve(); return; }
+          if (rzpWindow.Razorpay) { resolve(); return; }
           const script = document.createElement("script");
           script.src = "https://checkout.razorpay.com/v1/checkout.js";
           script.onload = () => resolve();
@@ -453,7 +462,11 @@ export function BillingDashboard() {
         });
 
         await new Promise<void>((resolve, reject) => {
-          const rzp = new (window as any).Razorpay({
+          if (!rzpWindow.Razorpay) {
+            reject(new Error("Razorpay checkout is unavailable"));
+            return;
+          }
+          const rzp = new rzpWindow.Razorpay({
             key: order.key_id,
             amount: order.amount,
             currency: "INR",
@@ -497,7 +510,7 @@ export function BillingDashboard() {
               }
             },
           });
-          rzp.on("payment.failed", (response: any) => {
+          rzp.on("payment.failed", (response: { error?: { description?: string } }) => {
             setError(`Payment failed: ${response?.error?.description ?? "Unknown error"}`);
             resolve();
           });
