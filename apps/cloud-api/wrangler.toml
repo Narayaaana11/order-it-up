@@ -19,7 +19,7 @@ crons = ["17 3 * * *"]
 ENVIRONMENT = "production"
 ALLOW_SELF_SERVICE_REGISTRATION = "false"
 REQUIRE_PROVIDER_VERIFIED_NONCASH = "true"
-FRONTEND_ORIGIN = "https://app.orderitup.in, https://orderitup.in, https://orderitup.pages.dev, https://orderitup-app.pages.dev"
+FRONTEND_ORIGIN = "https://app.orderitup.in, https://orderitup.in, https://orderitup.pages.dev, https://orderitup-app.pages.dev, http://localhost:3001, http://localhost:3000"
 
 # Production secrets MUST be configured separately as encrypted Worker secrets:
 #
@@ -56,7 +56,7 @@ crons = ["17 3 * * *"]
 ENVIRONMENT = "staging"
 ALLOW_SELF_SERVICE_REGISTRATION = "false"
 REQUIRE_PROVIDER_VERIFIED_NONCASH = "true"
-FRONTEND_ORIGIN = "https://staging.orderitup.in, https://orderitup.pages.dev"
+FRONTEND_ORIGIN = "https://staging.orderitup.in, https://orderitup.pages.dev, http://localhost:3001, http://localhost:3000"
 
 # Staging secrets must be configured independently.
 # Do not reuse production JWT or platform-admin secrets.

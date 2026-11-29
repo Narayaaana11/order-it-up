@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api, { cloudApi, isElectronEnvironment } from '@/lib/api';
 import type { User, Tenant } from '@/lib/types';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import { THEME_REHYDRATION_EVENT } from './theme';
@@ -20,16 +20,20 @@ function clearBillTemplateProvenance(): void {
   usePosSettingsStore.getState().setBillTemplateSource?.(null);
 }
 
+export type AuthMode = 'local' | 'cloud';
+export type LoginTargetMode = 'local' | 'cloud' | 'auto';
+
 interface AuthState {
   user: User | null;
   token: string | null;
   tenants: Tenant[];
   currentTenant: Tenant | null;
+  authMode: AuthMode;
   loading: boolean;
   /** Locale bundles that could not be warmed during auth/bootstrap. */
   printLanguageLoadErrors: Language[];
 
-  login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
+  login: (email: string, password: string, rememberMe?: boolean, mode?: LoginTargetMode) => Promise<void>;
   pinLogin: (pin: string) => Promise<void>;
   selectTenant: (tenantId: number | string) => Promise<void>;
   logout: () => void;
@@ -47,10 +51,11 @@ export class StorageUnavailableError extends Error {
 
 /** Persists session token and optional tenant in localStorage;
  * throws StorageUnavailableError if storage is disabled or unavailable. */
-function persistSession(token: string, tenant: Tenant | null): void {
+function persistSession(token: string, tenant: Tenant | null, mode: AuthMode = 'local'): void {
   try {
     localStorage.setItem('token', token);
     localStorage.setItem('cloud_token', token);
+    localStorage.setItem('oiu_auth_mode', mode);
     if (tenant) localStorage.setItem('tenant', JSON.stringify(tenant));
   } catch {
     throw new StorageUnavailableError();
@@ -64,43 +69,107 @@ function persistSession(token: string, tenant: Tenant | null): void {
   }
 }
 
+function buildTenantsFromResponse(data: any): Tenant[] {
+  if (Array.isArray(data?.tenants) && data.tenants.length > 0) return data.tenants;
+  if (data?.tenant) return [data.tenant];
+  if (data?.user?.organization_id) {
+    return [{
+      id: data.user.organization_id,
+      business_name: data.user.organization_name || 'Store',
+      name: data.user.organization_name || 'Store',
+      slug: (data.user.organization_name || 'store').toLowerCase().replace(/\s+/g, '-'),
+      database_name: 'cloud_d1',
+      business_type: 'restaurant',
+      country: data.user.country || 'IN',
+      currency: data.user.currency || 'INR',
+      timezone: data.user.timezone || 'Asia/Kolkata',
+      plan: 'saas_production',
+      status: 'active',
+      role: data.user.role || 'owner',
+    }];
+  }
+  return [];
+}
+
+async function authenticateWithCloud(email: string, password: string, rememberMe: boolean): Promise<any> {
+  try {
+    const { data } = await cloudApi.post('/api/auth/login', { email, password, rememberMe });
+    return data;
+  } catch (err: any) {
+    const status = err?.response?.status;
+    if (status !== 401 && status !== 404) throw err;
+    const { data } = await cloudApi.post('/api/platform-admin/login', { email, password });
+    const adminEmail = data?.admin?.email || email;
+    const adminRole = data?.admin?.role || 'platform_admin';
+    return {
+      access_token: data?.token,
+      token: data?.token,
+      user: {
+        id: 'platform-admin',
+        name: 'Super Administrator',
+        email: adminEmail,
+        role: adminRole,
+      },
+      tenant: {
+        id: 'platform-hq',
+        business_name: 'Order It Up Cloud HQ',
+        name: 'Order It Up Cloud HQ',
+        slug: 'cloud-hq',
+        database_name: 'cloud_d1',
+        business_type: 'restaurant',
+        country: 'IN',
+        currency: 'INR',
+        timezone: 'Asia/Kolkata',
+        plan: 'platform',
+        status: 'active',
+        role: adminRole,
+      },
+    };
+  }
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   token: null,
   tenants: [],
   currentTenant: null,
+  authMode: 'local',
   loading: true,
   printLanguageLoadErrors: [],
 
-  login: async (email: string, password: string, rememberMe = false) => {
+  login: async (email: string, password: string, rememberMe = false, mode: LoginTargetMode = 'auto') => {
     const operation = ++authOperation;
     clearBillTemplateProvenance();
-    const { data } = await api.post('/auth/login', { email, password, rememberMe });
+    const isElectron = isElectronEnvironment();
+    let resolvedMode: AuthMode = (!isElectron || mode === 'cloud') ? 'cloud' : 'local';
+    let data: any;
+
+    if (resolvedMode === 'cloud') {
+      data = await authenticateWithCloud(email, password, rememberMe);
+    } else {
+      try {
+        const res = await api.post('/auth/login', { email, password, rememberMe });
+        data = res.data;
+      } catch (err: any) {
+        if (mode === 'auto' && err?.response?.status === 401) {
+          data = await authenticateWithCloud(email, password, rememberMe);
+          resolvedMode = 'cloud';
+        } else {
+          throw err;
+        }
+      }
+    }
+
     if (operation !== authOperation) return;
     const token = data.access_token || data.token;
-    const tenants: Tenant[] = Array.isArray(data.tenants) && data.tenants.length > 0
-      ? data.tenants
-      : (data.tenant ? [data.tenant] : (data.user?.organization_id ? [{
-          id: data.user.organization_id,
-          business_name: data.user.organization_name || 'Store',
-          name: data.user.organization_name || 'Store',
-          slug: (data.user.organization_name || 'store').toLowerCase().replace(/\s+/g, '-'),
-          database_name: 'cloud_d1',
-          business_type: 'restaurant',
-          country: data.user.country || 'IN',
-          currency: data.user.currency || 'INR',
-          timezone: data.user.timezone || 'Asia/Kolkata',
-          plan: 'saas_production',
-          status: 'active',
-          role: data.user.role || 'owner',
-        }] : []));
+    const tenants = buildTenantsFromResponse(data);
     const currentTenant = data.tenant || (tenants.length === 1 ? tenants[0] : null);
-    persistSession(token, currentTenant);
+    persistSession(token, currentTenant, resolvedMode);
     if (data.user) {
       try { localStorage.setItem('user', JSON.stringify(data.user)); } catch {}
     }
     syncTenantLanguage(currentTenant);
-    const failedLanguages = currentTenant
+    const failedLanguages = currentTenant && resolvedMode === 'local'
       ? await syncPrintPoliciesAtBootstrap(currentTenant, usePosSettingsStore, () => operation === authOperation)
       : [];
     if (operation !== authOperation) return;
@@ -109,6 +178,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       token,
       tenants,
       currentTenant,
+      authMode: resolvedMode,
       printLanguageLoadErrors: failedLanguages,
     });
   },
@@ -171,12 +241,16 @@ export const useAuthStore = create<AuthState>((set) => ({
   logout: () => {
     ++authOperation;
     clearBillTemplateProvenance();
-    api.post('/auth/logout').catch(() => {});
+    const savedMode = typeof window !== 'undefined' ? localStorage.getItem('oiu_auth_mode') : null;
+    if (savedMode !== 'cloud') {
+      api.post('/auth/logout').catch(() => {});
+    }
     localStorage.removeItem('token');
     localStorage.removeItem('cloud_token');
+    localStorage.removeItem('oiu_auth_mode');
     localStorage.removeItem('tenant');
     localStorage.removeItem('user');
-    set({ user: null, token: null, tenants: [], currentTenant: null, printLanguageLoadErrors: [] });
+    set({ user: null, token: null, tenants: [], currentTenant: null, authMode: 'local', printLanguageLoadErrors: [] });
   },
 
   updateCurrentTenant: (updates) => {
@@ -195,8 +269,17 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ loading: false, printLanguageLoadErrors: [] });
       return;
     }
-    const token = localStorage.getItem('token') || localStorage.getItem('cloud_token');
+    const savedMode = localStorage.getItem('oiu_auth_mode');
+    const resolvedMode: AuthMode = (!isElectronEnvironment() || savedMode === 'cloud') ? 'cloud' : 'local';
+    const token = resolvedMode === 'cloud'
+      ? (localStorage.getItem('cloud_token') || localStorage.getItem('token'))
+      : (localStorage.getItem('token') || localStorage.getItem('cloud_token'));
     const tenantStr = localStorage.getItem('tenant');
+    let storedUser: User | null = null;
+    try {
+      const userStr = localStorage.getItem('user');
+      if (userStr) storedUser = JSON.parse(userStr) as User;
+    } catch {}
     let currentTenant: Tenant | null = null;
     if (tenantStr) {
       try {
@@ -212,12 +295,28 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
 
     if (token) {
-      await api.get('/auth/me')
+      const meRequest = resolvedMode === 'cloud'
+        ? (storedUser?.role === 'platform_admin'
+            ? cloudApi.get('/api/platform-admin/me').then(({ data }) => ({
+                data: {
+                  user: {
+                    id: 'platform-admin',
+                    name: 'Super Administrator',
+                    email: data?.admin?.email || storedUser?.email || '',
+                    role: data?.admin?.role || 'platform_admin',
+                  },
+                  tenant: currentTenant,
+                },
+              }))
+            : cloudApi.get('/api/auth/me'))
+        : api.get('/auth/me');
+
+      await meRequest
         .then(({ data }) => {
           if (operation !== authOperation) return null;
-          const tenants: Tenant[] = Array.isArray(data.tenants) && data.tenants.length > 0
-            ? data.tenants
-            : (data.tenant ? [data.tenant] : (currentTenant ? [currentTenant] : []));
+          const tenants = buildTenantsFromResponse(data).length > 0
+            ? buildTenantsFromResponse(data)
+            : (currentTenant ? [currentTenant] : []);
           const activeTenantId = currentTenant ? String(currentTenant.id) : null;
           const freshTenant = activeTenantId ? tenants.find((t: Tenant) => String(t.id) === activeTenantId) : null;
           const resolved = freshTenant ?? (tenants.length === 1 ? tenants[0] : (currentTenant || null));
@@ -233,9 +332,10 @@ export const useAuthStore = create<AuthState>((set) => ({
             token,
             tenants,
             currentTenant: resolved,
+            authMode: resolvedMode,
           });
           syncTenantLanguage(resolved);
-          return resolved
+          return resolved && resolvedMode === 'local'
             ? syncPrintPoliciesAtBootstrap(resolved, usePosSettingsStore, () => operation === authOperation)
             : [];
         })
@@ -249,9 +349,10 @@ export const useAuthStore = create<AuthState>((set) => ({
           if (err?.response?.status === 401) {
             localStorage.removeItem('token');
             localStorage.removeItem('cloud_token');
+            localStorage.removeItem('oiu_auth_mode');
             localStorage.removeItem('tenant');
             localStorage.removeItem('user');
-            set({ user: null, token: null, tenants: [], currentTenant: null });
+            set({ user: null, token: null, tenants: [], currentTenant: null, authMode: 'local' });
           }
           set({ loading: false, printLanguageLoadErrors: [] });
         });

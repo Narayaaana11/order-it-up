@@ -86,7 +86,8 @@ import {
   BarChart3,
   LayoutDashboard,
 } from 'lucide-react';
-import api, { cloudApi } from '@/lib/api';
+import api, { cloudApi, isElectronEnvironment } from '@/lib/api';
+import { useAuthStore } from '@/store/auth';
 
 
 
@@ -705,22 +706,81 @@ export default function CloudPortalPage() {
         ? `&start_date=${encodeURIComponent(customStartDate)}&end_date=${encodeURIComponent(customEndDate)}`
         : '';
 
-      const results = await Promise.allSettled([
-        api.get('/cloud/restaurants').catch(() => cloudApi.get('/api/restaurants')),
-        api.get(`/cloud/overview?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => cloudApi.get('/api/analytics/overview')),
-        api.get('/cloud/closures').catch(() => cloudApi.get('/api/accountant/closures')),
-        api.get('/cloud/catalog').catch(() => cloudApi.get('/api/catalog/master')),
-        api.get('/cloud/transfers').catch(() => cloudApi.get('/api/transfers')),
-        api.get('/reports/gst?period=month').catch(() => cloudApi.get('/api/accountant/tax-summary')),
-        api.get(`/cloud/velocity?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => ({ data: null })),
-        api.get('/cloud/inventory/low-stock').catch(() => ({ data: null })),
-        api.get('/cloud/branches').catch(() => ({ data: null })),
-        api.get(`/cloud/finance-pnl?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => cloudApi.get('/api/accountant/tax-summary').catch(() => ({ data: null }))),
-        api.get(`/cloud/inventory/analytics?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => cloudApi.get('/api/inventory/valuation').catch(() => ({ data: null }))),
-        api.get(`/cloud/menu-engineering?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => cloudApi.get('/api/analytics/menu-engineering').catch(() => ({ data: null }))),
-        api.get('/cloud/purchases').catch(() => ({ data: null })),
-        api.get(`/cloud/operations-intelligence?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => ({ data: null })),
-      ]);
+      const currentUser = useAuthStore.getState().user;
+      if (currentUser?.role === 'platform_admin') {
+        const [paOverviewRes, paTenantsRes] = await Promise.allSettled([
+          cloudApi.get('/api/platform-admin/overview'),
+          cloudApi.get('/api/platform-admin/tenants'),
+        ]);
+        if (cancelled) return;
+        const paOverview = paOverviewRes.status === 'fulfilled' ? (paOverviewRes.value as any)?.data : null;
+        const paTenants = paTenantsRes.status === 'fulfilled' ? (paTenantsRes.value as any)?.data : null;
+        const tenantList = Array.isArray(paTenants?.tenants) ? paTenants.tenants : [];
+        setRestaurants(tenantList.map((t: any) => ({
+          id: String(t.id),
+          name: String(t.name || 'Tenant'),
+          slug: t.slug,
+        })));
+        setBranches(tenantList.map((t: any) => ({
+          id: String(t.id),
+          restaurant_id: String(t.id),
+          restaurant_name: String(t.name || 'Tenant'),
+          name: `${t.name || 'Tenant'} (${t.account_status || 'active'})`,
+          code: String(t.plan_code || 'saas'),
+          isMain: true,
+          revenue: Number(paOverview?.last_30_days?.gross_merchandise_value_by_currency?.[0]?.amount || 0),
+          orders: Number(paOverview?.last_30_days?.orders || 0),
+          avgTicket: 0,
+          cashSales: 0,
+          digitalSales: 0,
+          sharePercent: tenantList.length ? 100 / tenantList.length : 100,
+          terminals: [],
+          online_devices: Number(paOverview?.infrastructure?.terminals || 0),
+        })));
+        setIsLoadingHierarchy(false);
+        return;
+      }
+
+      const isCloudSession =
+        currentUser && useAuthStore.getState().authMode === 'cloud' ||
+        (typeof window !== 'undefined' && localStorage.getItem('oiu_auth_mode') === 'cloud') ||
+        !isElectronEnvironment();
+
+      const results = await Promise.allSettled(
+        isCloudSession
+          ? [
+              cloudApi.get('/api/restaurants'),
+              cloudApi.get('/api/analytics/overview'),
+              cloudApi.get('/api/accountant/closures'),
+              cloudApi.get('/api/catalog/master'),
+              cloudApi.get('/api/transfers'),
+              cloudApi.get('/api/accountant/tax-summary'),
+              Promise.resolve({ data: null }),
+              Promise.resolve({ data: null }),
+              Promise.resolve({ data: null }),
+              cloudApi.get('/api/accountant/tax-summary').catch(() => ({ data: null })),
+              cloudApi.get('/api/inventory/valuation').catch(() => ({ data: null })),
+              cloudApi.get('/api/analytics/menu-engineering').catch(() => ({ data: null })),
+              Promise.resolve({ data: null }),
+              Promise.resolve({ data: null }),
+            ]
+          : [
+              api.get('/cloud/restaurants').catch(() => cloudApi.get('/api/restaurants')),
+              api.get(`/cloud/overview?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => cloudApi.get('/api/analytics/overview')),
+              api.get('/cloud/closures').catch(() => cloudApi.get('/api/accountant/closures')),
+              api.get('/cloud/catalog').catch(() => cloudApi.get('/api/catalog/master')),
+              api.get('/cloud/transfers').catch(() => cloudApi.get('/api/transfers')),
+              api.get('/reports/gst?period=month').catch(() => cloudApi.get('/api/accountant/tax-summary')),
+              api.get(`/cloud/velocity?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => ({ data: null })),
+              api.get('/cloud/inventory/low-stock').catch(() => ({ data: null })),
+              api.get('/cloud/branches').catch(() => ({ data: null })),
+              api.get(`/cloud/finance-pnl?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => cloudApi.get('/api/accountant/tax-summary').catch(() => ({ data: null }))),
+              api.get(`/cloud/inventory/analytics?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => cloudApi.get('/api/inventory/valuation').catch(() => ({ data: null }))),
+              api.get(`/cloud/menu-engineering?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => cloudApi.get('/api/analytics/menu-engineering').catch(() => ({ data: null }))),
+              api.get('/cloud/purchases').catch(() => ({ data: null })),
+              api.get(`/cloud/operations-intelligence?period=${selectedPeriod}&branch_id=${selectedBranchFilter}${dateQuery}`).catch(() => ({ data: null })),
+            ]
+      );
 
       if (cancelled) return;
 

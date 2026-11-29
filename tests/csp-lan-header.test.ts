@@ -13,8 +13,9 @@ async function run() {
 
   // The fixed directive block every policy shares.
   const prefix = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; ";
+  const cloudSuffix = ' https://orderitup-cloud-api.narayaaana11.workers.dev wss://orderitup-cloud-api.narayaaana11.workers.dev';
   const suffix = "; frame-ancestors 'none'";
-  const expectedFor = (connectSrc: string) => `${prefix}connect-src ${connectSrc}${suffix}`;
+  const expectedFor = (connectSrc: string) => `${prefix}connect-src ${connectSrc}${cloudSuffix}${suffix}`;
 
   // 1. LAN IP origin must be whitelisted in connect-src (HTTP + WebSocket).
   assertEqual(

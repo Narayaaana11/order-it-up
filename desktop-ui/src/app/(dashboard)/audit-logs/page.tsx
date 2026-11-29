@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ShieldAlert, ShieldCheck, Download, AlertTriangle, RefreshCw, Filter } from 'lucide-react';
-import api from '@/lib/api';
+import api, { getApiBaseUrl } from '@/lib/api';
 
 interface AuditRow {
   id: number;
@@ -80,7 +80,7 @@ export default function AuditLogsPage() {
   }, []);
 
   const exportCsv = () => {
-    window.open(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/audit-log?format=csv`, '_blank');
+    window.open(`${getApiBaseUrl()}/audit-log?format=csv`, '_blank');
   };
 
   useEffect(() => {

@@ -91,10 +91,12 @@ export const cloudApi = axios.create({
   },
 });
 
-function attachAuthToken(instance: typeof api) {
+function attachAuthToken(instance: typeof api, preferCloudToken = false) {
   instance.interceptors.request.use((config) => {
     if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('token') || localStorage.getItem('cloud_token');
+      const token = preferCloudToken
+        ? (localStorage.getItem('cloud_token') || localStorage.getItem('token'))
+        : (localStorage.getItem('token') || localStorage.getItem('cloud_token'));
       // Endpoint-specific bearer capabilities (for example public QR menu and
       // order-tracking tokens) must take precedence over the signed-in staff JWT.
       if (token && !config.headers.Authorization) {
@@ -105,8 +107,8 @@ function attachAuthToken(instance: typeof api) {
   });
 }
 
-attachAuthToken(api);
-attachAuthToken(cloudApi);
+attachAuthToken(api, false);
+attachAuthToken(cloudApi, true);
 
 function handleAuthError(error: any) {
   if (error.response?.status === 401 && typeof window !== 'undefined') {

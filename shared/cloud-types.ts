@@ -5,7 +5,7 @@
  * and the Desktop POS engine (main/services/cloud-sync.ts).
  */
 
-export type CloudRole = 'super_admin' | 'owner' | 'accountant' | 'branch_manager' | 'manager' | 'cashier' | 'kitchen' | 'waiter' | 'server' | 'chef' | 'delivery' | 'host';
+export type CloudRole = 'super_admin' | 'owner' | 'admin' | 'finance' | 'support' | 'read_only' | 'accountant' | 'branch_manager' | 'manager' | 'cashier' | 'kitchen' | 'waiter' | 'server' | 'chef' | 'delivery' | 'host' | 'customer';
 
 export interface CloudOrganization {
   id: string;

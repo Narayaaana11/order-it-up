@@ -33,7 +33,7 @@ export function getRoleDefaultRoute(user: UserRoleInfo | null, isElectron: boole
   const role = String(roleRaw || '').trim().toLowerCase();
 
   // Central SaaS Operators (users.md § 3.1)
-  if (['super_admin', 'superadmin', 'admin', 'finance', 'support', 'read_only'].includes(role)) {
+  if (['platform_admin', 'super_admin', 'superadmin', 'admin', 'finance', 'support', 'read_only'].includes(role)) {
     return '/cloud-portal';
   }
 

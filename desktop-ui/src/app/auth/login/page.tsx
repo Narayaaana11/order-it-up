@@ -4,7 +4,7 @@ import { useState, useEffect, Suspense, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations, type AppConfig } from 'use-intl';
 import { getLandingPage } from '@/components/layout/AuthGuard';
-import { useAuthStore, StorageUnavailableError } from '@/store/auth';
+import { useAuthStore, StorageUnavailableError, type LoginTargetMode } from '@/store/auth';
 import { parseLoginFailure } from '@/lib/login-errors';
 import { getPilotAccessUrl } from '@/lib/urls';
 import { Button } from '@/components/ui/button';
@@ -309,8 +309,22 @@ function LoginContent() {
   const [dbError, setDbError] = useState<string | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [authTarget, setAuthTarget] = useState<LoginTargetMode>('auto');
+  const [isDesktopOrLocal, setIsDesktopOrLocal] = useState(false);
   const [activeCategory, setActiveCategory] = useState<'all' | 'platform' | 'management' | 'operations'>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const localHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.hostname.endsWith('.local'));
+    setIsDesktopOrLocal(
+      process.env.NODE_ENV !== 'production' ||
+      process.env.NEXT_PUBLIC_SHOW_TEST_CREDENTIALS === 'true' ||
+      isElectronEnvironment() ||
+      localHost
+    );
+  }, []);
 
   const triggerDesktopDownload = () => {
     toast.error('Desktop installer downloads are temporarily unavailable. Please contact Order It Up support.');
@@ -365,7 +379,7 @@ function LoginContent() {
     setLoading(true);
     setLoginError(null);
     try {
-      await login(email, password, rememberMe);
+      await login(email, password, rememberMe, authTarget);
       toast.success(t('signInSuccess'));
       if (searchParams.get('redirect') === 'download') {
         triggerDesktopDownload();
@@ -413,9 +427,12 @@ function LoginContent() {
     setRememberMe(true);
     setLoginError(null);
     setLoading(true);
+    const targetMode: LoginTargetMode = acc.category === 'platform'
+      ? 'cloud'
+      : (authTarget !== 'auto' ? authTarget : (isElectronEnvironment() ? 'local' : 'cloud'));
     try {
-      toast.loading(`Signing in as ${acc.title}...`, { id: 'quick-login' });
-      await login(acc.email, acc.pass, true);
+      toast.loading(`Signing in as ${acc.title} (${targetMode === 'cloud' ? 'Cloud API' : 'Local POS'})...`, { id: 'quick-login' });
+      await login(acc.email, acc.pass, true, targetMode);
       toast.success(`Signed in as ${acc.title} (PIN: ${acc.pin})`, { id: 'quick-login' });
     } catch (err: unknown) {
       toast.dismiss('quick-login');
@@ -487,12 +504,39 @@ function LoginContent() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className={isDesktopOrLocal ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start' : 'max-w-md mx-auto'}>
           {/* Left Column: Sign-In Form */}
-          <div className="lg:col-span-5">
+          <div className={isDesktopOrLocal ? 'lg:col-span-5' : ''}>
             <Card className="shadow-sm border-border/80">
               <CardContent className="pt-6">
                 <form onSubmit={handleLogin} className="space-y-4">
+                  {isElectronEnvironment() && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs text-muted-foreground">Authentication Target</Label>
+                      <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-lg border border-border/50 text-xs">
+                        {(
+                          [
+                            { key: 'auto', label: 'Auto' },
+                            { key: 'local', label: 'Local POS' },
+                            { key: 'cloud', label: 'Cloud HQ' },
+                          ] as const
+                        ).map(({ key, label }) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setAuthTarget(key)}
+                            className={`px-2 py-1.5 rounded-md transition-colors ${
+                              authTarget === key
+                                ? 'bg-background text-foreground shadow-sm font-medium'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="space-y-2">
                     <Label htmlFor="email">{t('email')}</Label>
                     <Input
@@ -571,7 +615,8 @@ function LoginContent() {
             </Card>
           </div>
 
-          {/* Right Column: Testing & Operational Role Credentials Hub */}
+          {/* Right Column: Testing & Operational Role Credentials Hub (dev/local only) */}
+          {isDesktopOrLocal && (
           <div className="lg:col-span-7">
             <Card className="shadow-sm border-border/80 bg-card/60 backdrop-blur-sm">
               <CardContent className="pt-6">
@@ -719,11 +764,12 @@ function LoginContent() {
 
                 <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>💡 Tip: Click &quot;Sign In Instantly&quot; to test that role immediately</span>
-                  <span className="font-mono">SQLite v97 Verified</span>
+                  <span className="font-mono">Hybrid Local + Cloud API</span>
                 </div>
               </CardContent>
             </Card>
           </div>
+          )}
         </div>
 
         <p className="text-center text-[11px] text-muted-foreground/80 mt-6 tracking-wide">
