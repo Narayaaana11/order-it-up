@@ -38,7 +38,7 @@ import {
   handleListKitchenTickets,
   handleUpdateKitchenTicketStatus,
 } from './routes/operations';
-import { getUserMemberships, isOrgOwnerOrAdmin, isOrgAccountant } from './rbac';
+import { getUserMemberships, isOrgOwnerOrAdmin, isOrgAccountant, isAuthorizedForBranch } from './rbac';
 import { createJWT, verifyJWT, hashPassword, verifyPassword, hashString, isSecretValid } from './auth';
 import { checkRateLimit, createRateLimitResponse, getClientIp, DEFAULT_RATE_LIMITS, getEffectiveLimit } from './rate-limit';
 import { handlePlatformAdminRequest } from './routes/platform-admin';
@@ -60,6 +60,11 @@ import { handleMenuCsvRequest } from './routes/menu-csv';
 import { handleMobileCompatRequest, handleRefreshSession } from './routes/mobile-compat';
 import { handleGuestPaymentsRequest, handleGuestPaymentWebhook } from './routes/guest-payments';
 import { handleListInvoices, handleGetInvoice } from './routes/invoices';
+import { handleStorageRequest } from './routes/storage';
+import { RealtimeHub } from './durable-objects/realtime-hub';
+import { seedDemoUsersAndWorkspace } from './demo-seed';
+
+export { RealtimeHub };
 
 function corsHeaders(request?: Request, env?: Env): Record<string, string> {
   const requestOrigin = request?.headers.get('Origin');
@@ -186,6 +191,9 @@ export default {
 
     try {
       const response = await routeRequest(request, env, url, method);
+      if (response.status === 101) {
+        return response;
+      }
       // Attach CORS
       const headers = new Headers(response.headers);
       for (const [key, val] of Object.entries(corsHeaders(request, env))) {
@@ -241,7 +249,13 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
       service: 'orderitup-cloud-api',
       version: '1.0.0',
       status: 'operational',
-      engine: 'Cloudflare Workers + D1'
+      engine: 'Cloudflare Workers + D1',
+      bindings: {
+        d1: Boolean(env.DB),
+        kv: Boolean(env.EDGE_KV),
+        realtime: Boolean(env.REALTIME_HUB),
+        r2: Boolean(env.MEDIA_BUCKET),
+      },
     });
   }
 
@@ -469,9 +483,10 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     return handlePlatformAdminRequest(request, env, path, method);
   }
 
-  // Authenticated Portal Endpoints (Require Bearer JWT)
+  // Authenticated Portal Endpoints (Require Bearer JWT; WebSocket upgrades may pass ?token=)
   const authHeader = request.headers.get('Authorization') || '';
-  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const isWsUpgrade = path === '/api/realtime/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim() || (isWsUpgrade ? (url.searchParams.get('token') || '').trim() : '');
   const claims = token && isSecretValid(env.JWT_SECRET) ? await verifyJWT(token, env.JWT_SECRET) : null;
 
   if (!claims) {
@@ -547,6 +562,30 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
   if (memberships.length === 0) {
     return Response.json({ error: 'Forbidden: No active organization memberships' }, { status: 403 });
   }
+
+  if (path === '/api/realtime/ws' || path === '/api/realtime/events') {
+    if (!env.REALTIME_HUB) {
+      return Response.json({ error: 'Real-time Durable Object hub is not configured' }, { status: 503 });
+    }
+    const branchId = (url.searchParams.get('branch_id') || '').trim();
+    if (!branchId) {
+      return Response.json({ error: 'branch_id query parameter is required' }, { status: 400 });
+    }
+    const branch = await env.DB.prepare('SELECT id FROM branches WHERE id = ? AND organization_id = ?')
+      .bind(branchId, orgId)
+      .first<{ id: string }>();
+    if (!branch || !(await isAuthorizedForBranch(env.DB, orgId, memberships, branchId)).authorized) {
+      return Response.json({ error: 'Forbidden: branch access denied' }, { status: 403 });
+    }
+    const stub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(`${orgId}:${branchId}`));
+    if (path === '/api/realtime/events') {
+      return stub.fetch('https://realtime-hub.internal/events', { method: 'GET' });
+    }
+    return stub.fetch(request);
+  }
+
+  const storageResponse = await handleStorageRequest(request, env, path, method, orgId);
+  if (storageResponse) return storageResponse;
 
   // Guest payment intents: provider-created, capture-verified, fail-closed.
   const guestPaymentsResponse = await handleGuestPaymentsRequest(request, env, path, method, claims, memberships);
@@ -964,82 +1003,10 @@ if (
     return Response.json({ message: 'Database already initialized' });
   }
 
-  const now = new Date().toISOString();
-  const orgId = 'org-tastecraft-demo';
-  const restId = 'rest-tastecraft-flagship';
-  const mainBranchId = 'br-main-connaught';
-  const franchiseBranchId = 'br-franchise-gurugram';
-  const ownerUserId = crypto.randomUUID();
-  const accountantUserId = crypto.randomUUID();
-
-  // 1. Organization
-  await env.DB.prepare(`
-    INSERT INTO organizations (id, name, legal_name, tax_number, currency, country, timezone, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).bind(orgId, 'TasteCraft Hospitality Group', 'TasteCraft F&B Pvt Ltd', '07AAAAA0000A1Z5', 'INR', 'IN', 'Asia/Kolkata', now, now).run();
-
-  // 1b. Restaurant Brand Concept
-  await env.DB.prepare(`
-    INSERT INTO restaurants (id, organization_id, name, slug, concept_type, status, created_at, updated_at)
-    VALUES (?, ?, 'TasteCraft Dining', 'tastecraft-dining', 'finedine', 'active', ?, ?)
-  `).bind(restId, orgId, now, now).run();
-
-  // 2. Branches
-  await env.DB.prepare(`
-    INSERT INTO branches (id, organization_id, restaurant_id, code, name, is_main_branch, address, phone, status, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 1, 'Block C, Connaught Place, New Delhi', '+91 98765 43210', 'active', ?, ?),
-           (?, ?, ?, ?, 0, 'Cyber Hub, DLF Phase 2, Gurugram', '+91 98765 12345', 'active', ?, ?)
-  `).bind(
-    mainBranchId, orgId, restId, 'BR-01', 'Connaught Place (Main)', now, now,
-    franchiseBranchId, orgId, restId, 'BR-02', 'Gurugram CyberHub (Franchise)', now, now
-  ).run();
-
-  // 3. Demo Users
-  const passHash = await hashPassword('admin123');
-  await env.DB.prepare(`
-    INSERT INTO cloud_users (id, organization_id, email, password_hash, name, role, status, created_at, updated_at)
-    VALUES (?, ?, 'owner@tastecraft.com', ?, 'Vikram Malhotra (Owner)', 'owner', 'active', ?, ?),
-           (?, ?, 'accountant@tastecraft.com', ?, 'Pooja Sharma (Accountant)', 'accountant', 'active', ?, ?)
-  `).bind(
-    ownerUserId, orgId, passHash, now, now,
-    accountantUserId, orgId, passHash, now, now
-  ).run();
-
-  // 3b. Location-Scoped Memberships
-  await env.DB.prepare(`
-    INSERT INTO memberships (id, organization_id, user_id, restaurant_id, branch_id, role, status, created_at, updated_at)
-    VALUES (?, ?, ?, NULL, NULL, 'owner', 'active', ?, ?),
-           (?, ?, ?, NULL, NULL, 'accountant', 'active', ?, ?)
-  `).bind(
-    crypto.randomUUID(), orgId, ownerUserId, now, now,
-    crypto.randomUUID(), orgId, accountantUserId, now, now
-  ).run();
-
-  // 4. Master Products
-  const catMains = crypto.randomUUID();
-  const catDrinks = crypto.randomUUID();
-  await env.DB.prepare(`
-    INSERT INTO master_categories (id, organization_id, name, sort_order, is_active, created_at, updated_at)
-    VALUES (?, ?, 'Signature Mains', 1, 1, ?, ?),
-           (?, ?, 'Artisanal Beverages', 2, 1, ?, ?)
-  `).bind(catMains, orgId, now, now, catDrinks, orgId, now, now).run();
-
-  const prod1 = crypto.randomUUID();
-  const prod2 = crypto.randomUUID();
-  const prod3 = crypto.randomUUID();
-  await env.DB.prepare(`
-    INSERT INTO master_products (id, organization_id, category_id, name, sku, base_price, tax_rate, is_active, version, created_at, updated_at)
-    VALUES (?, ?, ?, 'Paneer Tikka Butter Masala', 'MAIN-01', 340, 5, 1, 1, ?, ?),
-           (?, ?, ?, 'Woodfired Truffle Pizza', 'MAIN-02', 490, 5, 1, 1, ?, ?),
-           (?, ?, ?, 'Iced Hazelnut Cold Brew', 'DRK-01', 220, 5, 1, 1, ?, ?)
-  `).bind(
-    prod1, orgId, catMains, now, now,
-    prod2, orgId, catMains, now, now,
-    prod3, orgId, catDrinks, now, now
-  ).run();
-
+  const result = await seedDemoUsersAndWorkspace(env.DB);
   return Response.json({
     success: true,
-    message: 'Demo franchise organization, branches, users, and catalog seeded successfully'
+    seededUsers: result.seededUsers,
+    message: 'Demo franchise organization, branches, all role users, and catalog seeded successfully'
   });
 }

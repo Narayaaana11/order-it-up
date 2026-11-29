@@ -7,6 +7,7 @@ import { RealtimeWsHub } from './ws-hub';
 import { BackupService } from './services/backup-service';
 import { tryServeStaticFile } from './static-server';
 import cloudWorker from './api/index';
+import { seedDemoUsersAndWorkspace } from './api/demo-seed';
 import { Env } from './api/routes/pairing';
 import { verifyJWT, hashString } from './api/auth';
 import { getUserMemberships, isOrgOwnerOrAdmin } from './api/rbac';
@@ -227,6 +228,9 @@ export async function startUnifiedServer(
   }
 
   const env = buildEnv(adapter, envOverrides);
+  if (envOverrides?.SEED_DEMO !== 'false' && process.env.SEED_DEMO !== 'false') {
+    await seedDemoUsersAndWorkspace(adapter as unknown as Env['DB']);
+  }
   const wsHub = new RealtimeWsHub(() => env.JWT_SECRET, adapter);
   const backupService = new BackupService(adapter, {
     backupDir,

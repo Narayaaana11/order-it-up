@@ -335,6 +335,48 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
     };
   }, [refresh]);
 
+  useEffect(() => {
+    if (!branchId || !user.token) return;
+    const apiBase = getCloudApiBase();
+    const wsBase = apiBase.replace(/^http/i, "ws");
+    const isWorker = apiBase.includes(".workers.dev");
+    const wsPath = isWorker ? "/api/realtime/ws" : "/ws/pos";
+    const wsUrl = `${wsBase}${wsPath}?branch_id=${encodeURIComponent(branchId)}&token=${encodeURIComponent(user.token)}`;
+    let socket: WebSocket | null = null;
+    try {
+      socket = new WebSocket(wsUrl);
+      socket.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(String(event.data || "{}"));
+          const eventName = parsed?.type || parsed?.event;
+          if (
+            eventName === "order.created" ||
+            eventName === "order:created" ||
+            eventName === "order.updated" ||
+            eventName === "order:updated" ||
+            eventName === "kds.updated" ||
+            eventName === "kds:ticket_updated" ||
+            eventName === "table.updated" ||
+            eventName === "table:updated"
+          ) {
+            void refreshOperational(branchId);
+          }
+        } catch {
+          // Ignore malformed keepalive frames.
+        }
+      };
+    } catch {
+      // Fallback to manual refresh / polling if WebSocket is unavailable.
+    }
+    return () => {
+      try {
+        socket?.close();
+      } catch {
+        // Ignore close errors.
+      }
+    };
+  }, [branchId, refreshOperational, user.token]);
+
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
     setError("");

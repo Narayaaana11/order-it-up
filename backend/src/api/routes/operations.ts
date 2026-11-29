@@ -12,6 +12,7 @@ import {
   UserMembership,
 } from '../rbac';
 import { loadProductAddonGroups } from './addons';
+import { broadcastBranchEvent } from '../durable-objects/realtime-hub';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -796,6 +797,14 @@ export async function handleCreateOrder(
 
   await env.DB.batch(batchStatements);
 
+  await broadcastBranchEvent(env, {
+    type: 'order.created',
+    orgId,
+    branchId,
+    entityId: orderId,
+    payload: { order_number: orderNumber, kitchen_ticket_id: ticketId },
+  });
+
   return Response.json(
     {
       success: true,
@@ -1145,6 +1154,14 @@ export async function handleUpdateOrderStatus(
   await env.DB.prepare(`
     UPDATE synced_orders SET status = ?, version = ?, updated_at = ? WHERE id = ?
   `).bind(nextStatus, newVersion, now, orderId).run();
+
+  await broadcastBranchEvent(env, {
+    type: 'order.updated',
+    orgId,
+    branchId: order.branch_id,
+    entityId: orderId,
+    payload: { status: nextStatus, version: newVersion },
+  });
 
   return Response.json({ success: true, version: newVersion });
 }
@@ -1948,6 +1965,14 @@ export async function handleUpdateTableStatus(
     UPDATE dining_tables SET status = ?, current_order_id = ?, updated_at = ? WHERE id = ?
   `).bind(nextStatus, currentOrderId || null, now, tableId).run();
 
+  await broadcastBranchEvent(env, {
+    type: 'table.updated',
+    orgId,
+    branchId: table.branch_id,
+    entityId: tableId,
+    payload: { status: nextStatus, current_order_id: currentOrderId || null },
+  });
+
   return Response.json({
     success: true,
     table: {
@@ -2131,6 +2156,14 @@ export async function handleUpdateKitchenTicketStatus(
       WHERE id = ?
     `).bind(parentKitchenStatus, now, ticket.order_id).run();
   }
+
+  await broadcastBranchEvent(env, {
+    type: 'kds.updated',
+    orgId,
+    branchId: ticket.branch_id,
+    entityId: ticketId,
+    payload: { order_id: ticket.order_id, status: nextStatus },
+  });
 
   return Response.json({
     success: true,

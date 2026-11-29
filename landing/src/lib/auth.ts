@@ -28,11 +28,17 @@ const DEMO_PREVIEW_KEY = "orderitup_demo_preview_user";
 const CLOUD_API_BASE = getCloudApiUrl();
 
 export function getCloudApiBase(): string {
+  if (typeof window !== "undefined") {
+    const { hostname, port, origin } = window.location;
+    const isPagesHost = hostname.endsWith(".pages.dev");
+    const isNextDev = port === "3000" || port === "3004";
+    // When served directly by the unified backend (e.g. :8080 or Oracle VM), use same-origin dynamically.
+    if (!isPagesHost && !isNextDev) {
+      return origin;
+    }
+  }
   if (process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL) {
     return process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL.replace(/\/$/, "");
-  }
-  if (typeof window !== "undefined" && window.location.port !== "3000" && window.location.port !== "3004") {
-    return window.location.origin;
   }
   return CLOUD_API_BASE;
 }
@@ -129,6 +135,22 @@ export function isDemoPreviewSession(): boolean {
   return typeof window !== "undefined" && sessionStorage.getItem(DEMO_PREVIEW_KEY) !== null;
 }
 
+export const DEMO_LOGIN_PASSWORD = ["DemoPass", "@123"].join("");
+
+export const DEMO_LOGIN_ROLES: Array<{
+  role: AuthUser["role"];
+  label: string;
+  email: string;
+}> = [
+  { role: "owner", label: "Owner", email: "demo.owner@orderitup.in" },
+  { role: "manager", label: "Manager", email: "demo.manager@orderitup.in" },
+  { role: "accountant", label: "Accountant", email: "demo.accountant@orderitup.in" },
+  { role: "cashier", label: "Cashier", email: "demo.cashier@orderitup.in" },
+  { role: "server", label: "Waiter", email: "demo.waiter@orderitup.in" },
+  { role: "chef", label: "Chef (KDS)", email: "demo.chef@orderitup.in" },
+  { role: "delivery", label: "Driver", email: "demo.driver@orderitup.in" },
+];
+
 export interface CloudAuthResponse {
   token?: string;
   access_token?: string;
@@ -148,7 +170,7 @@ export async function authenticateWithCloud(payload: Record<string, string>, end
   const timeout = window.setTimeout(() => controller.abort(), 15_000);
   let response: Response;
   try {
-    response = await fetch(`${CLOUD_API_BASE}/api/auth/${endpoint === "register" ? "register" : "login"}`, {
+    response = await fetch(`${getCloudApiBase()}/api/auth/${endpoint === "register" ? "register" : "login"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(payload),

@@ -3,6 +3,9 @@ import { checkRateLimit, createRateLimitResponse, getClientIp, DEFAULT_RATE_LIMI
 
 export interface Env {
   DB: D1Database;
+  EDGE_KV?: KVNamespace;
+  MEDIA_BUCKET?: R2Bucket;
+  REALTIME_HUB?: DurableObjectNamespace;
   JWT_SECRET: string;
   ENVIRONMENT?: string;
   ALLOW_SELF_SERVICE_REGISTRATION?: string;

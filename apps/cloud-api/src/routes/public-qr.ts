@@ -5,6 +5,8 @@ import { getUserMemberships, isAuthorizedForBranch } from '../rbac';
 import { checkRateLimit, createRateLimitResponse, getClientIp } from '../rate-limit';
 import { resolveOrganizationAccess } from '../subscriptions';
 import { loadProductAddonGroups, resolvePublicQrModifiers } from './addons';
+import { getCachedJson, putCachedJson, qrMenuCacheKey } from '../edge-cache';
+import { broadcastBranchEvent } from '../durable-objects/realtime-hub';
 
 const TRACKING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_ORDER_LINES = 50;
@@ -173,6 +175,18 @@ export async function handleGetPublicQrMenu(env: Env, request: Request, url: URL
   const access = await checkTableAccess(env, request);
   if (access.error || access.table.table_id !== tableId) return access.error || Response.json({ error: 'Menu not found' }, { status: 404 });
   const table = access.table;
+  const cacheKey = qrMenuCacheKey(table.organization_id, table.branch_id);
+  const cached = await getCachedJson<{ categories: unknown[]; products: unknown[] }>(env, cacheKey);
+  if (cached) {
+    return Response.json({
+      ok: true,
+      cached: true,
+      restaurant: { name: table.organization_name, currency: table.currency || 'INR' },
+      table: { id: table.table_id, number: table.table_number },
+      categories: cached.categories,
+      products: cached.products,
+    });
+  }
 
   const categories = await env.DB.prepare(`
     SELECT id, name, sort_order FROM master_categories
@@ -189,23 +203,30 @@ export async function handleGetPublicQrMenu(env: Env, request: Request, url: URL
   `).bind(table.branch_id, table.organization_id).all();
   const productRows: any[] = products.results || [];
   const addonGroupsByProduct = await loadProductAddonGroups(env.DB, table.organization_id, productRows.map((product) => product.id));
+  const normalizedCategories = categories.results || [];
+  const normalizedProducts = productRows.map((product: any) => ({
+    id: product.id,
+    category_id: product.category_id,
+    category_name: product.category_name,
+    name: product.name,
+    description: null,
+    price: Number(product.price),
+    image_url: null,
+    is_vegetarian: false,
+    addon_groups: addonGroupsByProduct.get(product.id) || [],
+  }));
+
+  await putCachedJson(env, cacheKey, {
+    categories: normalizedCategories,
+    products: normalizedProducts,
+  });
 
   return Response.json({
     ok: true,
     restaurant: { name: table.organization_name, currency: table.currency || 'INR' },
     table: { id: table.table_id, number: table.table_number },
-    categories: categories.results || [],
-    products: productRows.map((product: any) => ({
-      id: product.id,
-      category_id: product.category_id,
-      category_name: product.category_name,
-      name: product.name,
-      description: null,
-      price: Number(product.price),
-      image_url: null,
-      is_vegetarian: false,
-      addon_groups: addonGroupsByProduct.get(product.id) || [],
-    })),
+    categories: normalizedCategories,
+    products: normalizedProducts,
   });
 }
 
@@ -394,6 +415,14 @@ export async function handleCreatePublicQrOrder(env: Env, request: Request): Pro
     console.error('[PublicQR] Failed to persist order', error);
     return Response.json({ error: 'Could not submit the order. Please ask staff for help.' }, { status: 503 });
   }
+
+  await broadcastBranchEvent(env, {
+    type: 'order.created',
+    orgId: table.organization_id,
+    branchId: table.branch_id,
+    entityId: orderId,
+    payload: { order_number: orderNumber, table_number: table.table_number, source: 'public_qr' },
+  });
 
   return Response.json({
     ok: true,

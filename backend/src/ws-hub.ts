@@ -71,7 +71,7 @@ export class RealtimeWsHub {
   ): Promise<boolean> {
     const url = new URL(req.url || '/', 'http://localhost');
     const pathname = url.pathname;
-    if (pathname !== '/ws/kds' && pathname !== '/ws/pos') {
+    if (pathname !== '/ws/kds' && pathname !== '/ws/pos' && pathname !== '/api/realtime/ws') {
       return false;
     }
 

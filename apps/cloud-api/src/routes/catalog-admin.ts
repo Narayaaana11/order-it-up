@@ -10,6 +10,7 @@
 import { Env } from './pairing';
 import { UserMembership, isOrgOwnerOrAdmin } from '../rbac';
 import { loadProductAddonGroups } from './addons';
+import { invalidateOrgMenuCache } from '../edge-cache';
 
 const SALE_UNITS = ['each', 'kg', 'g', 'lb'];
 const TAX_BEHAVIORS = ['country_default', 'inclusive', 'exclusive', 'exempt'];
@@ -416,17 +417,24 @@ export async function handleCatalogAdminRequest(
   const readOnly = method === 'GET';
   if (!readOnly && !canManageMenu(memberships)) return forbidden();
 
-  if (path === '/api/categories' && method === 'GET') return listCategories(env, orgId);
-  if (path === '/api/categories' && method === 'POST') return createCategory(request, env, orgId);
-  const categoryMatch = path.match(/^\/api\/categories\/([^/]+)$/);
-  if (categoryMatch && method === 'PUT') return updateCategory(request, env, orgId, decodeURIComponent(categoryMatch[1]));
-  if (categoryMatch && method === 'DELETE') return deleteCategory(request, env, orgId, decodeURIComponent(categoryMatch[1]));
+  let response: Response | null = null;
+  if (path === '/api/categories' && method === 'GET') response = await listCategories(env, orgId);
+  else if (path === '/api/categories' && method === 'POST') response = await createCategory(request, env, orgId);
+  else {
+    const categoryMatch = path.match(/^\/api\/categories\/([^/]+)$/);
+    if (categoryMatch && method === 'PUT') response = await updateCategory(request, env, orgId, decodeURIComponent(categoryMatch[1]));
+    else if (categoryMatch && method === 'DELETE') response = await deleteCategory(request, env, orgId, decodeURIComponent(categoryMatch[1]));
+    else if (path === '/api/products' && method === 'GET') response = await listProducts(env, orgId);
+    else if (path === '/api/products' && method === 'POST') response = await saveProduct(request, env, orgId, null);
+    else {
+      const productMatch = path.match(/^\/api\/products\/([^/]+)$/);
+      if (productMatch && method === 'PUT') response = await saveProduct(request, env, orgId, decodeURIComponent(productMatch[1]));
+      else if (productMatch && method === 'DELETE') response = await deleteProduct(env, orgId, decodeURIComponent(productMatch[1]));
+    }
+  }
 
-  if (path === '/api/products' && method === 'GET') return listProducts(env, orgId);
-  if (path === '/api/products' && method === 'POST') return saveProduct(request, env, orgId, null);
-  const productMatch = path.match(/^\/api\/products\/([^/]+)$/);
-  if (productMatch && method === 'PUT') return saveProduct(request, env, orgId, decodeURIComponent(productMatch[1]));
-  if (productMatch && method === 'DELETE') return deleteProduct(env, orgId, decodeURIComponent(productMatch[1]));
-
-  return null;
+  if (response && response.ok && !readOnly) {
+    await invalidateOrgMenuCache(env, orgId);
+  }
+  return response;
 }

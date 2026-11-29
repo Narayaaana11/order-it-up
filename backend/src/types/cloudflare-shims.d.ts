@@ -48,3 +48,50 @@ interface ExecutionContext {
 }
 
 type HeadersInit = [string, string][] | Record<string, string> | Headers;
+
+interface KVNamespace {
+  get<T = string>(key: string, type?: 'text' | 'json' | 'arrayBuffer' | 'stream'): Promise<T | null>;
+  put(key: string, value: string | ArrayBuffer | ArrayBufferView, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+interface R2ObjectBody {
+  key: string;
+  size: number;
+  etag: string;
+  httpEtag: string;
+  uploaded: Date;
+  body: ReadableStream | null;
+  httpMetadata?: { contentType?: string };
+  writeHttpMetadata(headers: Headers): void;
+}
+
+interface R2Bucket {
+  list(options?: { prefix?: string; limit?: number }): Promise<{ objects: R2ObjectBody[] }>;
+  get(key: string): Promise<R2ObjectBody | null>;
+  put(key: string, value: ArrayBuffer | ArrayBufferView | string, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  delete(key: string | string[]): Promise<void>;
+}
+
+interface DurableObjectStub {
+  fetch(input: Request | string, init?: RequestInit): Promise<Response>;
+}
+
+interface DurableObjectNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): DurableObjectStub;
+}
+
+interface DurableObjectState {
+  storage: unknown;
+  acceptWebSocket(ws: WebSocket): void;
+  getWebSockets(): WebSocket[];
+}
+
+declare var WebSocketPair: {
+  new (): { 0: WebSocket; 1: WebSocket };
+};
+
+interface ResponseInit {
+  webSocket?: WebSocket;
+}

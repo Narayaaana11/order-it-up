@@ -1,5 +1,6 @@
 import { Env } from './pairing';
 import { loadProductAddonGroups } from './addons';
+import { invalidateBranchMenuCache, invalidateOrgMenuCache } from '../edge-cache';
 
 export async function handleGetMasterCatalog(request: Request, env: Env, orgId: string): Promise<Response> {
   const categories = await env.DB.prepare(`
@@ -109,6 +110,7 @@ export async function handleSaveMasterProduct(request: Request, env: Env, orgId:
     await saveProduct.run();
   }
 
+  await invalidateOrgMenuCache(env, orgId);
   return Response.json({ success: true, id });
 }
 
@@ -193,5 +195,6 @@ export async function handleSetBranchOverride(request: Request, env: Env, branch
     now
   ).run();
 
+  if (orgId) await invalidateBranchMenuCache(env, orgId, branchId);
   return Response.json({ success: true, branch_id: branchId, product_id: body.product_id });
 }

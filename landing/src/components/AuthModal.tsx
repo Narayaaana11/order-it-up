@@ -12,7 +12,12 @@ import {
   Download,
   Building,
 } from "lucide-react";
-import { authenticateWithCloud, AuthUser } from "@/lib/auth";
+import {
+  authenticateWithCloud,
+  AuthUser,
+  DEMO_LOGIN_PASSWORD,
+  DEMO_LOGIN_ROLES,
+} from "@/lib/auth";
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -55,6 +60,30 @@ export default function AuthModal({
   }, [isOpen, initialMode, onClose]);
 
   if (!isOpen) return null;
+
+  const performLogin = async (loginEmail: string, loginPassword: string) => {
+    setErrorMsg("");
+    setIsLoading(true);
+    try {
+      const user = await authenticateWithCloud(
+        { email: loginEmail.trim().toLowerCase(), password: loginPassword },
+        "login"
+      );
+      onSuccess?.(user);
+      onClose();
+      router.push("/dashboard");
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : "Unable to authenticate. Please try again.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleInstantRoleLogin = (roleEmail: string) => {
+    setEmail(roleEmail);
+    setPassword(DEMO_LOGIN_PASSWORD);
+    void performLogin(roleEmail, DEMO_LOGIN_PASSWORD);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,6 +318,28 @@ export default function AuthModal({
           </form>
 
           {/* Privacy Note */}
+          {mode === "login" && (
+            <div className="mt-5 border-t border-slate-200 pt-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2.5">
+                Instant Demo Login (All Roles)
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {DEMO_LOGIN_ROLES.map((item) => (
+                  <button
+                    key={item.role}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => handleInstantRoleLogin(item.email)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    <div className="font-bold truncate">{item.label}</div>
+                    <div className="text-[10px] text-slate-500 truncate">{item.email.split("@")[0]}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-500 text-center">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
             <span>Zero cloud vendor lock-in • 100% Offline-First POS Engine</span>

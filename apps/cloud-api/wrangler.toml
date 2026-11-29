@@ -42,6 +42,23 @@ binding = "DB"
 database_name = "orderitup-d1-prod"
 database_id = "145d0618-ed44-42ce-8209-658ad2bcc2fd"
 
+[[kv_namespaces]]
+binding = "EDGE_KV"
+id = "bb404d0925ce44dc997a81091187d97f"
+
+[[durable_objects.bindings]]
+name = "REALTIME_HUB"
+class_name = "RealtimeHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RealtimeHub"]
+
+# Enable R2 in the Cloudflare Dashboard first, then create `orderitup-media` and uncomment:
+# [[r2_buckets]]
+# binding = "MEDIA_BUCKET"
+# bucket_name = "orderitup-media"
+
 # =============================================================================
 # STAGING ENVIRONMENT — STRICTLY ISOLATED FROM PRODUCTION
 # =============================================================================
@@ -65,3 +82,11 @@ FRONTEND_ORIGIN = "https://staging.orderitup.in, https://orderitup.pages.dev, ht
 binding = "DB"
 database_name = "orderitup-d1-staging"
 database_id = "0135214b-4954-4953-9f37-074dc6dcffc2"
+
+[[env.staging.kv_namespaces]]
+binding = "EDGE_KV"
+id = "75a75c77503f46278accc67fc9600332"
+
+[[env.staging.durable_objects.bindings]]
+name = "REALTIME_HUB"
+class_name = "RealtimeHub"
