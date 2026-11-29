@@ -110,8 +110,22 @@ function attachAuthToken(instance: typeof api, preferCloudToken = false) {
 attachAuthToken(api, false);
 attachAuthToken(cloudApi, true);
 
-function handleAuthError(error: any) {
+function handleAuthError(error: any, isCloudClient = false) {
   if (error.response?.status === 401 && typeof window !== 'undefined') {
+    const reqUrl = String(error.config?.url || '');
+    const isLoginAttempt =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/platform-admin/login');
+    if (isLoginAttempt) {
+      return Promise.reject(error);
+    }
+
+    // A local-server 401 while signed into a Cloud session (e.g. ThemeSync)
+    // must not wipe the Cloud token or kick the user back to /auth/login.
+    if (!isCloudClient && localStorage.getItem('oiu_auth_mode') === 'cloud') {
+      return Promise.reject(error);
+    }
+
     const pathname = window.location.pathname;
     const isPublicOrAuth =
       pathname === '/' ||
@@ -122,11 +136,17 @@ function handleAuthError(error: any) {
       pathname.startsWith('/kds') ||
       pathname.startsWith('/server-standalone');
 
-    localStorage.removeItem('token');
-    localStorage.removeItem('cloud_token');
+    if (isCloudClient) {
+      localStorage.removeItem('cloud_token');
+    } else {
+      localStorage.removeItem('token');
+    }
 
     if (!isPublicOrAuth && !authRedirectInProgress) {
       authRedirectInProgress = true;
+      localStorage.removeItem('token');
+      localStorage.removeItem('cloud_token');
+      localStorage.removeItem('oiu_auth_mode');
       localStorage.removeItem('tenant');
       localStorage.removeItem('user');
       window.location.replace('/auth/login');
@@ -136,8 +156,8 @@ function handleAuthError(error: any) {
 }
 
 // Handle 401 responses without infinite refresh loops
-api.interceptors.response.use((response) => response, handleAuthError);
-cloudApi.interceptors.response.use((response) => response, handleAuthError);
+api.interceptors.response.use((response) => response, (err) => handleAuthError(err, false));
+cloudApi.interceptors.response.use((response) => response, (err) => handleAuthError(err, true));
 
 export default api;
 

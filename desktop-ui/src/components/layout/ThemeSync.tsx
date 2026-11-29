@@ -41,6 +41,9 @@ export function ThemeSync() {
 
     /** Bounded fetch used by boot and the post-hydration re-check. */
     const fetchThemeMode = async (isCancelled: () => boolean): Promise<ThemeMode | null> => {
+      if (typeof window !== 'undefined' && localStorage.getItem('oiu_auth_mode') === 'cloud') {
+        return null;
+      }
       for (let attempt = 1; attempt <= 2; attempt++) {
         if (isCancelled()) return null;
         try {
