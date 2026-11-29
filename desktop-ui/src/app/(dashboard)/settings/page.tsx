@@ -24,7 +24,8 @@ import { COUNTRIES, getCountryByCode, getLocalizedCountryName, sortCountriesByLo
 import { dialCodeFor, normalizeOptionalPhone } from '@/lib/phone';
 import { useConfirm } from '@/hooks/use-confirm';
 import { MasterPinPrompt } from '@/components/settings/MasterPinPrompt';
-import BetaChannelToggle from '@/components/settings/BetaChannelToggle';
+import { AboutSettingsPanel } from '@/components/settings/AboutSettingsPanel';
+import { UpdatesSettingsPanel } from '@/components/settings/UpdatesSettingsPanel';
 import { HealthCheckDialog } from '@/components/settings/HealthCheckDialog';
 import { InitializeDatabaseDialog } from '@/components/settings/InitializeDatabaseDialog';
 import { WhatsAppEnableCard } from '@/components/settings/WhatsAppEnableCard';
@@ -835,19 +836,9 @@ export default function SettingsPage() {
     qr_data_url: string | null;
     available: boolean;
   };
-  const [moreApps, setMoreApps] = useState<MoreApp[]>([]);
-  // The mount effect below always fetches this unconditionally, so this starts true rather
-  // than being set synchronously inside that effect.
-  const [moreAppsLoading, setMoreAppsLoading] = useState(true);
   const [revflo, setRevflo] = useState<MoreApp | null>(null);
 
   useEffect(() => {
-    api.get('/more-apps').then((res) => {
-      setMoreApps(res.data.apps || []);
-    }).catch(() => {
-      // Silent â€” this tab is informational, not critical
-    }).finally(() => setMoreAppsLoading(false));
-
     api.get('/more-apps/revflo').then((res) => {
       setRevflo(res.data.app || null);
     }).catch(() => {
@@ -5138,205 +5129,17 @@ export default function SettingsPage() {
 
         {/* About tab */}
         <TabsContent value="about">
-          <div className="pb-6 max-w-3xl space-y-6">
-            <div className="bg-card rounded-2xl border-2 border-border p-6">
-              <h2 className="font-semibold text-foreground mb-4">About Order It Up</h2>
-              <p className="text-sm text-muted-foreground mb-6">
-                {t('aboutDescription')}
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border">
-                <div className="p-3 bg-muted/40 rounded-lg">
-                  <div className="text-xs text-muted-foreground">Application</div>
-                  <div className="text-sm font-semibold text-foreground">Order It Up POS</div>
-                </div>
-                <div className="p-3 bg-muted/40 rounded-lg">
-                  <div className="text-xs text-muted-foreground">Operation Mode</div>
-                  <div className="text-sm font-semibold text-emerald-600">Offline-First (Local)</div>
-                </div>
-              </div>
-            </div>
-
-            {/* More Apps â€” moved here from the old Integrations tab */}
-            <div className="bg-card rounded-2xl border-2 border-border p-6">
-              <div className="flex items-center gap-2 mb-4">
-                <Smartphone size={20} className="text-muted-foreground" />
-                <h2 className="font-bold text-foreground">{t('moreApps')}</h2>
-              </div>
-              <p className="text-sm text-muted-foreground mb-5">
-                {t('moreAppsHint')}
-              </p>
-
-              {moreAppsLoading && (
-                <div className="flex items-center justify-center py-10">
-                  <div className="w-6 h-6 border-2 border-brand border-t-transparent rounded-full animate-spin" />
-                </div>
-              )}
-
-              {!moreAppsLoading && (
-                <div className="space-y-4">
-                  {moreApps.map((app) => (
-                    <div key={app.id} className="flex flex-col sm:flex-row gap-5 items-start border border-border rounded-xl p-5">
-                      <div className="shrink-0">
-                        {app.qr_data_url ? (
-                          <img src={app.qr_data_url} alt={t('appQrAlt', { name: app.name })}
-                            className="w-32 h-32 rounded-lg border border-border" />
-                        ) : (
-                          <div className="w-32 h-32 rounded-lg border border-border flex items-center justify-center text-gray-400">
-                            <QrCode size={36} />
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <h3 className="font-semibold text-foreground">{app.name}</h3>
-                          {!app.available && (
-                            <span className="text-xs font-medium text-gray-400 bg-muted px-2 py-0.5 rounded-full">{t('comingSoon')}</span>
-                          )}
-                        </div>
-                        <p className="text-sm text-muted-foreground mb-3">{app.tagline}</p>
-                        <div className="flex gap-3 text-sm">
-                          {app.ios_url && (
-                            <a href={app.ios_url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
-                              {t('downloadForIos')}
-                            </a>
-                          )}
-                          {app.android_url && (
-                            <a href={app.android_url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
-                              {t('downloadForAndroid')}
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  {moreApps.length === 0 && (
-                    <p className="text-sm text-gray-400 text-center py-10">{t('noAppsToShow')}</p>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <AboutSettingsPanel />
         </TabsContent>
 
         {/* Software Updates tab */}
         <TabsContent value="updates">
-          <div className="pb-6 max-w-3xl space-y-6">
-            <div className="bg-card rounded-2xl border-2 border-border p-6">
-            <div className="flex items-center gap-2 mb-4">
-              <RefreshCw size={20} className="text-muted-foreground" />
-              <h2 className="font-bold text-foreground">{t('updates')}</h2>
-            </div>
-            <p className="text-sm text-muted-foreground mb-6">
-              {!isElectron
-                ? t('softwareUpdatesHintBrowser')
-                : updateStatus?.status === 'store-managed'
-                ? t('softwareUpdatesHintStore')
-                : updateStatus?.status === 'linux-managed'
-                ? t('softwareUpdatesHintLinuxManaged')
-                : t('softwareUpdatesHintDefault')}
-            </p>
-
-            {/* Update controls only exist in the desktop app; hide them for
-                browser/LAN users instead of showing a dead button (#467). */}
-            {isElectron && updateStatus && updateStatus.status !== 'store-managed' && updateStatus.status !== 'linux-managed' && (
-              <div className={`p-4 rounded-lg mb-4 ${
-                updateStatus.status === 'available' || updateStatus.status === 'ready-to-install'
-                  ? 'bg-green-50 border border-green-200 dark:bg-green-950/50 dark:border-green-800'
-                  : updateStatus.status === 'up-to-date'
-                  ? 'bg-green-50 border border-green-200 dark:bg-green-950/50 dark:border-green-800'
-                  : updateStatus.status === 'check-failed'
-                  ? 'bg-red-50 border border-red-200 dark:bg-red-950/50 dark:border-red-800'
-                  : updateStatus.status === 'offline' || updateStatus.status === 'dev-mode'
-                  ? 'bg-yellow-50 border border-yellow-200 dark:bg-yellow-950/50 dark:border-yellow-800'
-                  : 'bg-muted border border-border'
-              }`}>
-                <div className="flex items-center gap-2 mb-2">
-                  {(updateStatus.status === 'checking' || updateStatus.status === 'downloading') && <RefreshCw size={16} className="animate-spin text-brand" />}
-                  {updateStatus.status === 'available' && <Check size={16} className="text-green-600" />}
-                  {updateStatus.status === 'up-to-date' && <CheckCircle2 size={16} className="text-green-600" />}
-                  {updateStatus.status === 'ready-to-install' && <CheckCircle2 size={16} className="text-green-600" />}
-                  {updateStatus.status === 'check-failed' && <span className="text-red-600">âœ•</span>}
-                  {updateStatus.status === 'offline' && <span className="text-yellow-600">âš </span>}
-                  {updateStatus.status === 'dev-mode' && <span className="text-yellow-600">âš </span>}
-                  {updateStatus.status === 'not-checked-yet' && <span className="text-muted-foreground">â€”</span>}
-                  <span className="font-medium">
-                    {updateStatus.status === 'available' ? t('updateStatusAvailable')
-                     : updateStatus.status === 'up-to-date' ? t('updateStatusUpToDate')
-                     : updateStatus.status === 'ready-to-install' ? t('updateStatusReadyToInstall')
-                     : updateStatus.status === 'not-checked-yet' ? t('updateStatusNotCheckedYet')
-                     : updateStatus.status === 'check-failed' ? t('updateStatusCheckFailed')
-                     : updateStatus.status === 'offline' ? t('updateStatusOffline')
-                     : updateStatus.status === 'checking' ? t('checking')
-                     : updateStatus.status === 'dev-mode' ? t('devModeTitle')
-                     : t('updateStatusDownloading')}
-                  </span>
-                </div>
-                {appVersion && (
-                  <p className="text-sm font-medium text-foreground">{t('version')}: <Ltr>{appVersion}</Ltr></p>
-                )}
-                {updateStatus.version && updateStatus.version !== appVersion && (
-                  <p className="text-sm text-muted-foreground mt-1">{t('updateLatestAvailable')} <Ltr>{updateStatus.version}</Ltr></p>
-                )}
-                {updateStatus.percent !== undefined && (
-                  <div className="mt-2">
-                    <div className="w-full bg-gray-200 rounded-full h-2">
-                      <div
-                        className="bg-brand h-2 rounded-full transition-all"
-                        style={{ width: `${updateStatus.percent}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-1">{t('percentDownloaded', { percent: updateStatus.percent.toFixed(1) })}</p>
-                  </div>
-                )}
-                {updateStatus.status === 'up-to-date' && (
-                  <p className="text-sm text-muted-foreground">{t('upToDate')}</p>
-                )}
-                {updateStatus.status === 'not-checked-yet' && (
-                  <p className="text-sm text-muted-foreground">{t('notCheckedYetHint')}</p>
-                )}
-                {updateStatus.status === 'dev-mode' && (
-                  <p className="text-sm text-yellow-700 dark:text-yellow-300">{t('devModeDisabled')}</p>
-                )}
-                {(updateStatus.status === 'check-failed' || updateStatus.status === 'offline') && (
-                  <p className="text-sm mt-1 text-red-600 dark:text-red-300">
-                    {updateStatus.reason === 'manifest-missing'
-                      ? t('updateErrorManifestMissing')
-                      : updateStatus.reason === 'download-failed'
-                      ? t('updateErrorDownloadFailed')
-                      : updateStatus.status === 'offline'
-                      ? t('updateStatusOfflineHint')
-                      : t('updateErrorGeneric')}
-                  </p>
-                )}
-                {(updateStatus.status === 'check-failed' || updateStatus.status === 'offline') && updateStatus.error && (
-                  <details className="mt-1">
-                    <summary className="text-xs text-muted-foreground cursor-pointer">{t('errorDetails')}</summary>
-                    <p className="text-xs text-muted-foreground mt-0.5 break-all"><Ltr>{updateStatus.error}</Ltr></p>
-                  </details>
-                )}
-              </div>
-            )}
-
-            {isElectron && updateStatus?.status !== 'store-managed' && updateStatus?.status !== 'linux-managed' && (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleCheckUpdates}
-                  disabled={updateStatus?.status === 'checking' || updateStatus?.status === 'available' || updateStatus?.status === 'downloading' || updateStatus?.status === 'ready-to-install'}
-                  className="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 disabled:opacity-50 bg-brand text-white hover:opacity-90"
-                >
-                  <RefreshCw size={16} className={updateStatus?.status === 'checking' ? 'animate-spin' : ''} />
-                  {updateStatus?.status === 'checking' ? t('checking') : t('checkForUpdates')}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* #463: beta/pre-release channel opt-in; feature-detects the
-              beta-release-channel IPC contract and degrades visibly when absent. */}
-          {isElectron && (
-            <BetaChannelToggle />
-          )}
-          </div>
+          <UpdatesSettingsPanel
+            isElectron={isElectron}
+            updateStatus={updateStatus}
+            appVersion={appVersion}
+            onCheckUpdates={handleCheckUpdates}
+          />
         </TabsContent>
 
 </div>
