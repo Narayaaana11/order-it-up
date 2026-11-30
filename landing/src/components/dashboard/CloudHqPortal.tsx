@@ -759,6 +759,38 @@ export default function CloudPortalPage({
         return;
       }
 
+      const nowDate = new Date();
+      const todayIsoStr = nowDate.toISOString().slice(0, 10);
+      const daysAgoIso = (days: number) => new Date(nowDate.getTime() - days * 86400000).toISOString();
+      const daysAgoDate = (days: number) => daysAgoIso(days).slice(0, 10);
+
+      let cloudFromIso = daysAgoIso(30);
+      let cloudToIso = nowDate.toISOString();
+      let cloudFromDate = daysAgoDate(30);
+      let cloudToDate = todayIsoStr;
+
+      if (selectedPeriod === 'today') {
+        cloudFromIso = `${todayIsoStr}T00:00:00.000Z`;
+        cloudFromDate = todayIsoStr;
+      } else if (selectedPeriod === '7d') {
+        cloudFromIso = daysAgoIso(7);
+        cloudFromDate = daysAgoDate(7);
+      } else if (selectedPeriod === 'all') {
+        cloudFromIso = '2024-01-01T00:00:00.000Z';
+        cloudFromDate = '2024-01-01';
+      } else if (selectedPeriod === 'custom') {
+        cloudFromIso = `${customStartDate}T00:00:00.000Z`;
+        cloudToIso = `${customEndDate}T23:59:59.999Z`;
+        cloudFromDate = customStartDate;
+        cloudToDate = customEndDate;
+      }
+
+      const cloudRangeParams = `from=${encodeURIComponent(cloudFromIso)}&to=${encodeURIComponent(cloudToIso)}`;
+      const cloudDateParams = `from=${encodeURIComponent(cloudFromDate)}&to=${encodeURIComponent(cloudToDate)}`;
+      const branchQuery = selectedBranchFilter && selectedBranchFilter !== 'all'
+        ? `&branch_id=${encodeURIComponent(selectedBranchFilter)}`
+        : '';
+
       const isCloudSession =
         currentUser && useAuthStore.getState().authMode === 'cloud' ||
         (typeof window !== 'undefined' && localStorage.getItem('oiu_auth_mode') === 'cloud') ||
@@ -768,17 +800,17 @@ export default function CloudPortalPage({
         isCloudSession
           ? [
               cloudApi.get('/api/restaurants'),
-              cloudApi.get('/api/analytics/overview'),
-              cloudApi.get('/api/accountant/closures'),
+              cloudApi.get(`/api/analytics/overview?${cloudRangeParams}`),
+              cloudApi.get(`/api/accountant/closures?${cloudDateParams}${branchQuery}`),
               cloudApi.get('/api/catalog/master'),
               cloudApi.get('/api/transfers'),
-              cloudApi.get('/api/accountant/tax-summary'),
+              cloudApi.get(`/api/accountant/tax-summary?${cloudRangeParams}`),
               Promise.resolve({ data: null }),
               Promise.resolve({ data: null }),
               Promise.resolve({ data: null }),
-              cloudApi.get('/api/accountant/tax-summary').catch(() => ({ data: null })),
-              cloudApi.get('/api/inventory/valuation').catch(() => ({ data: null })),
-              cloudApi.get('/api/analytics/menu-engineering').catch(() => ({ data: null })),
+              cloudApi.get(`/api/accountant/tax-summary?${cloudRangeParams}`).catch(() => ({ data: null })),
+              cloudApi.get(`/api/inventory/valuation${branchQuery ? `?${branchQuery.slice(1)}` : ''}`).catch(() => ({ data: null })),
+              cloudApi.get(`/api/analytics/menu-engineering${branchQuery ? `?${branchQuery.slice(1)}` : ''}`).catch(() => ({ data: null })),
               Promise.resolve({ data: null }),
               Promise.resolve({ data: null }),
             ]
