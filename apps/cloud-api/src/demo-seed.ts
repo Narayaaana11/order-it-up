@@ -5,13 +5,15 @@ export interface DemoRoleSpec {
   id: string;
   email: string;
   name: string;
-  role: 'owner' | 'manager' | 'accountant' | 'cashier' | 'server' | 'chef' | 'delivery';
+  role: 'owner' | 'manager' | 'accountant' | 'cashier' | 'server' | 'chef' | 'delivery' | 'customer';
+  password?: string;
   orgWide: boolean;
 }
 
 export const DEMO_PASSWORD = 'DemoPass@123';
 
 export const DEMO_ROLE_USERS: DemoRoleSpec[] = [
+  // Landing instant-login accounts
   { id: 'demo-user-owner', email: 'demo.owner@orderitup.in', name: 'Priya Sharma (Owner)', role: 'owner', orgWide: true },
   { id: 'demo-user-manager', email: 'demo.manager@orderitup.in', name: 'Arjun Verma (Manager)', role: 'manager', orgWide: false },
   { id: 'demo-user-accountant', email: 'demo.accountant@orderitup.in', name: 'Kavita Rao (Accountant)', role: 'accountant', orgWide: true },
@@ -19,6 +21,21 @@ export const DEMO_ROLE_USERS: DemoRoleSpec[] = [
   { id: 'demo-user-waiter', email: 'demo.waiter@orderitup.in', name: 'Aman Kapoor (Waiter)', role: 'server', orgWide: false },
   { id: 'demo-user-chef', email: 'demo.chef@orderitup.in', name: 'Chef Marco (Kitchen)', role: 'chef', orgWide: false },
   { id: 'demo-user-driver', email: 'demo.driver@orderitup.in', name: 'Vikram Rider (Delivery)', role: 'delivery', orgWide: false },
+  // Desktop-ui TEST_ACCOUNTS (Sign In Instantly cards)
+  { id: 'ui-user-superadmin', email: 'superadmin@orderitup.com', name: 'Super Administrator', role: 'owner', password: 'superadmin12345', orgWide: true },
+  { id: 'ui-user-centraladmin', email: 'centraladmin@orderitup.com', name: 'Central Platform Admin', role: 'owner', password: 'centraladmin12345', orgWide: true },
+  { id: 'ui-user-finance', email: 'finance@orderitup.com', name: 'Finance Operator', role: 'accountant', password: 'finance12345', orgWide: true },
+  { id: 'ui-user-support', email: 'support@orderitup.com', name: 'Support Operator', role: 'manager', password: 'support12345', orgWide: true },
+  { id: 'ui-user-auditor', email: 'auditor@orderitup.com', name: 'Platform Auditor', role: 'accountant', password: 'auditor12345', orgWide: true },
+  { id: 'ui-user-owner', email: 'admin@orderitup.com', name: 'Store Owner / SaaS HQ', role: 'owner', password: 'admin12345', orgWide: true },
+  { id: 'ui-user-manager', email: 'manager@orderitup.com', name: 'Operations Manager', role: 'manager', password: 'manager12345', orgWide: false },
+  { id: 'ui-user-branch-mgr', email: 'whitefield_wht349@orderitup.test', name: 'Whitefield Outlet Manager', role: 'manager', password: 'manager12345', orgWide: false },
+  { id: 'ui-user-accountant', email: 'accountant@orderitup.com', name: 'Head Accountant', role: 'accountant', password: 'accountant12345', orgWide: true },
+  { id: 'ui-user-cashier', email: 'cashier@orderitup.com', name: 'Front Counter Cashier', role: 'cashier', password: 'cashier12345', orgWide: false },
+  { id: 'ui-user-waiter', email: 'waiter@orderitup.com', name: 'Head Waiter / Floor Server', role: 'server', password: 'waiter12345', orgWide: false },
+  { id: 'ui-user-chef', email: 'chef@orderitup.com', name: 'Kitchen Chef / Station Lead', role: 'chef', password: 'chef12345', orgWide: false },
+  { id: 'ui-user-delivery', email: 'driver@orderitup.com', name: 'Delivery Driver', role: 'delivery', password: 'driver12345', orgWide: false },
+  { id: 'ui-user-customer', email: 'customer@orderitup.com', name: 'Guest / QR Diner', role: 'customer', password: 'customer12345', orgWide: false },
 ];
 
 export async function seedDemoUsersAndWorkspace(db: Env['DB']): Promise<{ seededUsers: number }> {
@@ -55,8 +72,15 @@ export async function seedDemoUsersAndWorkspace(db: Env['DB']): Promise<{ seeded
     ) VALUES (?, ?, 'enterprise', 'active', 'yearly', 'INR', 3999000, ?, ?, ?, ?, ?)
   `).bind('sub-tastecraft-demo', orgId, futureEnd, now, futureEnd, now, now).run();
 
-  const passHash = await hashPassword(DEMO_PASSWORD);
+  const defaultPassHash = await hashPassword(DEMO_PASSWORD);
+  const hashCache = new Map<string, string>([[DEMO_PASSWORD, defaultPassHash]]);
   for (const spec of DEMO_ROLE_USERS) {
+    const plain = spec.password || DEMO_PASSWORD;
+    let passHash = hashCache.get(plain);
+    if (!passHash) {
+      passHash = await hashPassword(plain);
+      hashCache.set(plain, passHash);
+    }
     await db.prepare(`
       INSERT OR IGNORE INTO cloud_users (id, organization_id, email, password_hash, name, role, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
@@ -64,16 +88,17 @@ export async function seedDemoUsersAndWorkspace(db: Env['DB']): Promise<{ seeded
 
     await db.prepare(`
       INSERT OR IGNORE INTO memberships (id, organization_id, user_id, restaurant_id, branch_id, role, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
+      SELECT ?, organization_id, id, ?, ?, ?, 'active', ?, ?
+      FROM cloud_users
+      WHERE email = ?
     `).bind(
       `mem-${spec.id}`,
-      orgId,
-      spec.id,
       spec.orgWide ? null : restId,
       spec.orgWide ? null : mainBranchId,
       spec.role,
       now,
       now,
+      spec.email,
     ).run();
   }
 
