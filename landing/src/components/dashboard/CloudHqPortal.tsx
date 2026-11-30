@@ -88,6 +88,9 @@ import {
   LayoutDashboard,
 } from 'lucide-react';
 import { api, cloudApi, isElectronEnvironment, useAuthStore } from '@/lib/cloud-client';
+import type { AuthUser } from '@/lib/auth';
+import { CloudOperationsWorkspace, type OpsTabKey } from './CloudOperationsWorkspace';
+import { CalendarDays, Truck, UserCheck, ClipboardList, LogOut } from 'lucide-react';
 
 
 
@@ -339,9 +342,38 @@ interface TaxLiabilitySummary {
 
 
 
-export default function CloudPortalPage({ onSwitchToOps }: { onSwitchToOps?: () => void } = {}) {
+type PortalTab =
+  | 'overview'
+  | 'velocity'
+  | 'menu-engineering'
+  | 'stock-analytics'
+  | 'inventory'
+  | 'finance-pnl'
+  | 'accountant'
+  | 'catalog'
+  | 'branches'
+  | `ops:${OpsTabKey}`;
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'velocity' | 'menu-engineering' | 'stock-analytics' | 'inventory' | 'finance-pnl' | 'accountant' | 'catalog' | 'branches'>('overview');
+export default function CloudPortalPage({
+  user,
+  onSignOut,
+}: {
+  onSwitchToOps?: () => void;
+  user?: AuthUser;
+  onSignOut?: () => void;
+} = {}) {
+  const { user: storeUser, logout: storeLogout } = useAuthStore();
+  const effectiveUser = user || storeUser;
+  const handleSignOut = onSignOut || storeLogout;
+  const roleStr = String(effectiveUser?.role || '').toLowerCase();
+
+  const [activeTab, setActiveTab] = useState<PortalTab>(() => {
+    if (['server', 'waiter'].includes(roleStr)) return 'ops:floor';
+    if (['chef', 'kitchen'].includes(roleStr)) return 'ops:kitchen';
+    if (roleStr === 'cashier') return 'ops:cashier';
+    if (['delivery', 'driver'].includes(roleStr)) return 'ops:delivery';
+    return 'overview';
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -1664,6 +1696,22 @@ export default function CloudPortalPage({ onSwitchToOps }: { onSwitchToOps?: () 
       ],
     },
     {
+      label: 'Live Branch Operations',
+      items: [
+        { id: 'ops:floor', label: 'Floor & Orders', icon: <UtensilsCrossed className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:reservations', label: 'Reservations', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:kitchen', label: 'Kitchen (KDS)', icon: <ChefHat className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:cashier', label: 'Cashier & Shift', icon: <CreditCard className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:inventory', label: 'Inventory (Ops)', icon: <Boxes className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:expenses', label: 'Expenses', icon: <Wallet className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:delivery', label: 'Delivery', icon: <Truck className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:customers', label: 'Customers', icon: <UserCheck className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:vendors', label: 'Vendors', icon: <Building2 className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:staff', label: 'Staff', icon: <Users className="w-4 h-4 shrink-0" /> },
+        { id: 'ops:reports', label: 'Reports', icon: <ClipboardList className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+    {
       label: 'Operations',
       items: [
         {
@@ -1825,26 +1873,25 @@ export default function CloudPortalPage({ onSwitchToOps }: { onSwitchToOps?: () 
               <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
             </div>
           )}
-          {onSwitchToOps ? (
+          <div className="flex flex-col gap-1.5">
+            <Link
+              href="/dashboard/billing"
+              className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-100 transition-colors"
+              title="Subscription & Billing"
+            >
+              <CreditCard className="w-3.5 h-3.5 shrink-0 text-orange-600" />
+              {!sidebarCollapsed && <span>Billing &amp; Plan</span>}
+            </Link>
             <button
               type="button"
-              onClick={onSwitchToOps}
-              className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-200 transition-colors cursor-pointer"
-              title="Switch to Live Branch Operations"
+              onClick={handleSignOut}
+              className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors cursor-pointer"
+              title="Sign out"
             >
-              <Store className="w-3.5 h-3.5 shrink-0" />
-              {!sidebarCollapsed && <span>Store Operations</span>}
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span>Sign out</span>}
             </button>
-          ) : (
-            <Link
-              href="/dashboard"
-              className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-200 transition-colors"
-              title="Back to Store Operations"
-            >
-              <Store className="w-3.5 h-3.5 shrink-0" />
-              {!sidebarCollapsed && <span>Store Operations</span>}
-            </Link>
-          )}
+          </div>
         </div>
       </aside>
 
@@ -1966,7 +2013,15 @@ export default function CloudPortalPage({ onSwitchToOps }: { onSwitchToOps?: () 
         {/* Main Dashboard Canvas */}
         <div className="flex-1 w-full max-w-[1600px] mx-auto p-6 flex flex-col gap-6">
 
-          {portalLoadError && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{portalLoadError}</div>}
+          {activeTab.startsWith('ops:') && effectiveUser && (
+            <CloudOperationsWorkspace
+              user={effectiveUser}
+              onSignOut={handleSignOut}
+              embeddedTab={activeTab.slice(4) as OpsTabKey}
+            />
+          )}
+
+          {!activeTab.startsWith('ops:') && portalLoadError && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{portalLoadError}</div>}
 
         {/* Onboarding & Architecture Banner */}
 
@@ -2042,22 +2097,13 @@ export default function CloudPortalPage({ onSwitchToOps }: { onSwitchToOps?: () 
 
                 </button>
 
-                {onSwitchToOps ? (
-                  <button
-                    type="button"
-                    onClick={onSwitchToOps}
-                    className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-xs hover:bg-slate-200 flex items-center gap-2 transition-all cursor-pointer"
-                  >
-                    <Store className="w-4 h-4" /> View Store Operations
-                  </button>
-                ) : (
-                  <Link
-                    href="/dashboard"
-                    className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-xs hover:bg-slate-200 flex items-center gap-2 transition-all"
-                  >
-                    <Store className="w-4 h-4" /> View Store Operations
-                  </Link>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('ops:floor')}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-xs hover:bg-slate-200 flex items-center gap-2 transition-all cursor-pointer"
+                >
+                  <Store className="w-4 h-4" /> View Store Operations
+                </button>
 
               </div>
 

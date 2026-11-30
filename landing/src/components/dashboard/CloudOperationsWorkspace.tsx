@@ -33,7 +33,8 @@ type Vendor = { id: string; name: string; contact_person?: string | null; phone?
 type PurchaseOrder = { id: string; po_number: string; vendor_name?: string | null; status: string; total_amount: number; created_at: string; items?: { ingredient_name: string; quantity: number; unit: string; unit_cost: number }[] };
 type StockCount = { id: string; notes?: string | null; created_at: string; created_by_name?: string | null; items?: { ingredient_name: string; system_stock: number; counted_stock: number; variance: number }[] };
 
-type TabKey = "floor" | "reservations" | "kitchen" | "cashier" | "inventory" | "expenses" | "delivery" | "reports" | "staff" | "customers" | "vendors";
+export type OpsTabKey = "floor" | "reservations" | "kitchen" | "cashier" | "inventory" | "expenses" | "delivery" | "reports" | "staff" | "customers" | "vendors";
+type TabKey = OpsTabKey;
 
 const money = (value: number) => `₹${Number(value || 0).toFixed(2)}`;
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -79,7 +80,15 @@ function loadRazorpayCheckout(): Promise<void> {
   });
 }
 
-export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
+export function CloudOperationsWorkspace({
+  user,
+  onSignOut,
+  embeddedTab,
+}: {
+  user: AuthUser;
+  onSignOut: () => void;
+  embeddedTab?: OpsTabKey;
+}) {
   const role = user.role.toLowerCase();
 
   const canFloor = ["owner", "admin", "manager", "branch_manager", "super_admin", "cashier", "server", "waiter", "host"].includes(role);
@@ -110,13 +119,16 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
     return list;
   }, [canCashier, canCustomers, canDelivery, canExpenses, canFloor, canInventory, canKitchen, canReports, canStaff, canVendors]);
 
-  const [tab, setTab] = useState<TabKey>(() => {
+  const [internalTab, setInternalTab] = useState<TabKey>(() => {
+    if (embeddedTab) return embeddedTab;
     if (role === "cashier") return "cashier";
     if (role === "accountant") return "reports";
     if (role === "chef" || role === "kitchen") return "kitchen";
     if (role === "delivery") return "delivery";
     return tabs[0]?.key || "floor";
   });
+  const tab = embeddedTab ?? internalTab;
+  const setTab = setInternalTab;
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
@@ -348,6 +360,12 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
       cancelled = true;
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (embeddedTab && branchId) {
+      void loadTab(branchId, embeddedTab);
+    }
+  }, [branchId, embeddedTab, loadTab]);
 
   useEffect(() => {
     if (!branchId || !user.token) return;
@@ -1079,25 +1097,18 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
         </div>
       )}
 
-      {/* Header Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-md sm:px-6">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-orange-500 font-black text-white shadow-xs">OIU</span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-black leading-tight sm:text-lg">Unified Cloud Operations</h1>
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-800">Cloud Live</span>
-              </div>
-              <p className="text-xs text-slate-500">{user.name} · Role: <span className="font-bold capitalize">{user.role}</span></p>
-            </div>
+      {/* Header Bar (standalone mode) or Compact Branch Bar (embedded in Cloud HQ) */}
+      {embeddedTab ? (
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-black text-slate-900">Unified Cloud Operations</h2>
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-800">Cloud Live</span>
           </div>
-
           <div className="flex items-center gap-2">
             <select
               value={branchId}
               onChange={(event) => handleBranchSelect(event.target.value)}
-              className="min-h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800"
+              className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-800"
             >
               {branches.map((branch) => (
                 <option key={branch.id} value={branch.id}>{branch.name}</option>
@@ -1112,35 +1123,73 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
             >
               <RefreshCw size={14} className={loading || busy ? "animate-spin text-orange-600" : ""} />
             </button>
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              Sign out
-            </button>
           </div>
         </div>
-      </header>
+      ) : (
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-md sm:px-6">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-orange-500 font-black text-white shadow-xs">OIU</span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-base font-black leading-tight sm:text-lg">Unified Cloud Operations</h1>
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-800">Cloud Live</span>
+                </div>
+                <p className="text-xs text-slate-500">{user.name} · Role: <span className="font-bold capitalize">{user.role}</span></p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={branchId}
+                onChange={(event) => handleBranchSelect(event.target.value)}
+                className="min-h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800"
+              >
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>{branch.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={loading || busy}
+                onClick={() => void refresh()}
+                className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                title="Refresh live data"
+              >
+                <RefreshCw size={14} className={loading || busy ? "animate-spin text-orange-600" : ""} />
+              </button>
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </header>
+      )}
 
       <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
-        {/* Navigation Tabs */}
-        <nav aria-label="Operations workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
-          {tabs.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => { setTab(item.key); void loadTab(branchId, item.key); }}
-              aria-current={tab === item.key ? "page" : undefined}
-              className={`flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-bold cursor-pointer ${
-                tab === item.key ? "bg-slate-900 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </nav>
+        {/* Navigation Tabs (hidden when embedded in CloudHqPortal sidebar) */}
+        {!embeddedTab && (
+          <nav aria-label="Operations workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+            {tabs.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => { setTab(item.key); void loadTab(branchId, item.key); }}
+                aria-current={tab === item.key ? "page" : undefined}
+                className={`flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-bold cursor-pointer ${
+                  tab === item.key ? "bg-slate-900 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
 
         {/* Notices and Alerts */}
         {error && (
