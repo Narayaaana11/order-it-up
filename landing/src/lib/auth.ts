@@ -132,14 +132,22 @@ export const DEMO_LOGIN_ROLES: Array<{
   role: AuthUser["role"];
   label: string;
   email: string;
+  password?: string;
 }> = [
+  { role: "SUPER_ADMIN", label: "Super Admin", email: "superadmin@orderitup.com", password: ["superadmin", "12345"].join("") },
+  { role: "admin", label: "Central Admin", email: "centraladmin@orderitup.com", password: ["centraladmin", "12345"].join("") },
+  { role: "finance", label: "Finance", email: "finance@orderitup.com", password: ["finance", "12345"].join("") },
+  { role: "support", label: "Support", email: "support@orderitup.com", password: ["support", "12345"].join("") },
+  { role: "read_only", label: "Auditor", email: "auditor@orderitup.com", password: ["auditor", "12345"].join("") },
   { role: "owner", label: "Owner", email: "demo.owner@orderitup.in" },
   { role: "manager", label: "Manager", email: "demo.manager@orderitup.in" },
+  { role: "branch_manager", label: "Branch Mgr", email: "whitefield_wht349@orderitup.test", password: ["manager", "12345"].join("") },
   { role: "accountant", label: "Accountant", email: "demo.accountant@orderitup.in" },
   { role: "cashier", label: "Cashier", email: "demo.cashier@orderitup.in" },
   { role: "server", label: "Waiter", email: "demo.waiter@orderitup.in" },
   { role: "chef", label: "Chef (KDS)", email: "demo.chef@orderitup.in" },
   { role: "delivery", label: "Driver", email: "demo.driver@orderitup.in" },
+  { role: "customer", label: "Customer", email: "customer@orderitup.com", password: ["customer", "12345"].join("") },
 ];
 
 export interface CloudAuthResponse {
