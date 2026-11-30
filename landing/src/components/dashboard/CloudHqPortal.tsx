@@ -371,6 +371,7 @@ export default function CloudPortalPage({
     if (['server', 'waiter'].includes(roleStr)) return 'ops:floor';
     if (['chef', 'kitchen'].includes(roleStr)) return 'ops:kitchen';
     if (roleStr === 'cashier') return 'ops:cashier';
+    if (roleStr === 'accountant') return 'ops:reports';
     if (['delivery', 'driver'].includes(roleStr)) return 'ops:delivery';
     return 'overview';
   });
