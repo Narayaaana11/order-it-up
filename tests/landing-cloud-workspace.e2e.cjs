@@ -74,10 +74,11 @@ function startApiServer() {
     }
     if (req.method === 'PATCH' && /\/api\/orders\/[^/]+\/status$/.test(url.pathname)) return json(res, 200, { success: true, version: 4 });
     if (req.method === 'GET' && url.pathname === '/api/accountant/tax-summary') return json(res, 200, { tax_by_branch: [{ branch_id: 'branch-1', branch_name: 'E2E Branch', total_bills: 1, taxable_amount: 12, tax_collected: 0.6, gross_turnover: 12.6 }] });
-    if (req.method === 'GET' && url.pathname === '/api/reports/daily-stats') return json(res, 200, { totalSales: 12.6, totalOrders: 1, avgTableTurnMinutes: 15 });
-    if (req.method === 'GET' && url.pathname === '/api/reports/financial-summary') return json(res, 200, { financialSummary: { netCollected: 12.6 } });
+    if (req.method === 'GET' && (url.pathname === '/api/reports/daily-stats' || url.pathname === '/reports/daily-stats')) return json(res, 200, { totalSales: 12.6, totalOrders: 1, avgTableTurnMinutes: 15 });
+    if (req.method === 'GET' && url.pathname === '/api/shifts/summary') return json(res, 200, { summary: { opening_cash: 0, cash_sales: 12.6, card_sales: 0, upi_sales: 0, other_sales: 0, expected_cash: 12.6, order_count: 1, payment_count: 1 } });
+    if (req.method === 'GET' && (url.pathname === '/api/reports/financial-summary' || url.pathname === '/reports/financial-summary')) return json(res, 200, { financialSummary: { netCollected: 12.6 } });
     if (req.method === 'GET' && url.pathname === '/api/payments/capabilities') return json(res, 200, { configured: false, reason: 'E2E cash-only' });
-    if (req.method === 'GET' && url.pathname === '/api/cash-closures') return json(res, 200, { closures: [], expected_cash: 12.6 });
+    if (req.method === 'GET' && (url.pathname === '/api/cash-closures' || url.pathname === '/api/shifts/closures')) return json(res, 200, { closures: [], expected_cash: 12.6 });
     json(res, 404, { error: `Unexpected test API route: ${req.method} ${url.pathname}` });
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
