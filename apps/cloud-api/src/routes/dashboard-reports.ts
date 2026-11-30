@@ -166,6 +166,37 @@ export async function handleDashboardReport(
 
   if (path === '/reports/topProducts') {
     const limit = boundedLimit(url.searchParams.get('limit'), 10);
+    const summaryMeta = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt, MAX(business_date) AS max_date FROM daily_item_sales WHERE organization_id = ? AND ${scope.sql} AND business_date >= ? AND business_date <= ?`
+    ).bind(orgId, ...scope.values, range.startDate, range.endDate).first<{ cnt: number; max_date: string | null }>();
+
+    if (Number(summaryMeta?.cnt || 0) > 0) {
+      const maxDate = summaryMeta?.max_date || range.startDate;
+      const tailStart = localMidnightUtc(shiftDate(maxDate, 1), zone);
+      const rows = await env.DB.prepare(`
+        SELECT MAX(product_id) AS product_id, product_name, SUM(total_quantity) AS total_quantity, SUM(total_revenue) AS total_revenue, SUM(order_count) AS order_count
+        FROM (
+          SELECT product_id, product_name, quantity_sold AS total_quantity, total_revenue, order_count
+          FROM daily_item_sales
+          WHERE organization_id = ? AND ${scope.sql} AND business_date >= ? AND business_date <= ?
+          UNION ALL
+          SELECT i.product_id, i.product_name, SUM(i.quantity) AS total_quantity, SUM(i.subtotal) AS total_revenue, COUNT(DISTINCT i.order_id) AS order_count
+          FROM synced_order_items i
+          JOIN synced_orders o ON o.id = i.order_id
+          WHERE o.organization_id = ? AND o.${scope.sql} AND o.ordered_at >= ? AND o.ordered_at < ? AND o.status != 'cancelled'
+          GROUP BY i.product_id, i.product_name
+        )
+        GROUP BY product_name
+        ORDER BY total_quantity DESC
+        LIMIT ?
+      `).bind(
+        orgId, ...scope.values, range.startDate, range.endDate,
+        orgId, ...scope.values, tailStart, range.end,
+        limit
+      ).all();
+      return Response.json({ topProducts: rows.results || [] });
+    }
+
     const rows = await env.DB.prepare(`SELECT i.product_id, i.product_name, SUM(i.quantity) AS total_quantity, SUM(i.subtotal) AS total_revenue, COUNT(DISTINCT i.order_id) AS order_count FROM synced_order_items i JOIN synced_orders o ON o.id = i.order_id WHERE o.organization_id = ? AND o.${scope.sql} AND o.ordered_at >= ? AND o.ordered_at < ? AND o.status != 'cancelled' GROUP BY i.product_id, i.product_name ORDER BY total_quantity DESC LIMIT ?`)
       .bind(orgId, ...scope.values, range.start, range.end, limit).all();
     return Response.json({ topProducts: rows.results || [] });

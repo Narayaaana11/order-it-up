@@ -61,6 +61,8 @@ import { handleMobileCompatRequest, handleRefreshSession } from './routes/mobile
 import { handleGuestPaymentsRequest, handleGuestPaymentWebhook } from './routes/guest-payments';
 import { handleListInvoices, handleGetInvoice } from './routes/invoices';
 import { handleStorageRequest } from './routes/storage';
+import { handleArchiveRequest } from './routes/archive';
+import { runScheduledTiering } from './services/archive-tiering';
 import { RealtimeHub } from './durable-objects/realtime-hub';
 import { seedDemoUsersAndWorkspace } from './demo-seed';
 
@@ -227,10 +229,13 @@ export default {
       await fetch(`${base}${suffix}`, { method: 'GET' }).catch(() => {});
     };
     context.waitUntil(
-      purgeExpiredPilotRequests(env)
+      Promise.all([
+        purgeExpiredPilotRequests(env),
+        runScheduledTiering(env),
+      ])
         .then(() => pingCron())
         .catch(async (error) => {
-          console.error('[PilotRequest] Scheduled retention purge failed:', error);
+          console.error('[Cron] Scheduled retention/tiering job failed:', error);
           await pingCron('/fail');
           throw error;
         })
@@ -612,6 +617,9 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
 
   const storageResponse = await handleStorageRequest(request, env, path, method, orgId);
   if (storageResponse) return storageResponse;
+
+  const archiveResponse = await handleArchiveRequest(request, env, path, method, orgId, memberships);
+  if (archiveResponse) return archiveResponse;
 
   // Guest payment intents: provider-created, capture-verified, fail-closed.
   const guestPaymentsResponse = await handleGuestPaymentsRequest(request, env, path, method, claims, memberships);

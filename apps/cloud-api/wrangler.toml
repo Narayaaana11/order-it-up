@@ -54,10 +54,9 @@ class_name = "RealtimeHub"
 tag = "v1"
 new_sqlite_classes = ["RealtimeHub"]
 
-# Enable R2 in the Cloudflare Dashboard first, then create `orderitup-media` and uncomment:
-# [[r2_buckets]]
-# binding = "MEDIA_BUCKET"
-# bucket_name = "orderitup-media"
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "orderitup-media"
 
 # =============================================================================
 # STAGING ENVIRONMENT — STRICTLY ISOLATED FROM PRODUCTION
