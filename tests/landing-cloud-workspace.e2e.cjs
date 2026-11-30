@@ -54,7 +54,7 @@ function startApiServer() {
       id: 'product-1', name: 'Test Pizza', category_id: 'cat-1', base_price: 12, tax_rate: 5, is_active: 1,
       addon_groups: [{ id: 'group-1', name: 'Toppings', is_required: 0, min_selection: 0, max_selection: 2, addons: [{ id: 'addon-1', name: 'Cheese', price: 2, is_active: 1 }] }],
     }] });
-    if (req.method === 'GET' && url.pathname === '/api/catalog/branch/branch-1') return json(res, 200, { catalog: [{ id: 'product-1', effective_price: 12, is_available: 1 }] });
+    if (req.method === 'GET' && url.pathname === '/api/catalog/branch/branch-1') return json(res, 200, { catalog: [{ id: 'product-1', name: 'Test Pizza', effective_price: 12, is_available: 1 }] });
     if (req.method === 'GET' && url.pathname === '/api/tables') return json(res, 200, { tables: [{ id: 'table-1', table_number: 'T-1', status: 'available', capacity: 4 }] });
     if (req.method === 'GET' && url.pathname === '/api/orders') return json(res, 200, { orders: [...orders], total: orders.length });
     if (req.method === 'POST' && url.pathname === '/api/orders') {

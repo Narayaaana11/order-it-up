@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import api, { isElectronEnvironment } from '@/lib/api';
 import Link from 'next/link';
+import { getLandingUrl } from '@/lib/urls';
 import { useIsClient } from '@/hooks/useIsClient';
 import { useAuthStore } from '@/store/auth';
 import { useCartStore } from '@/store/cart';
@@ -1053,12 +1054,14 @@ export default function POSPage() {
           >
             Go to Owner Dashboard
           </Link>
-          <Link
-            href="/cloud-portal"
+          <a
+            href={getLandingUrl('/dashboard/')}
+            target="_blank"
+            rel="noopener noreferrer"
             className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm transition-colors border border-slate-700"
           >
             Open Cloud HQ Portal
-          </Link>
+          </a>
         </div>
       </div>
     );

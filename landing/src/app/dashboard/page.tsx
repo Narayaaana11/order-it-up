@@ -64,7 +64,7 @@ import { DeliveryDriverView } from "@/components/dashboard/DeliveryDriverView";
 import { OwnerManagerView } from "@/components/dashboard/OwnerManagerView";
 import { FounderAdminView } from "@/components/dashboard/FounderAdminView";
 import { ChainOwnerView } from "@/components/dashboard/ChainOwnerView";
-import { CloudOperationsWorkspace } from "@/components/dashboard/CloudOperationsWorkspace";
+import { UnifiedCloudDashboard } from "@/components/dashboard/UnifiedCloudDashboard";
 
 // Tab configuration for Merchant perspective
 interface PersonaTabConfig {
@@ -332,7 +332,7 @@ function DashboardShell() {
     return <FounderAdminView />;
   }
   if (currentUser?.token && !demoPreview) {
-    return <CloudOperationsWorkspace user={currentUser} onSignOut={handleSignOut} />;
+    return <UnifiedCloudDashboard user={currentUser} onSignOut={handleSignOut} />;
   }
 
   // Active view renderer for all 8 views

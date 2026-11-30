@@ -1,4 +1,5 @@
 'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 
 
 
@@ -86,8 +87,7 @@ import {
   BarChart3,
   LayoutDashboard,
 } from 'lucide-react';
-import api, { cloudApi, isElectronEnvironment } from '@/lib/api';
-import { useAuthStore } from '@/store/auth';
+import { api, cloudApi, isElectronEnvironment, useAuthStore } from '@/lib/cloud-client';
 
 
 
@@ -367,13 +367,35 @@ export default function CloudPortalPage() {
 
   const [generatedPairCode, setGeneratedPairCode] = useState<string | null>(null);
 
-  const [pairingBranch, setPairingBranch] = useState('');
+  const [pairingBranch, setPairingBranch] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const stored = localStorage.getItem('tenant');
+      const parsed = stored ? JSON.parse(stored) : null;
+      const branchId = parsed?.branch?.id || parsed?.branchId;
+      return typeof branchId === 'string' ? branchId : '';
+    } catch {
+      return '';
+    }
+  });
 
   const [pairTimeLeft, setPairTimeLeft] = useState(900); // 15 mins
 
-  const [tenantName, setTenantName] = useState('Restaurant Cloud Portal');
+  const [tenantName, setTenantName] = useState(() => {
+    if (typeof window === 'undefined') return 'Restaurant Cloud Portal';
+    try {
+      const stored = localStorage.getItem('tenant');
+      const parsed = stored ? JSON.parse(stored) : null;
+      return parsed?.organization?.name || parsed?.business_name || 'Restaurant Cloud Portal';
+    } catch {
+      return 'Restaurant Cloud Portal';
+    }
+  });
 
-  const [isOnboarded, setIsOnboarded] = useState(false);
+  const [isOnboarded, setIsOnboarded] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('onboarded') === 'true';
+  });
 
   const [pairMode, setPairMode] = useState<'desktop' | 'mobile'>('desktop');
 
@@ -638,44 +660,7 @@ export default function CloudPortalPage() {
 
 
 
-  // Check onboarding flag and tenant storage
-
-  useEffect(() => {
-
-    if (typeof window !== 'undefined') {
-
-      const searchParams = new URLSearchParams(window.location.search);
-
-      if (searchParams.get('onboarded') === 'true') {
-
-        setIsOnboarded(true);
-
-      }
-
-      try {
-
-        const stored = localStorage.getItem('tenant');
-
-        if (stored) {
-
-          const parsed = JSON.parse(stored);
-
-          if (parsed.organization?.name) {
-
-            setTenantName(parsed.organization.name);
-
-          }
-
-          const branchId = parsed.branch?.id || parsed.branchId;
-
-          if (typeof branchId === 'string' && branchId) setPairingBranch(branchId);
-        }
-
-      } catch {}
-
-    }
-
-  }, []);
+  // Initial onboarding & tenant state resolved lazily in useState above.
 
 
 

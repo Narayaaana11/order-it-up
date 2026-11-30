@@ -217,12 +217,26 @@ export function CloudOperationsWorkspace({ user, onSignOut }: { user: AuthUser; 
 
   const loadCatalog = useCallback(async (id: string) => {
     if (!id) return;
-    const result = await cloudRequest<{ catalog?: { categories?: { products?: Product[] }[] } }>(
+    const result = await cloudRequest<{
+      catalog?: Array<Product & { effective_price?: number; is_available?: number; master_is_active?: number }> | { categories?: { products?: Product[] }[] };
+      products?: Product[];
+    }>(
       user,
-      `/api/catalog/effective?branch_id=${encodeURIComponent(id)}`,
+      `/api/catalog/branch/${encodeURIComponent(id)}`,
     );
-    const catalogProducts = (result.catalog?.categories || []).flatMap((category) => category.products || []);
-    setProducts(catalogProducts.filter((product) => (product.is_active ?? 1) === 1));
+    const rawList: Array<Product & { effective_price?: number; is_available?: number; master_is_active?: number }> = Array.isArray(result.catalog)
+      ? result.catalog
+      : Array.isArray(result.products)
+        ? result.products
+        : (result.catalog?.categories || []).flatMap((category) => category.products || []);
+    setProducts(
+      rawList
+        .filter((product) => (product.is_active ?? product.master_is_active ?? 1) === 1 && (product.is_available ?? 1) === 1)
+        .map((product) => ({
+          ...product,
+          base_price: Number(product.effective_price ?? product.base_price ?? 0),
+        })),
+    );
   }, [user]);
 
   const refreshOperational = useCallback(async (id: string) => {

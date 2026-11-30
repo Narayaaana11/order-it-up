@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { getLandingUrl } from '@/lib/urls';
 import { useAuthStore } from '@/store/auth';
 import api, { isElectronEnvironment } from '@/lib/api';
 import { Banknote, ChefHat, Clock, LayoutGrid, TrendingUp, ClipboardList, ArrowRight, Timer, Trophy, Tags, BarChart3, Wallet, RotateCcw, ReceiptText, Hourglass, CalendarDays, Lock } from 'lucide-react';
@@ -294,12 +295,14 @@ export default function DashboardPage() {
           Point of Sale billing is dedicated to the Order It Up Desktop Application.
         </p>
         <div className="mt-6 flex flex-wrap gap-3 justify-center">
-          <Link
-            href="/cloud-portal"
+          <a
+            href={getLandingUrl('/dashboard/')}
+            target="_blank"
+            rel="noopener noreferrer"
             className="px-5 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-semibold text-sm transition-colors shadow-sm"
           >
             Open Cloud HQ Portal
-          </Link>
+          </a>
         </div>
       </div>
     );

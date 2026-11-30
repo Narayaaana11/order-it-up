@@ -132,7 +132,6 @@ function handleAuthError(error: any, isCloudClient = false) {
       pathname.includes('/auth/login') ||
       pathname.startsWith('/setup') ||
       pathname.startsWith('/qr') ||
-      pathname.startsWith('/cloud-portal') ||
       pathname.startsWith('/kds') ||
       pathname.startsWith('/server-standalone');
 

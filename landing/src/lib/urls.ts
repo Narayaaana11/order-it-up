@@ -37,6 +37,10 @@ export function getCloudPortalUrl(path = "/auth/login/"): string {
   return `${base}${cleanPath}`;
 }
 
+export function getAppUrl(path = ""): string {
+  return getCloudPortalUrl(path || "/");
+}
+
 /**
  * Resolve the Cloud POS redirect target URL from env.
  * Uses NEXT_PUBLIC_OIU_REDIRECT_URL if explicitly set, otherwise falls back to Cloud Portal /auth/login/.

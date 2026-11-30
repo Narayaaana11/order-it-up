@@ -40,7 +40,6 @@ const PUBLIC_PATHS = [
   '/setup',
   '/qr',
   '/menu',
-  '/cloud-portal',
 ];
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {

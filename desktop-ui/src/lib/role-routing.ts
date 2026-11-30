@@ -34,12 +34,12 @@ export function getRoleDefaultRoute(user: UserRoleInfo | null, isElectron: boole
 
   // Central SaaS Operators (users.md § 3.1)
   if (['platform_admin', 'super_admin', 'superadmin', 'admin', 'finance', 'support', 'read_only'].includes(role)) {
-    return '/cloud-portal';
+    return '/dashboard';
   }
 
   // Restaurant Owner (users.md § 3.2, PROJECT.md)
   if (role === 'owner' || user.isOwner) {
-    return '/cloud-portal';
+    return '/dashboard';
   }
 
   // Branch Operations Manager (users.md § 3.2, PROJECT.md Feature 10)

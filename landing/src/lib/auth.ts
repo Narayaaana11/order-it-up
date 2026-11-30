@@ -6,7 +6,7 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  role: "SUPER_ADMIN" | "owner" | "manager" | "branch_manager" | "accountant" | "cashier" | "server" | "chef" | "delivery" | "customer";
+  role: "SUPER_ADMIN" | "platform_admin" | "admin" | "finance" | "support" | "read_only" | "owner" | "manager" | "branch_manager" | "accountant" | "cashier" | "server" | "chef" | "delivery" | "customer";
   organizationId?: string;
   organizationName?: string;
   token?: string;
@@ -28,15 +28,6 @@ const DEMO_PREVIEW_KEY = "orderitup_demo_preview_user";
 const CLOUD_API_BASE = getCloudApiUrl();
 
 export function getCloudApiBase(): string {
-  if (typeof window !== "undefined") {
-    const { hostname, port, origin } = window.location;
-    const isPagesHost = hostname.endsWith(".pages.dev");
-    const isNextDev = port === "3000" || port === "3004";
-    // When served directly by the unified backend (e.g. :8080 or Oracle VM), use same-origin dynamically.
-    if (!isPagesHost && !isNextDev) {
-      return origin;
-    }
-  }
   if (process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL) {
     return process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL.replace(/\/$/, "");
   }
