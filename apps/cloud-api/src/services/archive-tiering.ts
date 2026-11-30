@@ -1,7 +1,33 @@
 import type { Env } from '../routes/pairing';
+import { createR2ArchiveStore, createS3ArchiveStore, type ArchiveObjectStore } from './s3-archive-client';
 
 export const DEFAULT_HOT_RETENTION_DAYS = 90;
 const CPU_SAFE_DELETE_LIMIT = 50;
+
+export function resolveArchiveStore(env: Env, fetchFn?: typeof fetch): ArchiveObjectStore | null {
+  if (
+    env.ARCHIVE_S3_BUCKET &&
+    env.ARCHIVE_S3_REGION &&
+    env.ARCHIVE_S3_ACCESS_KEY_ID &&
+    env.ARCHIVE_S3_SECRET_ACCESS_KEY
+  ) {
+    return createS3ArchiveStore(
+      {
+        bucket: env.ARCHIVE_S3_BUCKET,
+        region: env.ARCHIVE_S3_REGION,
+        accessKeyId: env.ARCHIVE_S3_ACCESS_KEY_ID,
+        secretAccessKey: env.ARCHIVE_S3_SECRET_ACCESS_KEY,
+        sessionToken: env.ARCHIVE_S3_SESSION_TOKEN,
+        endpoint: env.ARCHIVE_S3_ENDPOINT,
+      },
+      fetchFn,
+    );
+  }
+  if (env.MEDIA_BUCKET) {
+    return createR2ArchiveStore(env.MEDIA_BUCKET);
+  }
+  return null;
+}
 
 export interface ArchivedOrderRecord {
   id: string;
@@ -168,8 +194,9 @@ export async function archiveColdOrdersForOrg(
   const recentWindow = computeHotCutoffIso(7);
   await rollupDailySummariesForOrg(env.DB, orgId, recentWindow);
 
-  if (!env.MEDIA_BUCKET) {
-    return { archivedMonths: 0, ordersArchived: 0, deletedOrders: 0, skippedReason: 'MEDIA_BUCKET not bound' };
+  const store = resolveArchiveStore(env);
+  if (!store) {
+    return { archivedMonths: 0, ordersArchived: 0, deletedOrders: 0, skippedReason: 'No archive object store configured (S3 or R2)' };
   }
 
   const cutoffIso = computeHotCutoffIso(hotDays);
@@ -244,9 +271,9 @@ export async function archiveColdOrdersForOrg(
 
     // Merge with any existing archive object so re-runs are idempotent
     const mergedById = new Map<string, ArchivedOrderRecord>();
-    const existingObj = await env.MEDIA_BUCKET.get(r2Key);
-    if (existingObj?.body) {
-      const existingText = await gunzipToString(existingObj.body);
+    const existingBytes = await store.getBytes(r2Key);
+    if (existingBytes) {
+      const existingText = await gunzipToString(existingBytes);
       for (const line of existingText.split('\n')) {
         const trimmed = line.trim();
         if (!trimmed) continue;
@@ -274,8 +301,9 @@ export async function archiveColdOrdersForOrg(
     const ndjson = mergedRecords.map((r) => JSON.stringify(r)).join('\n') + '\n';
     const compressed = await gzipString(ndjson);
 
-    await env.MEDIA_BUCKET.put(r2Key, compressed, {
-      httpMetadata: { contentType: 'application/x-ndjson', contentEncoding: 'gzip' },
+    await store.putBytes(r2Key, compressed, {
+      contentType: 'application/x-ndjson',
+      contentEncoding: 'gzip',
       customMetadata: {
         organizationId: orgId,
         branchId: bucket.branch_id,

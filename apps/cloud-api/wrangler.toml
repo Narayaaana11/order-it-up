@@ -20,6 +20,8 @@ ENVIRONMENT = "production"
 ALLOW_SELF_SERVICE_REGISTRATION = "false"
 REQUIRE_PROVIDER_VERIFIED_NONCASH = "true"
 FRONTEND_ORIGIN = "https://app.orderitup.in, https://orderitup.in, https://orderitup.pages.dev, https://orderitup-app.pages.dev, http://localhost:3001, http://localhost:3000"
+ARCHIVE_S3_BUCKET = "orderitup"
+ARCHIVE_S3_REGION = "ap-southeast-2"
 
 # Production secrets MUST be configured separately as encrypted Worker secrets:
 #
@@ -27,6 +29,8 @@ FRONTEND_ORIGIN = "https://app.orderitup.in, https://orderitup.in, https://order
 # PLATFORM_ADMIN_EMAIL
 # PLATFORM_ADMIN_PASSWORD_HASH
 # PLATFORM_ADMIN_JWT_SECRET
+# ARCHIVE_S3_ACCESS_KEY_ID
+# ARCHIVE_S3_SECRET_ACCESS_KEY
 #
 # Requirements:
 # - JWT_SECRET: minimum 32 characters.
@@ -74,6 +78,8 @@ ENVIRONMENT = "staging"
 ALLOW_SELF_SERVICE_REGISTRATION = "false"
 REQUIRE_PROVIDER_VERIFIED_NONCASH = "true"
 FRONTEND_ORIGIN = "https://staging.orderitup.in, https://orderitup.pages.dev, http://localhost:3001, http://localhost:3000"
+ARCHIVE_S3_BUCKET = "orderitup"
+ARCHIVE_S3_REGION = "ap-southeast-2"
 
 # Staging secrets must be configured independently.
 # Do not reuse production JWT or platform-admin secrets.

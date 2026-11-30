@@ -1,6 +1,6 @@
 import type { Env } from './pairing';
 import { isAuthorizedForBranch, isOrgAccountant, isOrgOwnerOrAdmin, type UserMembership } from '../rbac';
-import { archiveR2Key, gunzipToString, type ArchivedOrderRecord } from '../services/archive-tiering';
+import { archiveR2Key, gunzipToString, resolveArchiveStore, type ArchivedOrderRecord } from '../services/archive-tiering';
 
 function csvCell(value: unknown): string {
   const str = String(value ?? '');
@@ -135,11 +135,12 @@ export async function handleArchiveRequest(
   }
 
   if (path === '/api/orders/archive') {
-    if (!env.MEDIA_BUCKET) {
+    const store = resolveArchiveStore(env);
+    if (!store) {
       return Response.json(
         {
-          error: 'Cloud R2 archive bucket is not enabled or bound yet.',
-          hint: 'Enable R2 in the Cloudflare Dashboard and bind MEDIA_BUCKET in wrangler.toml.',
+          error: 'Cold archive storage is not configured yet.',
+          hint: 'Configure ARCHIVE_S3_BUCKET/ARCHIVE_S3_REGION and AWS secrets (ARCHIVE_S3_ACCESS_KEY_ID, ARCHIVE_S3_SECRET_ACCESS_KEY), or bind MEDIA_BUCKET in wrangler.toml.',
         },
         { status: 503 },
       );
@@ -152,12 +153,12 @@ export async function handleArchiveRequest(
 
     const branchId = requestedBranchId || allowedBranches[0];
     const r2Key = archiveR2Key(orgId, month, branchId);
-    const obj = await env.MEDIA_BUCKET.get(r2Key);
-    if (!obj?.body) {
+    const bodyBytes = await store.getBytes(r2Key);
+    if (!bodyBytes) {
       return Response.json({ error: `No archive found for branch ${branchId} in ${month}` }, { status: 404 });
     }
 
-    const text = await gunzipToString(obj.body);
+    const text = await gunzipToString(bodyBytes);
     const query = (url.searchParams.get('q') || '').trim().toLowerCase();
     const format = (url.searchParams.get('format') || 'json').toLowerCase();
 

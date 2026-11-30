@@ -6,8 +6,10 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   archiveColdOrdersForOrg,
   archiveR2Key,
+  resolveArchiveStore,
   rollupDailySummariesForOrg,
 } from '../apps/cloud-api/src/services/archive-tiering';
+import { createS3ArchiveStore } from '../apps/cloud-api/src/services/s3-archive-client';
 import { handleAnalyticsOverview } from '../apps/cloud-api/src/routes/analytics';
 import { handleArchiveRequest } from '../apps/cloud-api/src/routes/archive';
 import type { Env } from '../apps/cloud-api/src/routes/pairing';
@@ -188,7 +190,7 @@ test('Hot/Cold Tiering: archives >90d orders to R2 .ndjson.gz, keeps D1 summarie
   // 1. Fail-safe check: without MEDIA_BUCKET, nothing is deleted
   const envNoR2 = { DB: d1, JWT_SECRET: 'test-secret-32-chars-minimum-length' } as Env;
   const skipped = await archiveColdOrdersForOrg(envNoR2, 'org-1', 90, 5);
-  assert.equal(skipped.skippedReason, 'MEDIA_BUCKET not bound');
+  assert.equal(skipped.skippedReason, 'No archive object store configured (S3 or R2)');
   const countBefore = sqlite.prepare('SELECT COUNT(*) AS cnt FROM synced_orders').get() as { cnt: number };
   assert.equal(countBefore.cnt, 4);
 
@@ -273,4 +275,124 @@ test('Hot/Cold Tiering: archives >90d orders to R2 .ndjson.gz, keeps D1 summarie
     vjaManager,
   );
   assert.equal(forbiddenRes?.status, 403);
+});
+
+test('Hot/Cold Tiering with AWS S3: signs SigV4 requests for orderitup bucket in ap-southeast-2 and keeps <90d in D1', async () => {
+  const sqlite = setupTestDb();
+  const d1 = new SqliteD1(sqlite) as unknown as D1Database;
+  const s3Objects = new Map<string, Uint8Array>();
+  const capturedRequests: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
+
+  const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    capturedRequests.push({ url, method, headers });
+
+    const parsed = new URL(url);
+    const key = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+
+    if (method === 'GET') {
+      const data = s3Objects.get(key);
+      if (!data) return new Response('Not Found', { status: 404 });
+      return new Response(data, { status: 200 });
+    }
+    if (method === 'PUT') {
+      const buf = init?.body instanceof Uint8Array
+        ? init.body
+        : new Uint8Array(await new Response(init?.body).arrayBuffer());
+      s3Objects.set(key, buf);
+      return new Response(null, { status: 200 });
+    }
+    return new Response('Method Not Allowed', { status: 405 });
+  }) as typeof fetch;
+
+  const env = {
+    DB: d1,
+    JWT_SECRET: 'test-secret-32-chars-minimum-length',
+    ARCHIVE_S3_BUCKET: 'orderitup',
+    ARCHIVE_S3_REGION: 'ap-southeast-2',
+    ARCHIVE_S3_ACCESS_KEY_ID: 'AKIAIOSFODNN7EXAMPLE',
+    ARCHIVE_S3_SECRET_ACCESS_KEY: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+  } as Env;
+
+  // Verify resolveArchiveStore selects S3 over empty R2
+  assert.ok(resolveArchiveStore(env, mockFetch));
+
+  // Cold order (> 90 days ago) and hot order (< 90 days ago)
+  insertOrder(sqlite, {
+    id: 'ord-s3-cold-1',
+    branchId: 'br-mdp',
+    orderNumber: 'ORD-S3-OLD',
+    total: 750,
+    paymentMethod: 'card',
+    orderedAt: '2024-05-10T10:00:00.000Z',
+    itemName: 'Mutton Dum Biryani',
+    qty: 1,
+  });
+
+  const recentIso = new Date(Date.now() - 5 * 86_400_000).toISOString();
+  insertOrder(sqlite, {
+    id: 'ord-s3-hot-1',
+    branchId: 'br-mdp',
+    orderNumber: 'ORD-S3-NEW',
+    total: 320,
+    paymentMethod: 'cash',
+    orderedAt: recentIso,
+    itemName: 'Irani Chai',
+    qty: 2,
+  });
+
+  // Exercise archiveColdOrdersForOrg with S3 store via global fetch stub
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = mockFetch;
+  try {
+    const res = await archiveColdOrdersForOrg(env, 'org-1', 90, 5);
+    assert.equal(res.archivedMonths, 1);
+    assert.equal(res.ordersArchived, 1);
+    assert.equal(res.deletedOrders, 1);
+
+    // Hot order remains in D1, cold order removed from D1
+    const remaining = sqlite.prepare('SELECT id FROM synced_orders').all() as Array<{ id: string }>;
+    assert.deepEqual(remaining.map((r) => r.id), ['ord-s3-hot-1']);
+
+    // Verify SigV4 request targeted orderitup.s3.ap-southeast-2.amazonaws.com
+    const putReq = capturedRequests.find((r) => r.method === 'PUT');
+    assert.ok(putReq);
+    assert.ok(putReq.url.startsWith('https://orderitup.s3.ap-southeast-2.amazonaws.com/org-1/archive/orders/2024-05/br-mdp.ndjson.gz'));
+    assert.ok(putReq.headers['authorization']?.startsWith('AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/'));
+    assert.ok(putReq.headers['authorization']?.includes('/ap-southeast-2/s3/aws4_request'));
+    assert.equal(putReq.headers['content-encoding'], 'gzip');
+
+    // Verify reading archive back via handleArchiveRequest
+    const ownerMemberships: UserMembership[] = [
+      { id: 'm1', user_id: 'u1', organization_id: 'org-1', restaurant_id: null, branch_id: null, role: 'owner', status: 'active' },
+    ];
+    const getRes = await handleArchiveRequest(
+      new Request('https://api.test/api/orders/archive?branch_id=br-mdp&month=2024-05'),
+      env,
+      '/api/orders/archive',
+      'GET',
+      'org-1',
+      ownerMemberships,
+    );
+    assert.equal(getRes?.status, 200);
+    const getJson = (await getRes!.json()) as any;
+    assert.equal(getJson.total, 1);
+    assert.equal(getJson.orders[0].order_number, 'ORD-S3-OLD');
+
+    // Direct createS3ArchiveStore round-trip
+    const directStore = createS3ArchiveStore(
+      {
+        bucket: 'orderitup',
+        region: 'ap-southeast-2',
+        accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
+        secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      },
+      mockFetch,
+    );
+    assert.equal(await directStore.getBytes('missing/key.gz'), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

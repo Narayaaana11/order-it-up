@@ -12,9 +12,12 @@ const getArg = (prefix, fallback) => {
 };
 
 const EXECUTE = args.has('--execute');
+const USE_R2 = args.has('--r2');
 const TARGET = getArg('--target', 'local'); // 'local' | 'remote'
 const ORG_ID = getArg('--org', 'org-ngkb-001');
 const HOT_DAYS = Number(getArg('--hot-days', '90'));
+const S3_BUCKET = getArg('--s3-bucket', process.env.ARCHIVE_S3_BUCKET || 'orderitup');
+const S3_REGION = getArg('--s3-region', process.env.ARCHIVE_S3_REGION || 'ap-southeast-2');
 const DB_PATH = path.resolve(process.cwd(), getArg('--db', 'order-it-up.db'));
 const CLOUD_API_DIR = path.resolve(process.cwd(), 'apps', 'cloud-api');
 const TMP_DIR = path.join(CLOUD_API_DIR, '.wrangler', 'tmp', 'tiering-backfill');
@@ -32,7 +35,7 @@ function runWrangler(wranglerArgs) {
   });
 }
 
-function main() {
+async function main() {
   fs.mkdirSync(TMP_DIR, { recursive: true });
 
   const cutoffDate = new Date(Date.now() - HOT_DAYS * 86_400_000);
@@ -229,16 +232,39 @@ function main() {
   console.log(`[Tiering Backfill] Prepared ${sqlFiles.length} SQL batch files in ${TMP_DIR}`);
 
   if (!EXECUTE) {
-    console.log('[Tiering Backfill] Dry-run complete. Re-run with --execute --target=local|remote to upload to R2, apply D1 summaries, and trim >90d rows.');
+    console.log(`[Tiering Backfill] Dry-run complete. Re-run with --execute --target=local|remote to upload to ${USE_R2 ? 'R2' : `S3 (${S3_BUCKET} in ${S3_REGION})`}, apply D1 summaries, and trim >90d rows.`);
     return;
   }
 
   const targetFlag = TARGET === 'remote' ? '--remote' : '--local';
 
-  // 1. Upload .ndjson.gz archives to R2
-  for (const m of manifestRows) {
-    console.log(`  Uploading R2: ${m.r2Key} (${m.byteSize} bytes)...`);
-    runWrangler(['r2', 'object', 'put', `orderitup-media/${m.r2Key}`, `--file=${m.localGzPath}`, targetFlag]);
+  // 1. Upload .ndjson.gz archives to S3 (default) or R2 (--r2)
+  if (USE_R2) {
+    for (const m of manifestRows) {
+      console.log(`  Uploading R2: ${m.r2Key} (${m.byteSize} bytes)...`);
+      runWrangler(['r2', 'object', 'put', `orderitup-media/${m.r2Key}`, `--file=${m.localGzPath}`, targetFlag]);
+    }
+  } else {
+    const { S3Client, PutObjectCommand } = await import('@aws-sdk/client-s3');
+    const s3 = new S3Client({ region: S3_REGION });
+    for (const m of manifestRows) {
+      console.log(`  Uploading S3 (${S3_BUCKET} @ ${S3_REGION}): ${m.r2Key} (${m.byteSize} bytes)...`);
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: S3_BUCKET,
+          Key: m.r2Key,
+          Body: fs.readFileSync(m.localGzPath),
+          ContentType: 'application/x-ndjson',
+          ContentEncoding: 'gzip',
+          Metadata: {
+            organizationid: ORG_ID,
+            branchid: m.branchId,
+            archivemonth: m.month,
+            ordercount: String(m.orderCount),
+          },
+        }),
+      );
+    }
   }
 
   // 2. Apply summary + manifest SQL batches to D1

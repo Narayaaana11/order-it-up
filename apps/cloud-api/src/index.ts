@@ -260,6 +260,12 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
         kv: Boolean(env.EDGE_KV),
         realtime: Boolean(env.REALTIME_HUB),
         r2: Boolean(env.MEDIA_BUCKET),
+        archive_s3: Boolean(
+          env.ARCHIVE_S3_BUCKET &&
+            env.ARCHIVE_S3_REGION &&
+            env.ARCHIVE_S3_ACCESS_KEY_ID &&
+            env.ARCHIVE_S3_SECRET_ACCESS_KEY,
+        ),
       },
     });
   }
