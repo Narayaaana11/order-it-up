@@ -339,7 +339,7 @@ interface TaxLiabilitySummary {
 
 
 
-export default function CloudPortalPage() {
+export default function CloudPortalPage({ onSwitchToOps }: { onSwitchToOps?: () => void } = {}) {
 
   const [activeTab, setActiveTab] = useState<'overview' | 'velocity' | 'menu-engineering' | 'stock-analytics' | 'inventory' | 'finance-pnl' | 'accountant' | 'catalog' | 'branches'>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -1825,14 +1825,26 @@ export default function CloudPortalPage() {
               <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
             </div>
           )}
-          <Link
-            href="/dashboard"
-            className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-200 transition-colors"
-            title="Back to Store Operations"
-          >
-            <Store className="w-3.5 h-3.5 shrink-0" />
-            {!sidebarCollapsed && <span>Store Operations</span>}
-          </Link>
+          {onSwitchToOps ? (
+            <button
+              type="button"
+              onClick={onSwitchToOps}
+              className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-200 transition-colors cursor-pointer"
+              title="Switch to Live Branch Operations"
+            >
+              <Store className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span>Store Operations</span>}
+            </button>
+          ) : (
+            <Link
+              href="/dashboard"
+              className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-200 transition-colors"
+              title="Back to Store Operations"
+            >
+              <Store className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span>Store Operations</span>}
+            </Link>
+          )}
         </div>
       </aside>
 
@@ -2030,17 +2042,22 @@ export default function CloudPortalPage() {
 
                 </button>
 
-                <Link
-
-                  href="/dashboard"
-
-                  className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-xs hover:bg-slate-200 flex items-center gap-2 transition-all"
-
-                >
-
-                  <Store className="w-4 h-4" /> View Store Operations
-
-                </Link>
+                {onSwitchToOps ? (
+                  <button
+                    type="button"
+                    onClick={onSwitchToOps}
+                    className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-xs hover:bg-slate-200 flex items-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Store className="w-4 h-4" /> View Store Operations
+                  </button>
+                ) : (
+                  <Link
+                    href="/dashboard"
+                    className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-xs hover:bg-slate-200 flex items-center gap-2 transition-all"
+                  >
+                    <Store className="w-4 h-4" /> View Store Operations
+                  </Link>
+                )}
 
               </div>
 
@@ -4624,7 +4641,7 @@ export default function CloudPortalPage() {
                     <Copy className="w-4 h-4" /> Copy Credentials
                   </button>
                   <a
-                    href="/auth/login/"
+                    href={getAppUrl("/auth/login/")}
                     target="_blank"
                     rel="noreferrer"
                     className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-colors flex items-center justify-center gap-1.5"

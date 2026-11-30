@@ -2,8 +2,8 @@
  * Canonical Role-Based Routing & Permission Resolution Utility
  *
  * Implements role-to-route mappings according to users.md and PROJECT.md:
- * - Central SaaS Operators (super_admin, admin, finance, support, read_only) -> /cloud-portal
- * - Restaurant Owner -> /cloud-portal (web SaaS HQ) / /cloud-portal (or desktop)
+ * - Central SaaS Operators (super_admin, admin, finance, support, read_only) -> /dashboard
+ * - Restaurant Owner -> /dashboard (or Cloud HQ at landing/dashboard)
  * - Branch Operations Manager -> /dashboard
  * - Head Accountant -> /reports
  * - Counter Cashier -> /pos (desktop) / /dashboard (web limitation guidance)

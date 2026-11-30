@@ -90,7 +90,7 @@ export function UnifiedCloudDashboard({
       {/* Active Unified Dashboard View */}
       <div className="flex-1">
         {section === "hq" ? (
-          <CloudPortalPage />
+          <CloudPortalPage onSwitchToOps={() => setSection("ops")} />
         ) : (
           <CloudOperationsWorkspace user={user} onSignOut={onSignOut} />
         )}

@@ -143,3 +143,131 @@ export async function handleAnalyticsOverview(request: Request, env: Env, orgId:
 
   return Response.json(summary);
 }
+
+export async function handleInventoryValuation(request: Request, env: Env, orgId: string): Promise<Response> {
+  const url = new URL(request.url);
+  const branchId = url.searchParams.get('branch_id');
+  const branchFilter = branchId && branchId !== 'all' ? ' AND branch_id = ?' : '';
+  const params: unknown[] = branchId && branchId !== 'all' ? [orgId, branchId] : [orgId];
+
+  const ingRows = await env.DB.prepare(`
+    SELECT id, branch_id, name, unit, current_stock, minimum_stock, cost_per_unit
+    FROM ingredients
+    WHERE organization_id = ? AND is_active = 1${branchFilter}
+    ORDER BY name ASC
+  `).bind(...params).all<{
+    id: string; branch_id: string; name: string; unit: string;
+    current_stock: number; minimum_stock: number; cost_per_unit: number;
+  }>();
+
+  const items = (ingRows.results || []).map((row) => {
+    const stock = Number(row.current_stock || 0);
+    const cost = Number(row.cost_per_unit || 0);
+    const minStock = Number(row.minimum_stock || 0);
+    return {
+      id: row.id,
+      branch_id: row.branch_id,
+      name: row.name,
+      unit: row.unit,
+      current_stock: stock,
+      minimum_stock: minStock,
+      cost_per_unit: cost,
+      total_value: Math.round(stock * cost * 100) / 100,
+      is_low_stock: stock <= minStock,
+    };
+  });
+
+  const totalValue = items.reduce((sum, item) => sum + item.total_value, 0);
+  const lowStockCount = items.filter((item) => item.is_low_stock).length;
+
+  const scRows = await env.DB.prepare(`
+    SELECT sc.id, sc.branch_id, sc.status, sc.notes, sc.created_at
+    FROM stock_counts sc
+    WHERE sc.organization_id = ?${branchId && branchId !== 'all' ? ' AND sc.branch_id = ?' : ''}
+    ORDER BY sc.created_at DESC
+    LIMIT 20
+  `).bind(...params).all<{ id: string; branch_id: string; status: string; notes: string | null; created_at: string }>();
+
+  return Response.json({
+    ok: true,
+    valuation: {
+      total_value: Math.round(totalValue * 100) / 100,
+      total_items: items.length,
+      low_stock_count: lowStockCount,
+      wastage_value: 0,
+    },
+    items,
+    stock_counts: scRows.results || [],
+  });
+}
+
+export async function handleMenuEngineering(request: Request, env: Env, orgId: string): Promise<Response> {
+  const url = new URL(request.url);
+  const branchId = url.searchParams.get('branch_id');
+  const branchFilter = branchId && branchId !== 'all' ? ' AND o.branch_id = ?' : '';
+  const params: unknown[] = branchId && branchId !== 'all' ? [orgId, branchId] : [orgId];
+
+  const itemRows = await env.DB.prepare(`
+    SELECT
+      p.id,
+      p.name,
+      COALESCE(c.name, 'Uncategorized') AS category,
+      p.base_price,
+      COALESCE(SUM(oi.quantity), 0) AS quantity_sold,
+      COALESCE(SUM(oi.subtotal), 0) AS revenue
+    FROM master_products p
+    LEFT JOIN master_categories c ON c.id = p.category_id AND c.organization_id = p.organization_id
+    LEFT JOIN synced_order_items oi ON oi.product_id = p.id
+    LEFT JOIN synced_orders o ON o.id = oi.order_id AND o.organization_id = p.organization_id AND o.status != 'cancelled'${branchFilter}
+    WHERE p.organization_id = ? AND p.is_active = 1
+    GROUP BY p.id, p.name, c.name, p.base_price
+    ORDER BY revenue DESC, p.name ASC
+  `).bind(...(branchId && branchId !== 'all' ? [branchId, orgId] : [orgId])).all<{
+    id: string; name: string; category: string; base_price: number; quantity_sold: number; revenue: number;
+  }>();
+
+  const items = (itemRows.results || []).map((row) => {
+    const qty = Number(row.quantity_sold || 0);
+    const rev = Number(row.revenue || 0);
+    const price = Number(row.base_price || 0);
+    const classification = qty >= 10 ? 'star' : qty > 0 ? 'plowhorse' : 'puzzle';
+    return {
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      price,
+      quantity_sold: qty,
+      revenue: Math.round(rev * 100) / 100,
+      classification,
+    };
+  });
+
+  const totalRevenue = items.reduce((sum, item) => sum + item.revenue, 0);
+  const starsCount = items.filter((item) => item.classification === 'star').length;
+
+  const hourRows = await env.DB.prepare(`
+    SELECT CAST(strftime('%H', o.ordered_at) AS INTEGER) AS hour, COUNT(*) AS orders
+    FROM synced_orders o
+    WHERE o.organization_id = ? AND o.status != 'cancelled'${branchFilter}
+    GROUP BY hour
+    ORDER BY hour ASC
+  `).bind(...params).all<{ hour: number; orders: number }>();
+
+  const hourMap = new Map<number, number>((hourRows.results || []).map((r) => [Number(r.hour), Number(r.orders)]));
+  const peakHours = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    label: `${String(hour).padStart(2, '0')}:00`,
+    orders: hourMap.get(hour) || 0,
+  }));
+
+  return Response.json({
+    ok: true,
+    summary: {
+      total_items: items.length,
+      total_revenue: Math.round(totalRevenue * 100) / 100,
+      stars_count: starsCount,
+    },
+    items,
+    peak_hours: peakHours,
+  });
+}

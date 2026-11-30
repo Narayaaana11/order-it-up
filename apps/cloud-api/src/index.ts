@@ -5,7 +5,7 @@
 import { Env, handleGeneratePairing, handleClaimPairing, handleDisconnectTerminal } from './routes/pairing';
 import { handleRegisterPilotInvitation, handleRegisterTenant } from './routes/registration';
 import { handleIngestSyncEvents } from './routes/sync';
-import { handleAnalyticsOverview } from './routes/analytics';
+import { handleAnalyticsOverview, handleInventoryValuation, handleMenuEngineering } from './routes/analytics';
 import { handleDashboardReport } from './routes/dashboard-reports';
 import { handleAccountantClosures, handleAccountantTaxSummary, handleTallyExport } from './routes/accountant';
 import { handleGetMasterCatalog, handleSaveMasterProduct, handleGetBranchCatalog, handleSetBranchOverride } from './routes/catalog';
@@ -887,12 +887,24 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     return handleGeneratePairing(request, env, orgId);
   }
 
-  // 13. Analytics Overview
+  // 13. Analytics Overview, Inventory Valuation & Menu Engineering
   if ((path === '/api/analytics/overview' || path === '/api/cloud/overview') && method === 'GET') {
     if (!isOrgOwnerOrAdmin(memberships) && !isOrgAccountant(memberships) && !memberships.some((m) => m.role === 'manager')) {
       return Response.json({ error: 'Forbidden: Insufficient privileges to view analytics' }, { status: 403 });
     }
     return handleAnalyticsOverview(request, env, orgId);
+  }
+  if (path === '/api/inventory/valuation' && method === 'GET') {
+    if (!isOrgOwnerOrAdmin(memberships) && !isOrgAccountant(memberships) && !memberships.some((m) => m.role === 'manager')) {
+      return Response.json({ error: 'Forbidden: Insufficient privileges to view inventory valuation' }, { status: 403 });
+    }
+    return handleInventoryValuation(request, env, orgId);
+  }
+  if (path === '/api/analytics/menu-engineering' && method === 'GET') {
+    if (!isOrgOwnerOrAdmin(memberships) && !isOrgAccountant(memberships) && !memberships.some((m) => m.role === 'manager')) {
+      return Response.json({ error: 'Forbidden: Insufficient privileges to view menu engineering' }, { status: 403 });
+    }
+    return handleMenuEngineering(request, env, orgId);
   }
 
   // 14. Accountant Hub
