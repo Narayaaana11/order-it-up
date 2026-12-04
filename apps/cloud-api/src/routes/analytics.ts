@@ -23,47 +23,67 @@ export async function handleAnalyticsOverview(request: Request, env: Env, orgId:
 
   const useDailySummaries = Number(summaryMeta?.cnt || 0) > 0;
   const maxSummaryDate = summaryMeta?.max_date || '';
+  const needsLiveTail = useDailySummaries && maxSummaryDate < endDay;
+  const tailStartIso = maxSummaryDate ? `${maxSummaryDate}T23:59:59.999Z` : dateFrom;
 
   // 2. Aggregate sales per branch (using daily_branch_sales + any unrolled live tail)
   const branchSalesRows = useDailySummaries
-    ? await env.DB.prepare(`
-        SELECT
-          branch_id,
-          SUM(order_count) AS order_count,
-          COALESCE(SUM(total_sales), 0) AS total_sales,
-          COALESCE(SUM(cash_sales), 0) AS cash_sales,
-          COALESCE(SUM(digital_sales), 0) AS digital_sales
-        FROM (
+    ? needsLiveTail
+      ? await env.DB.prepare(`
           SELECT
             branch_id,
-            order_count,
-            total_sales,
-            cash_sales,
-            (card_sales + upi_sales + other_sales) AS digital_sales
+            SUM(order_count) AS order_count,
+            COALESCE(SUM(total_sales), 0) AS total_sales,
+            COALESCE(SUM(cash_sales), 0) AS cash_sales,
+            COALESCE(SUM(digital_sales), 0) AS digital_sales
+          FROM (
+            SELECT
+              branch_id,
+              order_count,
+              total_sales,
+              cash_sales,
+              (card_sales + upi_sales + other_sales) AS digital_sales
+            FROM daily_branch_sales
+            WHERE organization_id = ? AND business_date >= ? AND business_date <= ?
+            UNION ALL
+            SELECT
+              branch_id,
+              COUNT(id) AS order_count,
+              COALESCE(SUM(grand_total), 0) AS total_sales,
+              COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN grand_total ELSE 0 END), 0) AS cash_sales,
+              COALESCE(SUM(CASE WHEN payment_method != 'cash' THEN grand_total ELSE 0 END), 0) AS digital_sales
+            FROM synced_orders
+            WHERE organization_id = ?
+              AND ordered_at > ?
+              AND ordered_at <= ?
+              AND status != 'cancelled'
+            GROUP BY branch_id
+          )
+          GROUP BY branch_id
+        `).bind(orgId, startDay, endDay, orgId, tailStartIso, dateTo).all<{
+          branch_id: string;
+          order_count: number;
+          total_sales: number;
+          cash_sales: number;
+          digital_sales: number;
+        }>()
+      : await env.DB.prepare(`
+          SELECT
+            branch_id,
+            SUM(order_count) AS order_count,
+            COALESCE(SUM(total_sales), 0) AS total_sales,
+            COALESCE(SUM(cash_sales), 0) AS cash_sales,
+            COALESCE(SUM(card_sales + upi_sales + other_sales), 0) AS digital_sales
           FROM daily_branch_sales
           WHERE organization_id = ? AND business_date >= ? AND business_date <= ?
-          UNION ALL
-          SELECT
-            branch_id,
-            COUNT(id) AS order_count,
-            COALESCE(SUM(grand_total), 0) AS total_sales,
-            COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN grand_total ELSE 0 END), 0) AS cash_sales,
-            COALESCE(SUM(CASE WHEN payment_method != 'cash' THEN grand_total ELSE 0 END), 0) AS digital_sales
-          FROM synced_orders
-          WHERE organization_id = ?
-            AND substr(ordered_at, 1, 10) > ?
-            AND ordered_at <= ?
-            AND status != 'cancelled'
           GROUP BY branch_id
-        )
-        GROUP BY branch_id
-      `).bind(orgId, startDay, endDay, orgId, maxSummaryDate, dateTo).all<{
-        branch_id: string;
-        order_count: number;
-        total_sales: number;
-        cash_sales: number;
-        digital_sales: number;
-      }>()
+        `).bind(orgId, startDay, endDay).all<{
+          branch_id: string;
+          order_count: number;
+          total_sales: number;
+          cash_sales: number;
+          digital_sales: number;
+        }>()
     : await env.DB.prepare(`
         SELECT
           branch_id,
@@ -114,33 +134,49 @@ export async function handleAnalyticsOverview(request: Request, env: Env, orgId:
 
   // 3. Overall Top 10 Selling Items across all branches
   const topItemsRows = useDailySummaries
-    ? await env.DB.prepare(`
-        SELECT
-          product_name,
-          SUM(quantity_sold) AS quantity_sold,
-          SUM(total_revenue) AS total_revenue
-        FROM (
-          SELECT product_name, quantity_sold, total_revenue
+    ? needsLiveTail
+      ? await env.DB.prepare(`
+          SELECT
+            product_name,
+            SUM(quantity_sold) AS quantity_sold,
+            SUM(total_revenue) AS total_revenue
+          FROM (
+            SELECT product_name, quantity_sold, total_revenue
+            FROM daily_item_sales
+            WHERE organization_id = ? AND business_date >= ? AND business_date <= ?
+            UNION ALL
+            SELECT i.product_name, SUM(i.quantity) AS quantity_sold, SUM(i.subtotal) AS total_revenue
+            FROM synced_order_items i
+            JOIN synced_orders o ON i.order_id = o.id
+            WHERE o.organization_id = ?
+              AND o.ordered_at > ?
+              AND o.ordered_at <= ?
+              AND o.status != 'cancelled'
+            GROUP BY i.product_name
+          )
+          GROUP BY product_name
+          ORDER BY quantity_sold DESC
+          LIMIT 10
+        `).bind(orgId, startDay, endDay, orgId, tailStartIso, dateTo).all<{
+          product_name: string;
+          quantity_sold: number;
+          total_revenue: number;
+        }>()
+      : await env.DB.prepare(`
+          SELECT
+            product_name,
+            SUM(quantity_sold) AS quantity_sold,
+            SUM(total_revenue) AS total_revenue
           FROM daily_item_sales
           WHERE organization_id = ? AND business_date >= ? AND business_date <= ?
-          UNION ALL
-          SELECT i.product_name, SUM(i.quantity) AS quantity_sold, SUM(i.subtotal) AS total_revenue
-          FROM synced_order_items i
-          JOIN synced_orders o ON i.order_id = o.id
-          WHERE o.organization_id = ?
-            AND substr(o.ordered_at, 1, 10) > ?
-            AND o.ordered_at <= ?
-            AND o.status != 'cancelled'
-          GROUP BY i.product_name
-        )
-        GROUP BY product_name
-        ORDER BY quantity_sold DESC
-        LIMIT 10
-      `).bind(orgId, startDay, endDay, orgId, maxSummaryDate, dateTo).all<{
-        product_name: string;
-        quantity_sold: number;
-        total_revenue: number;
-      }>()
+          GROUP BY product_name
+          ORDER BY quantity_sold DESC
+          LIMIT 10
+        `).bind(orgId, startDay, endDay).all<{
+          product_name: string;
+          quantity_sold: number;
+          total_revenue: number;
+        }>()
     : await env.DB.prepare(`
         SELECT
           i.product_name,
@@ -168,37 +204,57 @@ export async function handleAnalyticsOverview(request: Request, env: Env, orgId:
 
   // 4. Top Selling Items per Branch
   const velocityByBranchRows = useDailySummaries
-    ? await env.DB.prepare(`
-        SELECT
-          d.branch_id,
-          b.name AS branch_name,
-          d.product_name,
-          SUM(d.quantity_sold) AS quantity_sold,
-          SUM(d.total_revenue) AS total_revenue
-        FROM (
-          SELECT branch_id, product_name, quantity_sold, total_revenue
-          FROM daily_item_sales
-          WHERE organization_id = ? AND business_date >= ? AND business_date <= ?
-          UNION ALL
-          SELECT i.branch_id, i.product_name, SUM(i.quantity) AS quantity_sold, SUM(i.subtotal) AS total_revenue
-          FROM synced_order_items i
-          JOIN synced_orders o ON i.order_id = o.id
-          WHERE o.organization_id = ?
-            AND substr(o.ordered_at, 1, 10) > ?
-            AND o.ordered_at <= ?
-            AND o.status != 'cancelled'
-          GROUP BY i.branch_id, i.product_name
-        ) d
-        JOIN branches b ON d.branch_id = b.id
-        GROUP BY d.branch_id, d.product_name
-        ORDER BY quantity_sold DESC
-      `).bind(orgId, startDay, endDay, orgId, maxSummaryDate, dateTo).all<{
-        branch_id: string;
-        branch_name: string;
-        product_name: string;
-        quantity_sold: number;
-        total_revenue: number;
-      }>()
+    ? needsLiveTail
+      ? await env.DB.prepare(`
+          SELECT
+            d.branch_id,
+            b.name AS branch_name,
+            d.product_name,
+            SUM(d.quantity_sold) AS quantity_sold,
+            SUM(d.total_revenue) AS total_revenue
+          FROM (
+            SELECT branch_id, product_name, quantity_sold, total_revenue
+            FROM daily_item_sales
+            WHERE organization_id = ? AND business_date >= ? AND business_date <= ?
+            UNION ALL
+            SELECT i.branch_id, i.product_name, SUM(i.quantity) AS quantity_sold, SUM(i.subtotal) AS total_revenue
+            FROM synced_order_items i
+            JOIN synced_orders o ON i.order_id = o.id
+            WHERE o.organization_id = ?
+              AND o.ordered_at > ?
+              AND o.ordered_at <= ?
+              AND o.status != 'cancelled'
+            GROUP BY i.branch_id, i.product_name
+          ) d
+          JOIN branches b ON d.branch_id = b.id
+          GROUP BY d.branch_id, d.product_name
+          ORDER BY quantity_sold DESC
+        `).bind(orgId, startDay, endDay, orgId, tailStartIso, dateTo).all<{
+          branch_id: string;
+          branch_name: string;
+          product_name: string;
+          quantity_sold: number;
+          total_revenue: number;
+        }>()
+      : await env.DB.prepare(`
+          SELECT
+            d.branch_id,
+            b.name AS branch_name,
+            d.product_name,
+            SUM(d.quantity_sold) AS quantity_sold,
+            SUM(d.total_revenue) AS total_revenue
+          FROM daily_item_sales d
+          JOIN branches b ON d.branch_id = b.id
+          WHERE d.organization_id = ? AND d.business_date >= ? AND d.business_date <= ?
+          GROUP BY d.branch_id, d.product_name
+          ORDER BY quantity_sold DESC
+        `).bind(orgId, startDay, endDay).all<{
+          branch_id: string;
+          branch_name: string;
+          product_name: string;
+          quantity_sold: number;
+          total_revenue: number;
+        }>()
     : await env.DB.prepare(`
         SELECT
           i.branch_id,
@@ -316,27 +372,50 @@ export async function handleInventoryValuation(request: Request, env: Env, orgId
 export async function handleMenuEngineering(request: Request, env: Env, orgId: string): Promise<Response> {
   const url = new URL(request.url);
   const branchId = url.searchParams.get('branch_id');
-  const branchFilter = branchId && branchId !== 'all' ? ' AND o.branch_id = ?' : '';
-  const params: unknown[] = branchId && branchId !== 'all' ? [orgId, branchId] : [orgId];
+  const hasBranch = Boolean(branchId && branchId !== 'all');
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000).toISOString();
 
-  const itemRows = await env.DB.prepare(`
-    SELECT
-      p.id,
-      p.name,
-      COALESCE(c.name, 'Uncategorized') AS category,
-      p.base_price,
-      COALESCE(SUM(oi.quantity), 0) AS quantity_sold,
-      COALESCE(SUM(oi.subtotal), 0) AS revenue
-    FROM master_products p
-    LEFT JOIN master_categories c ON c.id = p.category_id AND c.organization_id = p.organization_id
-    LEFT JOIN synced_order_items oi ON oi.product_id = p.id
-    LEFT JOIN synced_orders o ON o.id = oi.order_id AND o.organization_id = p.organization_id AND o.status != 'cancelled'${branchFilter}
-    WHERE p.organization_id = ? AND p.is_active = 1
-    GROUP BY p.id, p.name, c.name, p.base_price
-    ORDER BY revenue DESC, p.name ASC
-  `).bind(...(branchId && branchId !== 'all' ? [branchId, orgId] : [orgId])).all<{
-    id: string; name: string; category: string; base_price: number; quantity_sold: number; revenue: number;
-  }>();
+  const itemSummaryMeta = await env.DB.prepare(`
+    SELECT COUNT(*) AS cnt FROM daily_item_sales WHERE organization_id = ?
+  `).bind(orgId).first<{ cnt: number }>();
+  const hasDailyItemSummaries = Number(itemSummaryMeta?.cnt || 0) > 0;
+
+  const itemRows = hasDailyItemSummaries
+    ? await env.DB.prepare(`
+        SELECT
+          p.id,
+          p.name,
+          COALESCE(c.name, 'Uncategorized') AS category,
+          p.base_price,
+          COALESCE(SUM(d.quantity_sold), 0) AS quantity_sold,
+          COALESCE(SUM(d.total_revenue), 0) AS revenue
+        FROM master_products p
+        LEFT JOIN master_categories c ON c.id = p.category_id AND c.organization_id = p.organization_id
+        LEFT JOIN daily_item_sales d ON d.product_id = p.id AND d.organization_id = p.organization_id${hasBranch ? ' AND d.branch_id = ?' : ''}
+        WHERE p.organization_id = ? AND p.is_active = 1
+        GROUP BY p.id, p.name, c.name, p.base_price
+        ORDER BY revenue DESC, p.name ASC
+      `).bind(...(hasBranch ? [branchId, orgId] : [orgId])).all<{
+        id: string; name: string; category: string; base_price: number; quantity_sold: number; revenue: number;
+      }>()
+    : await env.DB.prepare(`
+        SELECT
+          p.id,
+          p.name,
+          COALESCE(c.name, 'Uncategorized') AS category,
+          p.base_price,
+          COALESCE(SUM(oi.quantity), 0) AS quantity_sold,
+          COALESCE(SUM(oi.subtotal), 0) AS revenue
+        FROM master_products p
+        LEFT JOIN master_categories c ON c.id = p.category_id AND c.organization_id = p.organization_id
+        LEFT JOIN synced_order_items oi ON oi.product_id = p.id AND oi.ordered_at >= ?
+        LEFT JOIN synced_orders o ON o.id = oi.order_id AND o.organization_id = p.organization_id AND o.status != 'cancelled'${hasBranch ? ' AND o.branch_id = ?' : ''}
+        WHERE p.organization_id = ? AND p.is_active = 1
+        GROUP BY p.id, p.name, c.name, p.base_price
+        ORDER BY revenue DESC, p.name ASC
+      `).bind(...(hasBranch ? [thirtyDaysAgo, branchId, orgId] : [thirtyDaysAgo, orgId])).all<{
+        id: string; name: string; category: string; base_price: number; quantity_sold: number; revenue: number;
+      }>();
 
   const items = (itemRows.results || []).map((row) => {
     const qty = Number(row.quantity_sold || 0);
@@ -360,10 +439,10 @@ export async function handleMenuEngineering(request: Request, env: Env, orgId: s
   const hourRows = await env.DB.prepare(`
     SELECT CAST(strftime('%H', o.ordered_at) AS INTEGER) AS hour, COUNT(*) AS orders
     FROM synced_orders o
-    WHERE o.organization_id = ? AND o.status != 'cancelled'${branchFilter}
+    WHERE o.organization_id = ? AND o.ordered_at >= ? AND o.status != 'cancelled'${hasBranch ? ' AND o.branch_id = ?' : ''}
     GROUP BY hour
     ORDER BY hour ASC
-  `).bind(...params).all<{ hour: number; orders: number }>();
+  `).bind(...(hasBranch ? [orgId, thirtyDaysAgo, branchId] : [orgId, thirtyDaysAgo])).all<{ hour: number; orders: number }>();
 
   const hourMap = new Map<number, number>((hourRows.results || []).map((r) => [Number(r.hour), Number(r.orders)]));
   const peakHours = Array.from({ length: 24 }, (_, hour) => ({
