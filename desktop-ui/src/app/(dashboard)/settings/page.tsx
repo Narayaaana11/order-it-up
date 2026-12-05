@@ -30,6 +30,7 @@ import { HealthCheckDialog } from '@/components/settings/HealthCheckDialog';
 import { InitializeDatabaseDialog } from '@/components/settings/InitializeDatabaseDialog';
 import { WhatsAppEnableCard } from '@/components/settings/WhatsAppEnableCard';
 import { TaxConfigurationPanel } from '@/components/settings/TaxConfigurationPanel';
+import { BillGenerationPanel } from '@/components/settings/BillGenerationPanel';
 import { PaymentMethodsSettings } from '@/components/settings/PaymentMethodsSettings';
 import { LocalePreferencesPanel } from '@/components/settings/LocalePreferencesPanel';
 import { TimeZoneSelect } from '@/components/TimeZoneSelect';
@@ -2500,6 +2501,7 @@ export default function SettingsPage() {
             </div>
             <SettingsNavItem label={t('storeDetails')} value="store" active={activeTab} onClick={handleSettingsTabChange} icon={Building2} />
             <SettingsNavItem label={t('tabPrinters')} value="receipts-printers" active={activeTab} onClick={handleSettingsTabChange} icon={Printer} />
+            <SettingsNavItem label="Bill Generation" value="bill-generation" active={activeTab} onClick={handleSettingsTabChange} icon={FileText} />
             <SettingsNavItem label={t('paymentMethods')} value="payments" active={activeTab} onClick={handleSettingsTabChange} icon={CreditCard} />
             {isAdmin && (
               <SettingsNavItem label={t('tabAppearance')} value="appearance" active={activeTab} onClick={handleSettingsTabChange} icon={SunMoon} />
@@ -3862,6 +3864,10 @@ export default function SettingsPage() {
         </TabsContent>
 
         {/* Printers sub-page */}
+        <TabsContent value="bill-generation">
+          <BillGenerationPanel />
+        </TabsContent>
+
         <TabsContent value="receipts-printers">
           <div className="pb-6 max-w-6xl space-y-6">
             <div className="space-y-6">

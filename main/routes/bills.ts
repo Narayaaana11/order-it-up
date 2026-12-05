@@ -1828,7 +1828,10 @@ function preparePaymentBatch(
     const configured = payment.method === 'custom'
       ? db.prepare('SELECT id, name FROM payment_methods WHERE id = ? AND is_active = 1').get(payment.payment_method_id) as any
       : db.prepare('SELECT id, name FROM payment_methods WHERE lower(name) = lower(?) AND is_active = 1').get(payment.method) as any;
-    if (!configured) throw Object.assign(new Error(`Unsupported or inactive custom payment method at line ${index + 1}`), { statusCode: 400 });
+    if (!configured) {
+      if (payment.method.toLowerCase() === 'upi') return payment;
+      throw Object.assign(new Error(`Unsupported or inactive custom payment method at line ${index + 1}`), { statusCode: 400 });
+    }
     return { ...payment, method: configured.name, payment_method_id: Number(configured.id) };
   });
   const requestedCustomerId = bodyCustomerId === undefined || bodyCustomerId === null || bodyCustomerId === ''
@@ -2421,6 +2424,79 @@ router.get('/:id/print-history', requireRole(...ROLE_ACCESS.ownerManagerCashier)
     res.status(500).json({ error: "Internal server error" });
   }
 });
+
+const qrSlipIntents = new Map<string, { amount: number; status: 'pending' | 'paid' | 'failed'; createdAt: number; paidAt?: string }>();
+
+// POST /api/bills/qr-slip - Create a pay-first QR slip intent for Pre-Order flow
+router.post('/qr-slip', requireRole(...ROLE_ACCESS.ownerManagerCashier), asyncHandler(async (req: Request, res: Response) => {
+  const amount = Number(req.body?.amount || 0);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Valid positive amount is required' });
+  }
+
+  const intentId = `QR-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const businessName = getSettingValue('business_name') || 'Order It Up';
+  const vpa = (getSettingValue('upi_id') || getSettingValue('upi_vpa') || 'orderitup@icici').trim();
+  const cleanMerchantName = businessName.replace(/[^a-zA-Z0-9 ]/g, '').trim() || 'Restaurant';
+  const upiUri = generateUpiUri({
+    vpa,
+    merchantName: cleanMerchantName,
+    amount: amount.toFixed(2),
+    billNumber: intentId,
+    note: `Pre-Order ${intentId}`,
+    tr: intentId,
+  });
+
+  const qrDataUrl = await QRCode.toDataURL(upiUri, {
+    width: 280,
+    margin: 1,
+    color: { dark: '#0f172a', light: '#ffffff' },
+    errorCorrectionLevel: 'M',
+  });
+
+  qrSlipIntents.set(intentId, { amount, status: 'pending', createdAt: Date.now() });
+
+  res.json({
+    ok: true,
+    intent_id: intentId,
+    amount,
+    vpa,
+    upi_uri: upiUri,
+    qr_data_url: qrDataUrl,
+    status: 'pending',
+  });
+}));
+
+// GET /api/bills/qr-slip/:intentId/status - Poll payment gateway status for QR slip
+router.get('/qr-slip/:intentId/status', requireRole(...ROLE_ACCESS.ownerManagerCashier), asyncHandler(async (req: Request, res: Response) => {
+  const intentId = String(req.params.intentId || '');
+  const entry = qrSlipIntents.get(intentId);
+  if (!entry) {
+    return res.status(404).json({ error: 'QR slip intent not found' });
+  }
+
+  res.json({
+    ok: true,
+    intent_id: intentId,
+    amount: entry.amount,
+    status: entry.status,
+    is_paid: entry.status === 'paid',
+    paid_at: entry.paidAt || null,
+  });
+}));
+
+// POST /api/bills/qr-slip/:intentId/confirm - Mark QR slip paid (webhook/manual/offline confirmation)
+router.post('/qr-slip/:intentId/confirm', requireRole(...ROLE_ACCESS.ownerManagerCashier), asyncHandler(async (req: Request, res: Response) => {
+  const intentId = String(req.params.intentId || '');
+  const entry = qrSlipIntents.get(intentId);
+  if (!entry) {
+    return res.status(404).json({ error: 'QR slip intent not found' });
+  }
+
+  entry.status = 'paid';
+  entry.paidAt = now();
+  res.json({ ok: true, intent_id: intentId, status: 'paid', paid_at: entry.paidAt });
+}));
 
 // GET /api/bills/:id/upi-qr - Dynamic UPI QR code generator for bill
 router.get('/:id/upi-qr', requireRole(...ROLE_ACCESS.ownerManagerCashier), asyncHandler(async (req: Request, res: Response) => {

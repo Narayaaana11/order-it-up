@@ -11,6 +11,8 @@ export type PaperSize = 'thermal58' | 'thermal80';
 export type PrinterPrintMode = 'escpos' | 'browser';
 export type CoreBillTemplate = 'classic' | 'compact';
 export type BillTemplate = CoreBillTemplate | (string & {});
+export type PreorderFlowMode = 'direct' | 'qr_slip_auto';
+export type PlaceOrderPrintMode = 'kot_only' | 'bill_only' | 'both' | 'none';
 
 export interface PosSettingsState {
   showProductImages: boolean;
@@ -18,7 +20,12 @@ export interface PosSettingsState {
   // Auto-advances phone to name when typed digits form a valid number.
   enforcePhoneLength: boolean;
   billingType: 'postpaid' | 'prepaid';
+  preorderFlowMode: PreorderFlowMode;
+  placeOrderPrintMode: PlaceOrderPrintMode;
+  kotPrintCopies: number;
+  billPrintCopies: number;
   tablesRequired: boolean;
+  billShowPaymentQr: boolean;
   // UI language synced from tenant on auth load with browser default fallback.
   language: Language;
   // Printer settings
@@ -86,7 +93,12 @@ export interface PosSettingsState {
   setBillShowCustomerPhone: (v: boolean) => void;
   setBillShowTableNumber: (v: boolean) => void;
   setBillingType: (v: 'postpaid' | 'prepaid') => void;
+  setPreorderFlowMode: (mode: PreorderFlowMode) => void;
+  setPlaceOrderPrintMode: (mode: PlaceOrderPrintMode) => void;
+  setKotPrintCopies: (copies: number) => void;
+  setBillPrintCopies: (copies: number) => void;
   setTablesRequired: (v: boolean) => void;
+  setBillShowPaymentQr: (v: boolean) => void;
   setPrinterUseUnicode: (v: boolean) => void;
   setPrinterArabicShaping: (v: boolean) => void;
   setPrinterTrimDecimals: (v: boolean) => void;
@@ -104,14 +116,19 @@ export const usePosSettingsStore = create<PosSettingsState>()(
       customerMandatory: false,
       enforcePhoneLength: false,
       billingType: 'postpaid',
-      tablesRequired: true,
+      preorderFlowMode: 'direct',
+      placeOrderPrintMode: 'kot_only',
+      kotPrintCopies: 1,
+      billPrintCopies: 1,
+      tablesRequired: false,
+      billShowPaymentQr: true,
       language: 'en',
       // Printer defaults
       printerPaperSize: 'thermal58',
       printerEnabled: false,
       printerPrintMode: 'escpos',
       autoPrintKot: false,
-      autoPrintBill: false,
+      autoPrintBill: true,
       whatsappShareEnabled: true,
       // Web print defaults
       defaultPrintMode: 'thermal',
@@ -169,7 +186,12 @@ export const usePosSettingsStore = create<PosSettingsState>()(
       setBillShowCustomerPhone: (v) => set({ billShowCustomerPhone: v }),
       setBillShowTableNumber: (v) => set({ billShowTableNumber: v }),
       setBillingType: (v) => set({ billingType: v }),
+      setPreorderFlowMode: (mode) => set({ preorderFlowMode: mode }),
+      setPlaceOrderPrintMode: (mode) => set({ placeOrderPrintMode: mode }),
+      setKotPrintCopies: (copies) => set({ kotPrintCopies: Math.min(3, Math.max(1, Math.trunc(copies) || 1)) }),
+      setBillPrintCopies: (copies) => set({ billPrintCopies: Math.min(3, Math.max(1, Math.trunc(copies) || 1)) }),
       setTablesRequired: (v) => set({ tablesRequired: v }),
+      setBillShowPaymentQr: (v) => set({ billShowPaymentQr: v }),
       setPrinterUseUnicode: (v) => set({ printerUseUnicode: v }),
       setPrinterArabicShaping: (v) => set({ printerArabicShaping: v }),
       setPrinterTrimDecimals: (v) => set({ printerTrimDecimals: v }),

@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import axios from 'axios';
+import api from '@/lib/api';
+import toast from 'react-hot-toast';
 import {
   Search,
   Star,
@@ -49,17 +51,27 @@ interface TrayItem {
 
 function SwiggyMenuContent() {
   const searchParams = useSearchParams();
-  const tableParam = searchParams.get('table') || searchParams.get('tableId') || '';
+  const queryTableParam = searchParams.get('table') || searchParams.get('tableId') || '';
+  const [tableParam] = useState(() => {
+    if (queryTableParam) return queryTableParam;
+    if (typeof window !== 'undefined') {
+      const fromQrPath = window.location.pathname.split('/qr/')[1]?.replace(/\/$/, '');
+      if (fromQrPath) return decodeURIComponent(fromQrPath);
+    }
+    return '';
+  });
   const queryToken = searchParams.get('token') || searchParams.get('table_token') || '';
   const [hashToken, setHashToken] = useState('');
+  const [qrTokenReady, setQrTokenReady] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.hash.slice(1));
     const tokenFromHash = params.get('token') || params.get('table_token') || '';
-    if (tokenFromHash) {
-      Promise.resolve().then(() => setHashToken(tokenFromHash));
-    }
+    Promise.resolve().then(() => {
+      if (tokenFromHash) setHashToken(tokenFromHash);
+      setQrTokenReady(true);
+    });
   }, []);
 
   const getAiAuth = () => {
@@ -294,10 +306,17 @@ function SwiggyMenuContent() {
 
   // Attempt fetching live items from local POS backend, fallback to curated dataset
   useEffect(() => {
+    if (!qrTokenReady) return;
+    const activeToken = hashToken || queryToken;
     async function loadBackendMenu() {
       try {
-        const url = tableParam ? `/api/qr/menu?table_id=${encodeURIComponent(tableParam)}` : '/api/qr/menu';
-        const res = await axios.get(url, { timeout: 3000 });
+        const url = tableParam ? `/qr/menu?table_id=${encodeURIComponent(tableParam)}` : '/qr/menu';
+        const res = await api.get(
+          url,
+          tableParam && activeToken
+            ? { headers: { Authorization: `Bearer ${activeToken}` }, timeout: 5000 }
+            : { timeout: 5000 },
+        );
         if (res.data?.ok && res.data?.products?.length > 0) {
           if (res.data.restaurant?.name) setRestaurantName(res.data.restaurant.name);
           // Enrich backend products with rating and review count if missing
@@ -328,7 +347,7 @@ function SwiggyMenuContent() {
       }
     }
     loadBackendMenu();
-  }, [tableParam]);
+  }, [tableParam, hashToken, queryToken, qrTokenReady]);
 
   // Filtered Items calculation
   const filteredItems = useMemo(() => {
@@ -494,17 +513,23 @@ function SwiggyMenuContent() {
 
   // Place order directly
   const handleSendOrder = async () => {
+    const activeToken = hashToken || queryToken;
     try {
       if (tableParam) {
-        await axios.post('/api/qr/order', {
-          table_id: tableParam,
-          items: tray.map((t) => ({
-            product_id: t.item.id,
-            quantity: t.quantity,
-            special_instructions: t.specialNote,
-            addons: t.selectedAddons.map((a) => a.id),
-          })),
-        });
+        await api.post(
+          '/qr/order',
+          {
+            table_id: tableParam,
+            notes: 'Placed via Mobile QR',
+            items: tray.map((t) => ({
+              product_id: t.item.id,
+              quantity: t.quantity,
+              special_instructions: t.specialNote,
+              addons: t.selectedAddons.map((a) => a.id),
+            })),
+          },
+          activeToken ? { headers: { Authorization: `Bearer ${activeToken}` } } : undefined,
+        );
       }
       setOrderSent(true);
       setTimeout(() => {
@@ -512,14 +537,11 @@ function SwiggyMenuContent() {
         setTrayDrawerOpen(false);
         setTray([]);
       }, 3500);
-    } catch {
-      // Fallback display success confirmation for the customer
-      setOrderSent(true);
-      setTimeout(() => {
-        setOrderSent(false);
-        setTrayDrawerOpen(false);
-        setTray([]);
-      }, 3500);
+    } catch (err: unknown) {
+      const msg = axios.isAxiosError(err)
+        ? err.response?.data?.error || err.message
+        : 'Could not place order. Please ask staff for assistance.';
+      toast.error(msg);
     }
   };
 

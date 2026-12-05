@@ -169,6 +169,7 @@ export const usePrinterStore = create<PrinterState>()(
             billTaxRegistrationNumber, billAddress, billPhone, billFooterMessage,
             billShowName, billShowAddress, billShowPhone, billShowTaxId,
             billShowTaxBreakdown, billShowCustomerName, billShowCustomerPhone, billShowTableNumber,
+            billShowPaymentQr,
             printerPaperSize,
             printerUseUnicode,
             printerArabicShaping,
@@ -198,6 +199,7 @@ export const usePrinterStore = create<PrinterState>()(
               showCustomerName: billShowCustomerName,
               showCustomerPhone: billShowCustomerPhone,
               showTableNumber: billShowTableNumber,
+              showUpiQr: billShowPaymentQr,
               useUnicode: printerUseUnicode,
               isReprint,
               trimDecimals: printerTrimDecimals,
@@ -346,6 +348,7 @@ export const usePrinterStore = create<PrinterState>()(
             billTaxRegistrationNumber, billAddress, billPhone, billFooterMessage,
             billShowName, billShowAddress, billShowPhone, billShowTaxId,
             billShowTaxBreakdown, billShowCustomerName, billShowCustomerPhone, billShowTableNumber,
+            billShowPaymentQr,
           } = usePosSettingsStore.getState();
           const configuredPaperWidth: PaperWidth = printerPaperSize === 'thermal80' ? 80 : 58;
           const languages = opts?.language
@@ -378,6 +381,7 @@ export const usePrinterStore = create<PrinterState>()(
               showCustomerName: billShowCustomerName,
               showCustomerPhone: billShowCustomerPhone,
               showTableNumber: billShowTableNumber,
+              showUpiQr: billShowPaymentQr,
               useUnicode: printerUseUnicode,
               trimDecimals: printerTrimDecimals,
             });

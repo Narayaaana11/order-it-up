@@ -1,0 +1,2 @@
+/:restaurant/:table /qr/ 200
+/:restaurant/:table/ /qr/ 200

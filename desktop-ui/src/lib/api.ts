@@ -66,7 +66,8 @@ export function getApiBaseUrl(): string {
     isElectronEnvironment() ||
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1' ||
-    window.location.hostname.endsWith('.local')
+    window.location.hostname.endsWith('.local') ||
+    window.location.protocol === 'http:'
   ) {
     return `${window.location.origin}/api`;
   }

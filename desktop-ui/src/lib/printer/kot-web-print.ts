@@ -128,31 +128,40 @@ export function generateKotHtml(
 
   const itemRows = items.length > 0
     ? items.map((item) => `
-        <div style="margin:${padding} 0;">
-          <div style="font-weight:bold;">${escapeHtml(item.quantity)}x ${directionalValue(item.name, base)}</div>
+        <div style="margin:${padding} 0;padding-bottom:4px;">
+          <div style="font-weight:800;font-size:${paperWidth === 58 ? '12px' : '14px'};line-height:1.3;">
+            <span style="margin-inline-end:6px;">${escapeHtml(item.quantity)}x</span>${directionalValue(item.name, base)}
+          </div>
           ${item.addons.map((addon) => {
             const qty = ('quantity' in addon && typeof addon.quantity === 'number' && addon.quantity) || 1;
             const suffix = qty > 1 ? ` x${qty}` : '';
-            return `<div style="padding-inline-start:1em;">+ ${escapeHtml(addon.name)}${escapeHtml(suffix)}</div>`;
+            return `<div style="padding-inline-start:1.25em;font-size:${paperWidth === 58 ? '10px' : '11px'};color:#334155;margin-top:2px;">&#8627; ${escapeHtml(addon.name)}${escapeHtml(suffix)}</div>`;
           }).join('')}
-          ${item.specialInstructions ? `<div style="padding-inline-start:1em;font-style:italic;">&gt;&gt; ${directionalValue(item.specialInstructions, base)}</div>` : ''}
+          ${item.specialInstructions ? `<div style="padding-inline-start:1.25em;font-size:${paperWidth === 58 ? '10px' : '11px'};font-style:italic;color:#334155;margin-top:2px;">&#8627; ${directionalValue(item.specialInstructions, base)}</div>` : ''}
         </div>
       `).join('')
     : `<div style="margin:${padding} 0;">${escapeHtml(tr('print.kot.noPendingItems'))}</div>`;
 
+  const badgeParts = [orderType, order.table?.name ? `${labelWithoutPlaceholder(tr('pos.tableLabel'))} ${order.table.name}` : ''].filter(Boolean);
+
   return `
-    <div class="kot-container" dir="${base}" style="width:100%;max-width:${paperWidthCss};min-width:0;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word;text-align:start;padding:${padding};font-family:'Courier New',monospace;font-size:${fontSize};">
-      <h2 style="margin:0 0 ${padding} 0;font-size:${paperWidth === 58 ? '14px' : '16px'};text-align:center;">${escapeHtml(tr('print.kot.banner'))}</h2>
-      ${stationName ? `<p style="margin:2px 0;">${escapeHtml(tr('print.kot.station'))}: ${directionalValue(directionalText(stationName, base), base)}</p>` : ''}
-      <p style="margin:2px 0;font-weight:bold;">${formatOrderNumberLabel(tr('pos.orderNumber'), orderNumber, base)}</p>
-      ${order.table?.name ? `<p style="margin:2px 0;">${escapeHtml(labelWithoutPlaceholder(tr('pos.tableLabel')))}: ${directionalValue(directionalText(String(order.table.name), base), base)}</p>` : ''}
-      ${orderType ? `<p style="margin:2px 0;">${escapeHtml(tr('print.kot.type'))}: ${escapeHtml(orderType)}</p>` : ''}
-      ${order.customer?.name ? `<p style="margin:2px 0;">${escapeHtml(tr('pos.customer'))}: ${directionalValue(directionalText(String(order.customer.name), base), base)}</p>` : ''}
-      <p style="margin:2px 0;">${escapeHtml(`${tr('print.time')}: ${formatTime(createdAt, locale, timezone ? { timeZone: timezone } : undefined)}`)}</p>
-      <hr style="border:1px dashed #000;margin:${padding} 0;">
+    <div class="kot-container" dir="${base}" style="width:100%;max-width:${paperWidthCss};min-width:0;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word;text-align:start;padding:${padding};font-family:'JetBrains Mono','Courier New',monospace;font-size:${fontSize};color:#0f172a;">
+      <div style="text-align:center;border-bottom:2px dashed #334155;padding-bottom:6px;margin-bottom:6px;">
+        ${stationName ? `<div style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#475569;font-weight:700;">${directionalValue(directionalText(stationName, base), base)} &bull; ${paperWidth}MM</div>` : ''}
+        <h2 style="margin:2px 0 4px 0;font-size:${paperWidth === 58 ? '16px' : '20px'};font-weight:900;letter-spacing:-0.3px;">${escapeHtml(tr('print.kot.banner'))}</h2>
+        ${badgeParts.length > 0 ? `<div style="display:inline-block;padding:2px 8px;border-radius:999px;background:#fff3e8;border:1px solid #fdba74;font-size:10px;font-weight:700;color:#9a3412;">${escapeHtml(badgeParts.join(' • '))}</div>` : ''}
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:#475569;margin-bottom:4px;">
+        <span style="font-weight:700;color:#0f172a;">${formatOrderNumberLabel(tr('pos.orderNumber'), orderNumber, base)}</span>
+        <span>${escapeHtml(formatTime(createdAt, locale, timezone ? { timeZone: timezone } : undefined))}</span>
+      </div>
+      ${order.customer?.name ? `<p style="margin:2px 0;font-size:10px;color:#334155;">${escapeHtml(tr('pos.customer'))}: ${directionalValue(directionalText(String(order.customer.name), base), base)}</p>` : ''}
+      <hr style="border:none;border-top:1px dashed #94a3b8;margin:${padding} 0;">
       ${itemRows}
-      <hr style="border:1px dashed #000;margin:${padding} 0;">
-      <p style="margin:2px 0;text-align:center;">${escapeHtml(`--- ${tr('print.kot.end')} ---`)}</p>
+      <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #dec1b2;text-align:center;">
+        <p style="margin:0;font-size:10px;color:#574237;">${escapeHtml(`*** ${tr('print.kot.end')} ***`)}</p>
+        <p style="margin:6px 0 0 0;font-size:15px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#1b1c1c;">ORDER IT UP</p>
+      </div>
     </div>
   `;
 }

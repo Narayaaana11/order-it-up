@@ -123,6 +123,7 @@ export function getPopupWindowOptions(isBlank: boolean): BrowserWindowConstructo
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: false,
     },
   };
 }
@@ -135,6 +136,7 @@ export function getKdsWindowOptions(): BrowserWindowConstructorOptions {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: false,
     },
   };
 }

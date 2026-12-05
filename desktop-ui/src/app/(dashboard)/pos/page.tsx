@@ -259,14 +259,17 @@ export default function POSPage() {
   const billingIsPrepaid = billingType === 'prepaid';
   const shouldTakePaymentNow = billingIsPrepaid;
 
-  const printKotIfEnabled = async (order: Order) => {
+  const printKotIfEnabled = async (order: Order, force = false) => {
     // Master kot_printing_enabled check gates both manual and automatic prints.
     if (!kotPrintingEnabled) return;
-    if (!autoPrintKot) return;
+    if (!force && !autoPrintKot) return;
 
+    const copies = Math.min(3, Math.max(1, usePosSettingsStore.getState().kotPrintCopies || 1));
     try {
-      const printWarnings = await printKot(order, order.items ? { items: order.items } : undefined);
-      showPrintWarningsToast(printWarnings);
+      for (let copy = 0; copy < copies; copy += 1) {
+        const printWarnings = await printKot(order, order.items ? { items: order.items } : undefined);
+        if (copy === 0) showPrintWarningsToast(printWarnings);
+      }
     } catch (err) {
       console.error('[POS] KOT print failed:', err);
       const msg = err instanceof Error ? err.message : 'print failed';
@@ -399,9 +402,12 @@ export default function POSPage() {
     if (!currentTenant) return;
     if (!force && !autoPrintBill) return;
 
+    const copies = Math.min(3, Math.max(1, usePosSettingsStore.getState().billPrintCopies || 1));
     try {
-      const printWarnings = await printBill(bill, currentTenant);
-      showPrintWarningsToast(printWarnings);
+      for (let copy = 0; copy < copies; copy += 1) {
+        const printWarnings = await printBill(bill, currentTenant);
+        if (copy === 0) showPrintWarningsToast(printWarnings);
+      }
     } catch (err) {
       // Non-fatal: print failure should not block the checkout flow.
       const msg = err instanceof Error ? err.message : 'print failed';
@@ -473,11 +479,51 @@ export default function POSPage() {
         const settingsRes = await api.get('/settings/business');
         const d = settingsRes.data;
         setBillingType(d.billing_type === 'prepaid' ? 'prepaid' : 'postpaid');
-        const isTablesRequired = typeof d.tables_required === 'boolean' ? d.tables_required : true;
+        const isTablesRequired = typeof d.tables_required === 'boolean' ? d.tables_required : false;
         setTablesRequired(isTablesRequired);
 
-        api.get('/settings/kot_printing_enabled')
-          .then((res) => setKotPrintingEnabled(res.data.setting?.value !== 'false'))
+        api.get('/settings')
+          .then((res) => {
+            const s = res.data?.settings || {};
+            const store = usePosSettingsStore.getState();
+            if (s.kot_printing_enabled !== undefined) {
+              setKotPrintingEnabled(s.kot_printing_enabled !== 'false');
+            }
+            if (s.auto_print_kot !== undefined) {
+              store.setAutoPrintKot(s.auto_print_kot === 'true');
+            }
+            if (s.auto_print_bill !== undefined) {
+              store.setAutoPrintBill(s.auto_print_bill !== 'false');
+            }
+            if (s.preorder_flow_mode === 'direct' || s.preorder_flow_mode === 'qr_slip_auto') {
+              store.setPreorderFlowMode(s.preorder_flow_mode);
+            }
+            if (
+              s.place_order_print_mode === 'kot_only'
+              || s.place_order_print_mode === 'bill_only'
+              || s.place_order_print_mode === 'both'
+              || s.place_order_print_mode === 'none'
+            ) {
+              store.setPlaceOrderPrintMode(s.place_order_print_mode);
+            }
+            if (s.kot_print_copies !== undefined) {
+              store.setKotPrintCopies(Number(s.kot_print_copies) || 1);
+            }
+            if (s.bill_print_copies !== undefined) {
+              store.setBillPrintCopies(Number(s.bill_print_copies) || 1);
+            }
+            if (s.bill_show_payment_qr !== undefined) {
+              store.setBillShowPaymentQr(s.bill_show_payment_qr !== 'false');
+            }
+            if (s.bill_template) {
+              store.setBillTemplate(s.bill_template);
+            }
+            if (s.paper_size === '58mm' || s.paper_size === 'thermal58') {
+              store.setPrinterPaperSize('thermal58');
+            } else if (s.paper_size === '80mm' || s.paper_size === 'thermal80') {
+              store.setPrinterPaperSize('thermal80');
+            }
+          })
           .catch(() => {});
 
         // 2. Fetch other menu data
@@ -662,7 +708,24 @@ export default function POSPage() {
       setMobileCartOpen(false);
       await refreshTables();
 
-      await printKotIfEnabled(orderForKot);
+      const { placeOrderPrintMode, kotPrintingEnabled: ktEnabled } = usePosSettingsStore.getState();
+      const shouldPrintKotOnOrder = ktEnabled && (placeOrderPrintMode === 'kot_only' || placeOrderPrintMode === 'both');
+      const shouldPrintBillOnOrder = placeOrderPrintMode === 'bill_only' || placeOrderPrintMode === 'both';
+
+      if (shouldPrintKotOnOrder) {
+        await printKotIfEnabled(orderForKot, true);
+      }
+
+      if (shouldPrintBillOnOrder) {
+        try {
+          const { data: generatedBillData } = await api.post('/bills/generate', { order_id: orderForKot.id });
+          if (generatedBillData?.bill) {
+            await printBillForTenant(generatedBillData.bill, true);
+          }
+        } catch (billErr) {
+          console.error('Auto-bill generation/print failed on Place Order', billErr);
+        }
+      }
     } catch {
       toast.error(t('placeOrderFailed'));
     } finally {
@@ -1171,7 +1234,7 @@ export default function POSPage() {
         </div>
 
         {/* Desktop Cart — always open, hidden on mobile */}
-        <div className="hidden md:flex md:w-[340px] xl:w-[400px] md:shrink-0 h-full border-l border-border bg-card">
+        <div className="hidden md:flex md:w-[300px] xl:w-[340px] md:shrink-0 h-full min-h-0 border-l border-border bg-card">
           <CartPanel {...cartPanelProps} />
         </div>
       </div>

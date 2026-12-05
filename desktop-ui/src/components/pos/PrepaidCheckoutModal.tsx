@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { X, Sparkles, ArrowLeftRight, CheckCircle2, Percent, Wallet, ChevronDown, Banknote, QrCode } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { X, Sparkles, ArrowLeftRight, CheckCircle2, Percent, Wallet, ChevronDown, Banknote, QrCode, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import api from '@/lib/api';
 import { useCartStore } from '@/store/cart';
 import { useAuthStore } from '@/store/auth';
+import { usePosSettingsStore } from '@/store/pos-settings';
 import { useTaxPreview } from '@/hooks/use-tax-preview';
 import { useTranslations, type AppConfig } from 'use-intl';
 import TaxBreakdown from '@/components/pos/TaxBreakdown';
@@ -99,7 +100,18 @@ export default function PrepaidCheckoutModal({ currency: _currency, onClose, onC
   const [walletLoadFailed, setWalletLoadFailed] = useState(false);
   const [walletAmount, setWalletAmount] = useState('');
   const [processing, setProcessing] = useState(false);
-  const [selectedMethod, setSelectedMethod] = useState<'cash' | 'upi'>('cash');
+  const preorderFlowMode = usePosSettingsStore((s) => s.preorderFlowMode);
+  const [selectedMethod, setSelectedMethod] = useState<'cash' | 'upi'>(
+    preorderFlowMode === 'qr_slip_auto' ? 'upi' : 'cash',
+  );
+  const [qrSlip, setQrSlip] = useState<{
+    intent_id: string;
+    qr_data_url: string;
+    amount: number;
+    status: string;
+  } | null>(null);
+  const [qrLoading, setQrLoading] = useState(false);
+  const qrAutoConfirmedRef = useRef(false);
 
   // Discount state (applied to the order once checkout is confirmed)
   const [discountOpen, setDiscountOpen] = useState(false);
@@ -240,6 +252,47 @@ export default function PrepaidCheckoutModal({ currency: _currency, onClose, onC
 
   const hasCash = selectedMethod === 'cash';
   const change = 0;
+
+  useEffect(() => {
+    if (preorderFlowMode !== 'qr_slip_auto' || selectedMethod !== 'upi' || !preview || preview.total <= 0) {
+      return;
+    }
+    let cancelled = false;
+    qrAutoConfirmedRef.current = false;
+    setQrLoading(true);
+    api
+      .post('/bills/qr-slip', { amount: preview.total })
+      .then((res) => {
+        if (!cancelled && res.data?.qr_data_url) {
+          setQrSlip(res.data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setQrLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [preorderFlowMode, selectedMethod, preview?.total]);
+
+  useEffect(() => {
+    if (!qrSlip?.intent_id || qrSlip.status === 'paid') return;
+    const timer = setInterval(() => {
+      api
+        .get(`/bills/qr-slip/${qrSlip.intent_id}/status`)
+        .then((res) => {
+          if (res.data?.is_paid && !qrAutoConfirmedRef.current) {
+            qrAutoConfirmedRef.current = true;
+            setQrSlip((prev) => (prev ? { ...prev, status: 'paid' } : prev));
+            toast.success('Payment confirmed! Generating Bill & KT...');
+            onConfirm([{ method: 'upi', amount: qrSlip.amount }], 0, previewDiscount);
+          }
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [qrSlip?.intent_id, qrSlip?.status, qrSlip?.amount, onConfirm, previewDiscount]);
 
   const activeAmountValue = amountTarget?.kind === 'payment'
     ? payments[amountTarget.index]?.amount || ''
@@ -496,6 +549,44 @@ export default function PrepaidCheckoutModal({ currency: _currency, onClose, onC
               <span className="text-base">{t(BUILT_IN_PAYMENT_KEYS.upi)}</span>
             </button>
           </div>
+
+          {preorderFlowMode === 'qr_slip_auto' && selectedMethod === 'upi' && (
+            <div className="rounded-xl border border-border bg-muted/20 p-4 text-center space-y-3">
+              {qrLoading ? (
+                <div className="py-6 flex flex-col items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="w-5 h-5 animate-spin text-brand" />
+                  <span>Generating Payment QR Slip...</span>
+                </div>
+              ) : qrSlip ? (
+                <>
+                  <div className="text-xs font-semibold text-foreground">
+                    Pay-First QR Slip &bull; {currencyFmt(qrSlip.amount)}
+                  </div>
+                  <img
+                    src={qrSlip.qr_data_url}
+                    alt="Payment QR Slip"
+                    className="mx-auto w-40 h-40 rounded-lg border border-border bg-white p-1.5"
+                  />
+                  <div className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>Checking payment gateway automatically...</span>
+                  </div>
+                  <div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        api.post(`/bills/qr-slip/${qrSlip.intent_id}/confirm`).catch(() => {});
+                      }}
+                    >
+                      Mark Paid (Manual / Offline)
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          )}
 
           {/* Loyalty Wallet Section */}
           {loyaltySettings?.loyalty_enabled && customer && walletBalance !== null && (

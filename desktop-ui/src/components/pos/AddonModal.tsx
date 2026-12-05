@@ -111,7 +111,7 @@ export default function AddonModal({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-card rounded-2xl w-full max-w-lg max-h-[92vh] flex flex-col">
+      <div className="bg-card rounded-2xl w-full max-w-md max-h-[85vh] flex flex-col">
         <div className="flex justify-between items-center p-5 border-b border-border">
           <div>
             <h2 className="text-lg font-bold text-foreground">{product.name}</h2>

@@ -131,7 +131,6 @@ export default function AppSidebar() {
     if (item.href === '/tablet-pos' && isElectron) return false;
     // The waiter floor station is a mobile/tablet surface, not the desktop shell.
     if (item.href === '/tablet-waiter' && isElectron) return false;
-    if (item.href === '/tables' && !tablesRequired) return false;
     // Hide KDS settings navigation when KDS is disabled.
     if (item.href === '/settings?tab=kds' && !kdsEnabled) return false;
     // WhatsApp integration not enabled on this tenant → hide the nav entry.
@@ -145,7 +144,7 @@ export default function AppSidebar() {
     if (!currentTenant) return;
     api.get('/settings/business')
       .then((res) => {
-        setTablesRequired(typeof res.data.tables_required === 'boolean' ? res.data.tables_required : true);
+        setTablesRequired(typeof res.data.tables_required === 'boolean' ? res.data.tables_required : false);
       })
       .catch(() => { });
     api.get('/settings/kds_enabled')

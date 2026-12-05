@@ -92,6 +92,9 @@ const OPTIONAL_SETTING_DEFAULTS: Record<string, string> = {
   calendar: 'locale',
   // Returns 'system' if not yet explicitly saved by the user.
   theme_mode: 'system',
+  place_order_print_mode: 'kot_only',
+  kot_print_copies: '1',
+  bill_print_copies: '1',
 };
 
 function maskSetting(key: string, value: string): string {
@@ -175,7 +178,7 @@ function businessShape(s: Record<string, string>) {
     business_phone: s.business_phone || '',
     instagram_handle: s.instagram_handle || '',
     billing_type: s.billing_type || 'postpaid',
-    tables_required: s.tables_required !== 'false',
+    tables_required: s.tables_required === 'true',
     tax_registered: s.tax_registered === 'true' || s.tax_registered === '1',
     bill_show_name: s.bill_show_name !== 'false',
     bill_show_address: s.bill_show_address !== 'false',
@@ -883,7 +886,8 @@ const ALLOWED_WILDCARD_KEYS = new Set([
   'cash_drawer_pulse_enabled', 'cash_drawer_pulse_methods',
   'telemetry_enabled',
   'diagnostics_consent',
-  'kds_enabled', 'server_app_enabled', 'kot_printing_enabled',
+  'kds_enabled', 'server_app_enabled', 'kot_printing_enabled', 'auto_print_bill', 'auto_print_kot', 'preorder_flow_mode', 'bill_show_payment_qr',
+  'place_order_print_mode', 'kot_print_copies', 'bill_print_copies',
   'split_checks_enabled',
   BILL_LANGUAGE_POLICY_KEY, KOT_LANGUAGE_POLICY_KEY, Z_REPORT_LANGUAGE_POLICY_KEY,
   'currency_display', 'number_digits', 'calendar',
@@ -1078,6 +1082,15 @@ router.put('/:key', settingsWriteRateLimit, requireRole(...ROLE_ACCESS.ownerMana
     }
     if (req.params.key === 'theme_mode' && !isThemeMode(value)) {
       return res.status(400).json({ error: 'Invalid theme_mode value' });
+    }
+    if (req.params.key === 'place_order_print_mode' && !['kot_only', 'bill_only', 'both', 'none'].includes(String(value))) {
+      return res.status(400).json({ error: 'Invalid place_order_print_mode value' });
+    }
+    if (req.params.key === 'kot_print_copies' || req.params.key === 'bill_print_copies') {
+      const copies = Number(value);
+      if (!Number.isInteger(copies) || copies < 1 || copies > 3) {
+        return res.status(400).json({ error: `${req.params.key} must be an integer between 1 and 3` });
+      }
     }
     let valueToPersist: unknown = value;
     if (req.params.key === 'currency') {

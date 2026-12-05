@@ -401,13 +401,12 @@ router.get('/tables/:id/code', requireRole(...ROLE_ACCESS.ownerManager), asyncHa
   );
   const tableSlug = encodeURIComponent(String(table.number || table.id));
 
-  // Determine base URL: prioritize configured cloud landing url, fallback to request origin
+  // Determine base URL: prioritize configured cloud landing url, fallback to Cloudflare Pages domain
   const configuredBase = settingsMap.get('qr_base_url');
   let baseUrl: string;
   if (configuredBase && configuredBase.trim()) {
     baseUrl = configuredBase.trim().replace(/\/+$/, '');
   } else {
-    // Default to env-configured landing URL or Cloudflare Pages live landing domain
     baseUrl = (
       process.env.OIU_LANDING_URL ||
       process.env.NEXT_PUBLIC_OIU_LANDING_URL ||

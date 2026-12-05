@@ -70,17 +70,42 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
     <div className={
       isDrawer
         ? 'flex flex-col w-full'
-        : 'w-full h-full bg-card rounded-xl border border-border dark:border-border flex flex-col shadow-sm'
+        : 'w-full h-full min-h-0 overflow-hidden bg-card rounded-xl border border-border dark:border-border flex flex-col shadow-sm'
     }>
-      {/* Order Type specifics (Pax, Address, Online fields) */}
-      <div className="p-3 border-b border-border dark:border-border space-y-3 bg-muted/20">
+      {/* Top Action & Summary Header (Place Order pinned on top) */}
+      <div className="p-3 border-b border-border dark:border-border space-y-2.5 bg-muted/20 shrink-0">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-muted-foreground">
+            {t('items')}: <span className="font-semibold text-foreground tabular-nums">{cart.itemCount()}</span>
+          </span>
+          <span className="font-bold text-base text-brand tabular-nums">
+            {fmt(cart.subtotal())}
+          </span>
+        </div>
+
+        <div className="flex gap-2">
+          {canHold && (
+            <Button variant="outline" onClick={handleHold} size="sm" className="flex-1">
+              <Pause size={14} className="me-1" /> {t('holdButton')}
+            </Button>
+          )}
+          <Button
+            onClick={onPlaceOrder}
+            disabled={submitting || cart.items.length === 0}
+            className="flex-1 bg-brand hover:bg-brand-hover text-white"
+            size="default"
+          >
+            {submitting ? t('placing') : t('placeOrderButton')}
+          </Button>
+        </div>
+
         {cart.orderType === 'dine_in' && (
-          <div className="flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2 shadow-sm">
-            <div className="flex items-center gap-2 text-sm text-muted-foreground"><Users size={16} /><span>{t('pax')}</span></div>
-            <div className="flex items-center gap-2">
-              <button type="button" aria-label={t('decreasePax')} onClick={() => cart.setGuestCount(Math.max(1, cart.guestCount - 1))} className="touch-target rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"><Minus size={16} /></button>
-              <input aria-label={t('pax')} inputMode="numeric" type="number" min="1" max="99" value={cart.guestCount} onChange={(e) => cart.setGuestCount(Math.min(99, Math.max(1, Number(e.target.value) || 1)))} className="w-10 text-center text-base font-semibold border-0 outline-none bg-transparent" />
-              <button type="button" aria-label={t('increasePax')} onClick={() => cart.setGuestCount(Math.min(99, cart.guestCount + 1))} className="touch-target rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"><Plus size={16} /></button>
+          <div className="flex items-center justify-between rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-xs">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Users size={14} /><span>{t('pax')}</span></div>
+            <div className="flex items-center gap-1.5">
+              <button type="button" aria-label={t('decreasePax')} onClick={() => cart.setGuestCount(Math.max(1, cart.guestCount - 1))} className="h-7 w-7 inline-flex items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"><Minus size={14} /></button>
+              <input aria-label={t('pax')} inputMode="numeric" type="number" min="1" max="99" value={cart.guestCount} onChange={(e) => cart.setGuestCount(Math.min(99, Math.max(1, Number(e.target.value) || 1)))} className="w-8 text-center text-sm font-semibold border-0 outline-none bg-transparent tabular-nums" />
+              <button type="button" aria-label={t('increasePax')} onClick={() => cart.setGuestCount(Math.min(99, cart.guestCount + 1))} className="h-7 w-7 inline-flex items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"><Plus size={14} /></button>
             </div>
           </div>
         )}
@@ -94,14 +119,14 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
               value={cart.deliveryAddress}
               onChange={(e) => cart.setDeliveryAddress(e.target.value)}
               placeholder={t('deliveryAddress')}
-              className="flex-1 min-h-11 px-3 py-2 text-sm border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
+              className="flex-1 h-9 px-2.5 py-1.5 text-xs border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
             />
           </div>
         )}
 
         {/* Online platform + external order id — shown inline when online is selected */}
         {cart.orderType === 'online' && (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
               <Globe size={14} className="text-gray-400 shrink-0" />
               <input
@@ -109,7 +134,7 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
                 value={cart.onlinePlatform}
                 onChange={(e) => cart.setOnlinePlatform(e.target.value)}
                 placeholder={t('onlinePlatformPlaceholder')}
-                className="flex-1 min-h-11 px-3 py-2 text-sm border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
+                className="flex-1 h-9 px-2.5 py-1.5 text-xs border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
               />
             </div>
             <input
@@ -117,19 +142,19 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
               value={cart.externalOrderId}
               onChange={(e) => cart.setExternalOrderId(e.target.value)}
               placeholder={t('externalOrderIdPlaceholder')}
-              className="flex-1 min-h-11 px-3 py-2 text-sm border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
+              className="flex-1 h-9 px-2.5 py-1.5 text-xs border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
             />
           </div>
         )}
       </div>
 
       {/* Cart Items */}
-      <div className={isDrawer ? 'overflow-y-auto p-4 max-h-[40vh]' : 'flex-1 overflow-y-auto p-4'}>
+      <div className={isDrawer ? 'overflow-y-auto p-3 max-h-[40vh]' : 'flex-1 min-h-0 overflow-y-auto p-3'}>
         {/* Previously ordered items (add-items mode) */}
         {existingOrder && existingOrder.items && existingOrder.items.filter((i: OrderItem) => i.status !== 'cancelled').length > 0 && (
-          <div className="mb-3 pb-3 border-b border-dashed border-border">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{t('alreadyOrdered')}</p>
-            <div className="space-y-1.5">
+          <div className="mb-2.5 pb-2.5 border-b border-dashed border-border">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1.5">{t('alreadyOrdered')}</p>
+            <div className="space-y-1">
               {existingOrder.items.filter((i: OrderItem) => i.status !== 'cancelled').map((item: OrderItem) => (
                 <div key={item.id} className="flex justify-between items-center">
                   <span className="text-xs text-muted-foreground">{item.quantity}× {item.product_name}</span>
@@ -142,23 +167,23 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
 
         {cart.items.length === 0 ? (
           <div className={`flex flex-col items-center justify-center text-gray-400 ${existingOrder ? 'py-4' : isDrawer ? 'py-8' : 'h-full'}`}>
-            <ShoppingCart size={existingOrder ? 24 : 40} />
+            <ShoppingCart size={existingOrder ? 24 : 36} />
             <p className="mt-2 text-sm">{existingOrder ? t('addNewItemsAbove') : t('cartEmpty')}</p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2">
             {cart.items.map((item) => (
-              <div key={item.id} className="border-b border-border/60 pb-3 last:border-b-0 last:pb-0">
+              <div key={item.id} className="border-b border-border/60 pb-2 last:border-b-0 last:pb-0">
                 <div className="flex items-start gap-2">
                   <p className="min-w-0 flex-1 break-words text-sm font-medium leading-snug text-foreground">
                     {item.product.name}
                   </p>
                   <button
                     onClick={() => cart.removeItem(item.id)}
-                    className="touch-target -me-2 -mt-2 shrink-0 rounded-full text-gray-300 transition-colors hover:bg-red-50 hover:text-red-500 active:bg-red-50"
+                    className="h-6 w-6 inline-flex items-center justify-center shrink-0 rounded-full text-gray-300 transition-colors hover:bg-red-50 hover:text-red-500 active:bg-red-50"
                     aria-label={t('remove')}
                   >
-                    <Trash2 size={16} />
+                    <Trash2 size={14} />
                   </button>
                 </div>
                 <div className="min-w-0">
@@ -175,34 +200,34 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
                     <p className="text-xs text-gray-400 italic mt-0.5 break-words">{item.special_instructions}</p>
                   )}
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm text-muted-foreground">
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-muted-foreground tabular-nums">
                     {fmt(Number(item.product.price))}
                   </p>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     {onEditItem && (
                       <button
                         onClick={() => onEditItem(item)}
-                        className="touch-target shrink-0 gap-1 rounded-full bg-amber-100 px-3 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-200 active:bg-amber-200"
+                        className="h-7 px-2 inline-flex items-center shrink-0 gap-1 rounded-full bg-amber-100 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-200 active:bg-amber-200"
                       >
-                        <SquarePen size={12} />
+                        <SquarePen size={11} />
                         {tCommon('edit')}
                       </button>
                     )}
                     <button
                       onClick={() => cart.updateQuantity(item.id, item.quantity - 1)}
-                      className="touch-target rounded-full bg-muted transition-colors hover:bg-muted/70 active:bg-muted/70"
+                      className="h-7 w-7 inline-flex items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70 active:bg-muted/70"
                       aria-label={t('remove')}
                     >
-                      <Minus size={16} />
+                      <Minus size={14} />
                     </button>
-                    <span className="w-6 text-center text-base font-semibold tabular-nums">{item.quantity}</span>
+                    <span className="w-5 text-center text-sm font-semibold tabular-nums">{item.quantity}</span>
                     <button
                       onClick={() => cart.updateQuantity(item.id, item.quantity + 1)}
-                      className="touch-target rounded-full bg-muted transition-colors hover:bg-muted/70 active:bg-muted/70"
+                      className="h-7 w-7 inline-flex items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70 active:bg-muted/70"
                       aria-label={t('addItems')}
                     >
-                      <Plus size={16} />
+                      <Plus size={14} />
                     </button>
                   </div>
                 </div>
@@ -212,48 +237,19 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
         )}
       </div>
 
-      {/* Cart Footer */}
-      <div className="p-4 border-t border-border dark:border-border">
-        {/* Order Notes */}
-        {cart.items.length > 0 && (
-          <div className="mb-3">
-            <textarea
-              value={cart.orderNotes}
-              onChange={(e) => cart.setOrderNotes(e.target.value.slice(0, 200))}
-              placeholder={t('orderNotesPlaceholder')}
-              rows={2}
-              maxLength={200}
-              className="w-full min-h-20 px-3 py-2 text-sm border border-border bg-card rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
-            />
-            <p className="text-xs text-gray-400 text-end mt-0.5">{cart.orderNotes.length}/200</p>
-          </div>
-        )}
-        <div className="flex justify-between mb-1 text-sm">
-          <span className="text-muted-foreground">{t('items')}</span>
-          <span className="font-medium">{cart.itemCount()}</span>
+      {/* Compact Order Notes Footer */}
+      {cart.items.length > 0 && (
+        <div className="p-2.5 border-t border-border dark:border-border shrink-0">
+          <textarea
+            value={cart.orderNotes}
+            onChange={(e) => cart.setOrderNotes(e.target.value.slice(0, 200))}
+            placeholder={t('orderNotesPlaceholder')}
+            rows={1}
+            maxLength={200}
+            className="w-full min-h-9 px-2.5 py-1.5 text-xs border border-border bg-card rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
+          />
         </div>
-        <div className="flex justify-between mb-4 text-lg">
-          <span className="font-semibold text-foreground">{t('subtotal')}</span>
-          <span className="font-bold text-brand">
-            {fmt(cart.subtotal())}
-          </span>
-        </div>
-        <div className="flex gap-2">
-          {canHold && (
-            <Button variant="outline" onClick={handleHold} className="flex-1">
-              <Pause size={14} className="me-1" /> {t('holdButton')}
-            </Button>
-          )}
-          <Button
-            onClick={onPlaceOrder}
-            disabled={submitting || cart.items.length === 0}
-            className="flex-1"
-            size="lg"
-          >
-            {submitting ? t('placing') : t('placeOrderButton')}
-          </Button>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

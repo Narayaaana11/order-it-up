@@ -10,7 +10,7 @@ import { SyncOutboxModal } from './SyncOutboxModal';
 import { useCartStore } from '@/store/cart';
 import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore } from '@/store/pos-settings';
-import { LayoutGrid, Maximize2, Minimize2, Search, UtensilsCrossed, Package, Truck, Globe, Vault, KeyRound, Wine, RefreshCw } from 'lucide-react';
+import { Maximize2, Minimize2, Search, UtensilsCrossed, Package, Truck, Globe, Vault, KeyRound, Wine, RefreshCw } from 'lucide-react';
 import type { Table } from '@/lib/types';
 import { useTranslations } from 'use-intl';
 import { cn } from '@/lib/utils';
@@ -42,7 +42,6 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
   const tablesRequired = usePosSettingsStore((s) => s.tablesRequired);
   const t = useTranslations('pos');
   const isRestaurant = (currentTenant?.business_type ?? 'restaurant') === 'restaurant';
-  const showTableBtn = isRestaurant && cart.orderType === 'dine_in' && tablesRequired;
 
   return (
     <div className="flex items-center gap-3 border-b bg-card shrink-0 px-4 py-2.5 shadow-sm z-10 relative">
@@ -72,24 +71,6 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
             );
           })}
       </div>
-
-      {/* Select Table */}
-      {showTableBtn && (
-        <button
-          onClick={onShowTablePicker}
-          className={cn(
-            "touch-target shrink-0 gap-1.5 px-3 text-sm rounded-lg border font-bold transition-all whitespace-nowrap shadow-sm",
-            cart.tableId
-              ? "bg-brand text-primary-foreground border-brand hover:brightness-110"
-              : "bg-amber-100/50 border-amber-300 text-amber-800 hover:bg-amber-100"
-          )}
-        >
-          <LayoutGrid size={16} />
-          {cart.tableId
-            ? t('tableLabel', { name: tables.find(t => t.id === cart.tableId)?.name || cart.tableId })
-            : t('selectTable')}
-        </button>
-      )}
 
       {/* Search */}
       <div className="relative flex-1 max-w-sm ms-auto">

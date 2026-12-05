@@ -321,6 +321,8 @@ export function generateBillHtml(
   const hasTax = (totals?.tax != null)
     || (breakdown != null && breakdown.lines.length > 0);
 
+  const is58 = paperSize === 'thermal58';
+
   return `<!DOCTYPE html>
 <html lang="${localeTag}" dir="${dir}">
 <head>
@@ -338,106 +340,106 @@ export function generateBillHtml(
   <div class="bill-container">
     ${messages?.reprintBanner ? `<div class="reprint-banner">${escapeHtml(messages.reprintBanner.primary)}</div>` : ''}
     ${messages?.onlineOrderBanner ? `<div class="online-order-banner">${escapeHtml(messages.onlineOrderBanner.label.primary)}${messages.onlineOrderBanner.platform.text ? `<div class="online-order-detail">${escapeHtml(messages.onlineOrderBanner.platform.text)}</div>` : ''}${messages.onlineOrderBanner.externalOrderId.text ? `<div class="online-order-detail">#${escapeHtml(messages.onlineOrderBanner.externalOrderId.text)}</div>` : ''}</div>` : ''}
-    <!-- Header -->
+
+    <!-- Store Header (matches Stitch 58mm / 80mm) -->
     <div class="header">
-      <div class="brand-title">ORDER IT UP</div>
-      ${header?.name ? `<h1>${escapeHtml(header.name.text)}</h1>` : (businessName || tenant.business_name ? `<h1>${escapeHtml(businessName || tenant.business_name)}</h1>` : '')}
+      ${header?.name ? `<h1>${escapeHtml(header.name.text)}</h1>` : (businessName || tenant.business_name ? `<h1>${escapeHtml(businessName || tenant.business_name)}</h1>` : '<h1>ORDER IT UP</h1>')}
       ${header?.address ? `<p>${escapeHtml(header.address.text).replace(/\n/g, '<br>')}</p>` : ''}
       ${header?.phone && header.phoneLabel ? `<p>${escapeHtml(header.phoneLabel.primary)}: ${directionalValue(header.phone, base)}</p>` : ''}
-      ${header?.taxId ? `<p>${escapeHtml(header.taxId.label.primary)}: ${directionalValue(header.taxId.value, base)}</p>` : ''}
+      ${header?.taxId ? `<p class="tax-id-line">${escapeHtml(header.taxId.label.primary)}: ${directionalValue(header.taxId.value, base)}</p>` : ''}
     </div>
-    <div class="dashed-divider">----------------------------------------</div>
 
-    <!-- Bill Details -->
+    <!-- Order Metadata -->
     <div class="bill-details">
-      <table>
-        <tr>
-          <td><strong>${escapeHtml(invoiceNumberLabel)}</strong> ${meta ? directionalValue(meta.invoiceNumber, base) : ''}</td>
-          <td class="text-end"><strong>${escapeHtml(L.date)}</strong> ${meta ? escapeHtml(formatReceiptDate(meta.timestamp.text, tenant, LANGUAGES[lang]?.locale ?? lang)) : ''}</td>
-        </tr>
-        ${meta?.table ? `<tr><td><strong>${escapeHtml(L.table)}</strong> ${escapeHtml(meta.table.name.text)}</td><td></td></tr>` : ''}
-        ${customer?.name ? `<tr><td><strong>${escapeHtml(L.customer)}</strong> ${escapeHtml(customer.name.text)}</td><td></td></tr>` : ''}
-        ${customer?.phone ? `<tr><td><strong>${escapeHtml(L.customerNo)}</strong> ${directionalValue(customer.phone, base)}</td><td></td></tr>` : ''}
-      </table>
+      <div class="meta-row">
+        <span class="text-muted">${escapeHtml(invoiceNumberLabel)}</span>
+        <span class="font-bold">${meta ? directionalValue(meta.invoiceNumber, base) : ''}</span>
+      </div>
+      ${meta?.table ? `<div class="meta-row"><span class="text-muted">${escapeHtml(L.table)}</span><span class="font-semibold">${escapeHtml(meta.table.name.text)}</span></div>` : ''}
+      <div class="meta-row">
+        <span class="text-muted">${escapeHtml(L.date)}</span>
+        <span>${meta ? escapeHtml(formatReceiptDate(meta.timestamp.text, tenant, LANGUAGES[lang]?.locale ?? lang)) : ''}</span>
+      </div>
+      ${customer?.name ? `<div class="meta-row"><span class="text-muted">${escapeHtml(L.customer)}</span><span>${escapeHtml(customer.name.text)}</span></div>` : ''}
+      ${customer?.phone ? `<div class="meta-row"><span class="text-muted">${escapeHtml(L.customerNo)}</span><span>${directionalValue(customer.phone, base)}</span></div>` : ''}
     </div>
-    <div class="dashed-divider">----------------------------------------</div>
 
-    <!-- Items Table -->
+    <!-- Items Table (58mm Compact: QTY ITEM / AMT | 80mm: ITEM / QTY / AMOUNT) -->
+    ${is58 ? `
+    <div class="items-head-58">
+      <span>${escapeHtml(itemsBlock?.header.quantity.primary ?? 'QTY')} ${escapeHtml(itemsBlock?.header.item.primary ?? 'ITEM')}</span>
+      <span>${escapeHtml(itemsBlock?.header.amount.primary ?? 'AMT')}</span>
+    </div>
+    <div class="items-list-58">
+      ${items.map(row => `
+        <div class="item-row-58">
+          <span class="item-name-58">${fmtQuantity(row.quantity)}x ${escapeHtml(row.name.text)}${row.addons.length > 0 ? ` (${row.addons.map(a => escapeHtml(a.name.text)).join(', ')})` : ''}</span>
+          <span class="num">${fmtAmount(row.amount)}</span>
+        </div>
+      `).join('')}
+    </div>
+    ` : `
     <table class="items-table">
       <thead>
         <tr>
-          <th>${escapeHtml(itemsBlock?.header.item.primary ?? '')}</th>
-          <th class="text-end">${escapeHtml(itemsBlock?.header.quantity.primary ?? '')}</th>
-          <th class="text-end">${escapeHtml(L.rate)}</th>
-          <th class="text-end">${escapeHtml(itemsBlock?.header.amount.primary ?? '')}</th>
+          <th style="width:52%">${escapeHtml(itemsBlock?.header.item.primary ?? 'ITEM')}</th>
+          <th style="width:16%;text-align:center;">${escapeHtml(itemsBlock?.header.quantity.primary ?? 'QTY')}</th>
+          <th style="width:32%" class="text-end">${escapeHtml(itemsBlock?.header.amount.primary ?? 'AMOUNT')}</th>
         </tr>
       </thead>
       <tbody>
         ${items.map(row => `
           <tr>
             <td>
-              ${escapeHtml(row.name.text)}
-              ${row.addons.length > 0 ? `<br><small class="text-muted">${row.addons.map(a => `+ ${escapeHtml(a.name.text)}${(a.quantity ?? 1) > 1 ? ` ×${escapeHtml(a.quantity)}` : ''}`).join(', ')}</small>` : ''}
-              ${row.specialInstructions ? `<br><small class="text-italic">${escapeHtml(row.specialInstructions.text)}</small>` : ''}
+              <div class="font-medium">${escapeHtml(row.name.text)}</div>
+              <div class="text-muted">@ ${fmtAmount(row.unitPrice ?? 0)}</div>
+              ${row.addons.length > 0 ? `<div class="text-muted">${row.addons.map(a => `+ ${escapeHtml(a.name.text)}${(a.quantity ?? 1) > 1 ? ` ×${escapeHtml(a.quantity)}` : ''}`).join(', ')}</div>` : ''}
+              ${row.specialInstructions ? `<div class="text-italic">${escapeHtml(row.specialInstructions.text)}</div>` : ''}
             </td>
-            <td class="text-end num">${fmtQuantity(row.quantity)}</td>
-            <td class="text-end num">${fmtAmount(row.unitPrice ?? 0)}</td>
-            <td class="text-end num">${fmtAmount(row.amount)}</td>
+            <td class="num" style="text-align:center;">${fmtQuantity(row.quantity)}x</td>
+            <td class="text-end num font-medium">${fmtAmount(row.amount)}</td>
           </tr>
         `).join('')}
       </tbody>
     </table>
-    <div class="dashed-divider">----------------------------------------</div>
+    `}
 
-    <!-- Tax Breakdown -->
-    ${breakdown && breakdown.lines.length > 0 ? `
-    <table class="tax-table">
-      <thead>
-        <tr><th colspan="2">${escapeHtml(L.taxDetails)}</th></tr>
-      </thead>
-      <tbody>
-        ${breakdown.lines.map((line) => `
-          <tr><td>${escapeHtml(line.rate === null ? line.label.primary : `${line.label.primary} @${line.rate}%`)}</td><td class="text-end num">${fmtAmount(line.amount)}</td></tr>
-        `).join('')}
-      </tbody>
-    </table>
-    ` : ''}
-
-    <!-- Totals -->
-    <table class="totals-table">
+    <!-- Totals & Taxes -->
+    <div class="totals-section">
       ${totals ? `
-      ${totals.pointsRedeemed ? `<tr><td>${escapeHtml(totals.pointsRedeemed.label.primary)}</td><td class="text-end num">-${escapeHtml(totals.pointsRedeemed.points)} pts</td></tr>` : ''}
-      <tr><td>${escapeHtml(totals.subtotal.label.primary)}</td><td class="text-end num">${fmtAmount(totals.subtotal.amount)}</td></tr>
-      ${totals.discount ? `<tr><td>${escapeHtml(totals.discount.label.primary)}</td><td class="text-end num">-${fmtAmount(totals.discount.amount)}</td></tr>` : ''}
-      ${totals.tax ? `<tr><td>${escapeHtml(L.totalTax)}</td><td class="text-end num">${fmtAmount(totals.tax.amount)}</td></tr>` : ''}
-      ${totals.serviceCharge ? `<tr><td>${escapeHtml(totals.serviceCharge.label.primary)}</td><td class="text-end num">${fmtAmount(totals.serviceCharge.amount)}</td></tr>` : ''}
-      ${totals.deliveryCharge ? `<tr><td>${escapeHtml(L.deliveryCharge)}</td><td class="text-end num">${fmtAmount(totals.deliveryCharge.amount)}</td></tr>` : ''}
-      ${totals.packagingCharge ? `<tr><td>${escapeHtml(L.packagingCharge)}</td><td class="text-end num">${fmtAmount(totals.packagingCharge.amount)}</td></tr>` : ''}
-      <tr class="total-row"><td><strong>${escapeHtml(L.grandTotal)}</strong></td><td class="text-end num"><strong>${fmtAmount(totals.grandTotal.amount)}</strong></td></tr>
-      ${totals.pointsEarned ? `<tr><td>${escapeHtml(totals.pointsEarned.label.primary)}</td><td class="text-end num">${escapeHtml(totals.pointsEarned.points)} pts</td></tr>` : ''}
-      ${totals.pointsBalance ? `<tr><td>${escapeHtml(totals.pointsBalance.label.primary)}</td><td class="text-end num">${escapeHtml(totals.pointsBalance.points)} pts</td></tr>` : ''}
+      ${totals.pointsRedeemed ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsRedeemed.label.primary)}</span><span class="num">-${escapeHtml(totals.pointsRedeemed.points)} pts</span></div>` : ''}
+      <div class="total-line"><span class="text-muted">${escapeHtml(totals.subtotal.label.primary)}</span><span class="num">${fmtAmount(totals.subtotal.amount)}</span></div>
+      ${totals.discount ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.discount.label.primary)}</span><span class="num">-${fmtAmount(totals.discount.amount)}</span></div>` : ''}
+      ${breakdown && breakdown.lines.length > 0 ? breakdown.lines.map((line) => `
+        <div class="total-line"><span class="text-muted">${escapeHtml(line.rate === null ? line.label.primary : `${line.label.primary} (${line.rate}%)`)}</span><span class="num">${fmtAmount(line.amount)}</span></div>
+      `).join('') : (totals.tax ? `<div class="total-line"><span class="text-muted">${escapeHtml(L.totalTax)}</span><span class="num">${fmtAmount(totals.tax.amount)}</span></div>` : '')}
+      ${totals.serviceCharge ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.serviceCharge.label.primary)}</span><span class="num">${fmtAmount(totals.serviceCharge.amount)}</span></div>` : ''}
+      ${totals.deliveryCharge ? `<div class="total-line"><span class="text-muted">${escapeHtml(L.deliveryCharge)}</span><span class="num">${fmtAmount(totals.deliveryCharge.amount)}</span></div>` : ''}
+      ${totals.packagingCharge ? `<div class="total-line"><span class="text-muted">${escapeHtml(L.packagingCharge)}</span><span class="num">${fmtAmount(totals.packagingCharge.amount)}</span></div>` : ''}
       ` : ''}
-      ${payments && payments.lines.length > 0 ? `
-      <tr class="mode-row"><td><strong>Mode:</strong></td><td class="text-end num"><strong>${escapeHtml(payments.lines.map(p => paymentLineLabel(p.label).toUpperCase()).join(', '))}</strong></td></tr>
-      ` : (bill.payment_details && Array.isArray(bill.payment_details) && bill.payment_details.length > 0 ? `
-      <tr class="mode-row"><td><strong>Mode:</strong></td><td class="text-end num"><strong>${escapeHtml(bill.payment_details.map((p: { method?: string }) => String(p.method || '').toUpperCase()).join(', '))}</strong></td></tr>
-      ` : '')}
-    </table>
-    <div class="dashed-divider">----------------------------------------</div>
+    </div>
 
-    <!-- Payments -->
-    ${payments && payments.lines.length > 0 ? `
-    <table class="payments-table">
-      <thead>
-        <tr><th colspan="2">${escapeHtml(L.paymentsHeader)}</th></tr>
-      </thead>
-      <tbody>
-        ${payments.lines.map((line) => `
-          <tr><td>${escapeHtml(paymentLineLabel(line.label))}</td><td class="text-end num">${fmtAmount(line.amount)}</td></tr>
-        `).join('')}
-      </tbody>
-    </table>
+    ${totals ? `
+    <div class="grand-total-row">
+      <span>${escapeHtml(L.grandTotal).toUpperCase()}</span>
+      <span class="num">${fmtAmount(totals.grandTotal.amount)}</span>
+    </div>
     ` : ''}
+
+    <!-- Payment Breakdown -->
+    ${payments && payments.lines.length > 0 ? `
+    <div class="payments-section">
+      <div class="payments-heading">${escapeHtml(L.paymentsHeader).toUpperCase()}</div>
+      ${payments.lines.map((line) => `
+        <div class="total-line"><span class="text-muted">${escapeHtml(paymentLineLabel(line.label))}</span><span class="num">${fmtAmount(line.amount)}</span></div>
+      `).join('')}
+    </div>
+    ` : (bill.payment_details && Array.isArray(bill.payment_details) && bill.payment_details.length > 0 ? `
+    <div class="payments-section">
+      <div class="payments-heading">${escapeHtml(L.paymentsHeader).toUpperCase()}</div>
+      <div class="total-line font-semibold"><span>Paid via ${escapeHtml(bill.payment_details.map((p: { method?: string }) => String(p.method || '').toUpperCase()).join(', '))}</span><span>PAID</span></div>
+    </div>
+    ` : '')}
 
     ${(() => {
       const isIndianTenant = (tenant.currency || 'INR').toUpperCase() === 'INR' || (tenant.country || 'IN').toUpperCase() === 'IN';
@@ -450,28 +452,33 @@ export function generateBillHtml(
 
       if (!showUpiQr || !isIndianTenant || !effectiveQrUrl) return '';
       return `
-      <!-- Dynamic UPI Payment QR Code Section -->
       <div class="upi-payment-block">
-        <div class="upi-title">SCAN &amp; PAY VIA UPI</div>
+        <div class="upi-title">SCAN TO PAY VIA UPI</div>
         <div class="upi-qr-frame">
           <img src="${escapeHtml(effectiveQrUrl)}" alt="UPI QR Code" class="upi-qr-img" />
         </div>
-        <div class="upi-amount">
-          Amount to Pay: <strong>${fmtAmount(Number(grandTotalAmount))}</strong>
-        </div>
-        <div class="upi-badges">
-          <span>GPay</span> &bull; <span>PhonePe</span> &bull; <span>Paytm</span> &bull; <span>BHIM</span> &bull; <span>Cred</span>
-        </div>
-        <div class="upi-vpa">UPI ID: ${escapeHtml(effectiveVpa)}</div>
+        <div class="upi-vpa">${escapeHtml(effectiveVpa)}</div>
       </div>
       `;
     })()}
 
-    <!-- Footer -->
+    <!-- Footer (matches Stitch: Thank you + 58mm Barcode + ORDER IT UP brand at bottom) -->
     <div class="footer">
-      ${messages?.footerNote ? `<p>${escapeHtml(messages.footerNote.text)}</p>` : `<p>${escapeHtml(L.thankYou)}</p>`}
+      ${messages?.footerNote ? `<p class="thank-you">${escapeHtml(messages.footerNote.text)}</p>` : `<p class="thank-you">${escapeHtml(L.thankYou)}</p>`}
       ${hasTax ? `<p class="tax-note">${escapeHtml(L.taxIncluded)}</p>` : ''}
-      <p class="powered-by">${escapeHtml(RECEIPT_BRANDING)}</p>
+      ${is58 ? `
+      <div class="barcode-wrap">
+        <div class="barcode-bars">
+          <span style="width:2px"></span><span style="width:1px"></span><span style="width:3px"></span><span style="width:1px"></span>
+          <span style="width:2px"></span><span style="width:1px"></span><span style="width:1px"></span><span style="width:3px"></span>
+          <span style="width:2px"></span><span style="width:1px"></span><span style="width:2px"></span><span style="width:3px"></span>
+          <span style="width:1px"></span><span style="width:2px"></span><span style="width:1px"></span><span style="width:2px"></span>
+          <span style="width:3px"></span><span style="width:1px"></span><span style="width:2px"></span><span style="width:1px"></span>
+        </div>
+        <div class="barcode-text">*${escapeHtml(meta?.invoiceNumber.text ?? bill.bill_number ?? '')}*</div>
+      </div>
+      ` : ''}
+      <div class="footer-brand">ORDER IT UP</div>
     </div>
   </div>
 
@@ -526,76 +533,51 @@ function paymentLineLabel(label: { conceptId?: string; primary: string }): strin
 function getPaperStyles(size: PaperSize): string {
   const baseStyles = `
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Courier New', Courier, 'Lucida Console', Monaco, monospace, -apple-system, sans-serif; font-size: 11px; line-height: 1.35; color: #111; background: #fff; }
+    body { font-family: 'JetBrains Mono', 'Courier New', Courier, monospace, -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 11px; line-height: 1.45; color: #1b1c1c; background: #fff; }
     .bill-container { max-width: 100%; margin: 0 auto; background: #fff; }
-    .reprint-banner { text-align: center; font-size: 18px; font-weight: bold; letter-spacing: 2px; color: #c00; border: 2px dashed #c00; padding: 4px; margin-bottom: 8px; }
-    .online-order-banner { text-align: center; font-size: 16px; font-weight: bold; letter-spacing: 1px; border: 2px dashed #333; padding: 4px; margin-bottom: 8px; }
-    .online-order-banner .online-order-detail { font-size: 11px; font-weight: normal; letter-spacing: normal; margin-top: 2px; }
-    .header { text-align: center; margin-bottom: 6px; }
-    .brand-title {
-      font-family: 'Courier New', Courier, monospace;
-      font-size: 18px;
-      font-weight: 900;
-      letter-spacing: 2px;
-      color: #000;
-      text-transform: uppercase;
-      margin-bottom: 2px;
-    }
-    .header h1 {
-      font-family: 'Courier New', Courier, monospace;
-      font-size: 13px;
-      font-weight: bold;
-      color: #222;
-      margin-bottom: 2px;
-      letter-spacing: 0.5px;
-    }
-    .header p {
-      font-family: 'Courier New', Courier, monospace;
-      font-size: 10px;
-      color: #555;
-      line-height: 1.3;
-    }
-    .dashed-divider {
-      text-align: center;
-      color: #888;
-      font-size: 10px;
-      letter-spacing: -0.5px;
-      overflow: hidden;
-      white-space: nowrap;
-      margin: 4px 0;
-      user-select: none;
-    }
-    .bill-details { margin: 4px 0; font-family: 'Courier New', Courier, monospace; font-size: 11px; }
-    .bill-details table { width: 100%; border-collapse: collapse; }
-    .bill-details td { padding: 1px 0; }
-    .items-table { width: 100%; border-collapse: collapse; margin: 4px 0; font-family: 'Courier New', Courier, monospace; font-size: 11px; }
-    .items-table th, .items-table td { padding: 3px 2px; text-align: start; }
-    .items-table th { background: transparent; font-weight: bold; border-top: 1px dashed #888; border-bottom: 1px dashed #888; }
-    .tax-table, .payments-table { width: 50%; margin-inline-start: 50%; border-collapse: collapse; margin-bottom: 6px; font-family: 'Courier New', Courier, monospace; font-size: 10px; }
-    .tax-table th, .tax-table td, .payments-table th, .payments-table td { padding: 2px 4px; }
-    .tax-table th, .payments-table th { background: transparent; border-bottom: 1px dashed #aaa; text-align: start; font-weight: bold; }
-    .totals-table { width: 100%; border-collapse: collapse; margin: 4px 0; font-family: 'Courier New', Courier, monospace; font-size: 11px; }
-    .totals-table td { padding: 2px 2px; }
-    .total-row { border-top: 1px dashed #888; border-bottom: 1px dashed #888; font-size: 13px; }
-    .total-row td { padding: 4px 2px; }
-    .mode-row { font-size: 11px; }
-    .footer { text-align: center; margin-top: 8px; padding-top: 4px; font-family: 'Courier New', Courier, monospace; }
-    .thank-you { font-size: 11px; font-weight: bold; color: #333; margin-bottom: 4px; letter-spacing: 0.5px; }
-    .tax-note { font-size: 9px; color: #666; margin-top: 2px; }
-    .footer-note { font-size: 10px; color: #444; margin-top: 2px; }
-    .powered-by { font-size: 10px; margin-top: 6px; color: #777; }
+    .reprint-banner { text-align: center; font-size: 14px; font-weight: 800; letter-spacing: 2px; color: #dc2626; border: 2px dashed #dc2626; padding: 4px; margin-bottom: 8px; border-radius: 4px; }
+    .online-order-banner { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: 1px; border: 1.5px dashed #334155; padding: 5px; margin-bottom: 8px; border-radius: 4px; }
+    .online-order-banner .online-order-detail { font-size: 10.5px; font-weight: normal; letter-spacing: normal; margin-top: 2px; }
+    .header { text-align: center; padding-bottom: 10px; border-bottom: 1px dashed #dec1b2; }
+    .header h1 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: #1b1c1c; text-transform: uppercase; margin-bottom: 3px; }
+    .header p { font-size: 10.5px; color: #574237; line-height: 1.35; }
+    .header .tax-id-line { font-weight: 600; color: #1b1c1c; margin-top: 2px; }
+    .bill-details { padding: 8px 0; border-bottom: 1px dashed #dec1b2; font-size: 10.5px; }
+    .meta-row { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
+    .font-bold { font-weight: 700; }
+    .font-semibold { font-weight: 600; }
+    .font-medium { font-weight: 500; }
+    .items-head-58 { display: flex; justify-content: space-between; padding: 6px 0 4px 0; font-size: 10px; font-weight: 700; border-bottom: 1px solid #dec1b2; }
+    .items-list-58 { padding: 6px 0; border-bottom: 1px dashed #8a7265; font-size: 10.5px; }
+    .item-row-58 { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+    .item-name-58 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .items-table { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 11px; }
+    .items-table th { padding: 6px 2px 4px 2px; text-align: start; font-size: 10.5px; font-weight: 700; border-bottom: 1px dashed #dec1b2; }
+    .items-table td { padding: 5px 2px; text-align: start; vertical-align: top; }
+    .items-table tbody { border-bottom: 1px dashed #dec1b2; }
+    .totals-section { padding: 8px 0; border-bottom: 1px dashed #dec1b2; font-size: 11px; break-inside: avoid; page-break-inside: avoid; }
+    .total-line { display: flex; justify-content: space-between; padding: 1.5px 0; }
+    .grand-total-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 2px solid #1b1c1c; font-size: 13px; font-weight: 700; color: #1b1c1c; break-inside: avoid; page-break-inside: avoid; }
+    .payments-section { padding: 8px 0; border-bottom: 1px dashed #dec1b2; font-size: 10.5px; break-inside: avoid; page-break-inside: avoid; }
+    .payments-heading { font-weight: 700; margin-bottom: 3px; }
+    .footer { text-align: center; padding-top: 10px; break-inside: avoid; page-break-inside: avoid; }
+    .thank-you { font-size: 11px; font-weight: 600; color: #1b1c1c; margin-bottom: 3px; }
+    .tax-note { font-size: 9.5px; color: #574237; margin-top: 2px; }
+    .footer-brand { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #dec1b2; font-size: 16px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #1b1c1c; }
+    .barcode-wrap { padding-top: 6px; display: flex; flex-direction: column; align-items: center; }
+    .barcode-bars { height: 22px; width: 132px; display: flex; align-items: stretch; justify-content: center; gap: 1.5px; }
+    .barcode-bars span { display: block; background: #1b1c1c; }
+    .barcode-text { font-size: 9px; letter-spacing: 0.14em; color: #574237; margin-top: 2px; }
     .text-end { text-align: end !important; }
     .num { unicode-bidi: isolate; white-space: nowrap; }
     .ltr { direction: ltr; unicode-bidi: isolate; }
-    .text-muted { color: #666; font-size: 10px; }
-    .text-italic { font-style: italic; color: #888; font-size: 10px; }
-    .upi-payment-block { text-align: center; margin: 8px 0; padding: 8px 6px; border: 1px dashed #0f172a; border-radius: 6px; background: #fafafa; }
-    .upi-title { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #0f172a; text-transform: uppercase; margin-bottom: 4px; }
-    .upi-qr-frame { display: flex; justify-content: center; margin: 3px 0; }
-    .upi-qr-img { width: 120px; height: 120px; display: block; border-radius: 4px; border: 1px solid #cbd5e1; background: #ffffff; padding: 2px; margin: 0 auto; }
-    .upi-amount { font-size: 12px; font-weight: 700; color: #0f172a; margin-top: 4px; }
-    .upi-badges { font-size: 9px; font-weight: 600; color: #475569; margin-top: 2px; }
-    .upi-vpa { font-size: 9px; color: #64748b; margin-top: 2px; font-family: monospace; }
+    .text-muted { color: #574237; font-size: 10px; }
+    .text-italic { font-style: italic; color: #574237; font-size: 10px; }
+    .upi-payment-block { text-align: center; padding: 12px 0 4px 0; break-inside: avoid; page-break-inside: avoid; }
+    .upi-title { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #574237; text-transform: uppercase; margin-bottom: 6px; }
+    .upi-qr-frame { display: inline-block; padding: 6px; border: 1px solid #1b1c1c; background: #ffffff; }
+    .upi-qr-img { width: 96px; height: 96px; display: block; margin: 0 auto; }
+    .upi-vpa { font-size: 10px; color: #574237; margin-top: 4px; }
     @media print {
       body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .no-print { display: none !important; }
@@ -605,17 +587,15 @@ function getPaperStyles(size: PaperSize): string {
   switch (size) {
     case 'thermal58':
       return baseStyles + `
-        .bill-container { padding: 4px; max-width: 58mm; font-size: 10px; }
-        .brand-title { font-size: 16px; }
-        .header h1 { font-size: 12px; }
-        .total-row { font-size: 12px; }
-        .items-table th, .items-table td, .tax-table td, .totals-table td, .payments-table td { padding: 1px 2px; }
+        .bill-container { padding: 12px 10px; max-width: 58mm; font-size: 10.5px; }
+        .header h1 { font-size: 13px; }
+        .grand-total-row { font-size: 12px; border-bottom: 1px dashed #8a7265; }
+        .upi-qr-img { width: 84px; height: 84px; }
       `;
     case 'thermal80':
       return baseStyles + `
-        .bill-container { padding: 8px; max-width: 80mm; font-size: 11px; }
-        .brand-title { font-size: 18px; }
-        .header h1 { font-size: 13px; }
+        .bill-container { padding: 16px 14px; max-width: 80mm; font-size: 11.5px; }
+        .header h1 { font-size: 15px; }
       `;
     default:
       return baseStyles;
