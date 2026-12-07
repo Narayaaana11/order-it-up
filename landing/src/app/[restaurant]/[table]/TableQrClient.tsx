@@ -76,12 +76,9 @@ function RestaurantTableQrContent() {
   const params = useParams();
   const searchParams = useSearchParams();
 
-  // Dynamic parameters from route: /[restaurant]/[table] (or pathname fallback when rewritten to /qr/)
-  const pathSegments = typeof window !== 'undefined'
-    ? window.location.pathname.split('/').filter(Boolean)
-    : [];
-  const restaurantParam = (params?.restaurant as string) || (pathSegments[0] !== 'qr' ? pathSegments[0] || '' : '');
-  const tableParam = (params?.table as string) || (pathSegments[0] !== 'qr' ? pathSegments[1] || '' : '');
+  // Dynamic parameters from route: /[restaurant]/[table]
+  const restaurantParam = (params?.restaurant as string) || '';
+  const tableParam = (params?.table as string) || '';
 
   const [tableToken, setTableToken] = useState(() => searchParams.get('token') || '');
   const [tableId, setTableId] = useState<string>(() => searchParams.get('tableId') || '');

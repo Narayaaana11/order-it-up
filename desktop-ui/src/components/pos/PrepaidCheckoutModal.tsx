@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import api from '@/lib/api';
 import { useCartStore } from '@/store/cart';
 import { useAuthStore } from '@/store/auth';
+import { useSubscriptionStore } from '@/store/subscription';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import { useTaxPreview } from '@/hooks/use-tax-preview';
 import { useTranslations, type AppConfig } from 'use-intl';
@@ -88,6 +89,7 @@ export default function PrepaidCheckoutModal({ currency: _currency, onClose, onC
   const unitAdapter = useCurrencyUnitAdapter();
   const { toDisplay: toDisplayUnit, toStored: toStoredUnit, label: inputCurrencyLabel, step: inputCurrencyStep, formatInput } = unitAdapter;
   const { currentTenant } = useAuthStore();
+  const hasMerchantUpi = useSubscriptionStore((s) => s.hasFeature('merchantUpi'));
   const currencyCode =
     currentTenant?.currency ||
     (currentTenant?.country ? getCountryByCode(currentTenant.country)?.currency : undefined) ||
@@ -277,7 +279,7 @@ export default function PrepaidCheckoutModal({ currency: _currency, onClose, onC
   }, [preorderFlowMode, selectedMethod, preview?.total]);
 
   useEffect(() => {
-    if (!qrSlip?.intent_id || qrSlip.status === 'paid') return;
+    if (!hasMerchantUpi || !qrSlip?.intent_id || qrSlip.status === 'paid') return;
     const timer = setInterval(() => {
       api
         .get(`/bills/qr-slip/${qrSlip.intent_id}/status`)
@@ -567,20 +569,36 @@ export default function PrepaidCheckoutModal({ currency: _currency, onClose, onC
                     alt="Payment QR Slip"
                     className="mx-auto w-40 h-40 rounded-lg border border-border bg-white p-1.5"
                   />
-                  <div className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Checking payment gateway automatically...</span>
-                  </div>
+                  {hasMerchantUpi ? (
+                    <div className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span>Checking payment gateway automatically...</span>
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                      <span>Free Bill UPI QR &bull; Verify amount &amp; confirm manually</span>
+                    </div>
+                  )}
                   <div>
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        api.post(`/bills/qr-slip/${qrSlip.intent_id}/confirm`).catch(() => {});
+                      variant={hasMerchantUpi ? 'outline' : 'default'}
+                      onClick={async () => {
+                        try {
+                          await api.post(`/bills/qr-slip/${qrSlip.intent_id}/confirm`);
+                          if (!hasMerchantUpi && !qrAutoConfirmedRef.current) {
+                            qrAutoConfirmedRef.current = true;
+                            setQrSlip((prev) => (prev ? { ...prev, status: 'paid' } : prev));
+                            toast.success('Payment verified! Generating Bill & KT...');
+                            onConfirm([{ method: 'upi', amount: qrSlip.amount }], 0, previewDiscount);
+                          }
+                        } catch {
+                          toast.error('Could not confirm UPI payment');
+                        }
                       }}
                     >
-                      Mark Paid (Manual / Offline)
+                      {hasMerchantUpi ? 'Mark Paid (Manual / Offline)' : 'Confirm Payment Received'}
                     </Button>
                   </div>
                 </>

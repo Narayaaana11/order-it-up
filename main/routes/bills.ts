@@ -18,6 +18,7 @@ import { asyncHandler } from '../middleware/async-handler';
 import { notifyKdsUpdate, notifyOrderUpdated } from '../services/kds';
 import { printReceipt } from '../services/receipt';
 import { requireRole } from '../middleware/security';
+import { requireEntitlement } from '../middleware/entitlements';
 import { ROLE_ACCESS } from '../../shared/role-permissions';
 import {
   calculateConfiguredChargeTaxes,
@@ -2593,8 +2594,8 @@ router.get('/:id/upi-status', requireRole(...ROLE_ACCESS.ownerManagerCashier), a
   });
 }));
 
-// POST /api/bills/:id/upi-reconcile - Reconcile UPI payment for specific bill
-router.post('/:id/upi-reconcile', requireRole(...ROLE_ACCESS.ownerManagerCashier), asyncHandler(async (req: Request, res: Response) => {
+// POST /api/bills/:id/upi-reconcile - Reconcile UPI payment for specific bill (Merchant UPI add-on)
+router.post('/:id/upi-reconcile', requireEntitlement('merchantUpi'), requireRole(...ROLE_ACCESS.ownerManagerCashier), asyncHandler(async (req: Request, res: Response) => {
   const { utr, amount, payer_vpa, status = 'SUCCESS', soundbox_id } = req.body || {};
   const billId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
 
@@ -2614,8 +2615,8 @@ router.post('/:id/upi-reconcile', requireRole(...ROLE_ACCESS.ownerManagerCashier
   res.json({ ok: true, ...result });
 }));
 
-// POST /api/bills/upi-webhook - Webhook / Soundbox payment reconciliation
-router.post('/upi-webhook', asyncHandler(async (req: Request, res: Response) => {
+// POST /api/bills/upi-webhook - Webhook / Soundbox payment reconciliation (Merchant UPI add-on)
+router.post('/upi-webhook', requireEntitlement('merchantUpi'), asyncHandler(async (req: Request, res: Response) => {
   const callerRole = (req as any).user?.role;
   const hasCashierAuth = typeof callerRole === 'string' && (ROLE_ACCESS.ownerManagerCashier as readonly string[]).includes(callerRole);
 

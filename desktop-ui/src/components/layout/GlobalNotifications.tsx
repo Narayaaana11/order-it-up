@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { AlertCircle, ChevronRight, WifiOff } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'use-intl';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
 
 export default function GlobalNotifications() {
   const tCustomers = useTranslations('customers');
@@ -24,8 +24,9 @@ export default function GlobalNotifications() {
     };
   }, []);
 
-  // Customer alerts
+  // Customer alerts (local Express server only)
   useEffect(() => {
+    if (isCloudApiActive()) return;
     const fetchAlerts = () => {
       api.get('/customers/alerts')
         .then(res => {

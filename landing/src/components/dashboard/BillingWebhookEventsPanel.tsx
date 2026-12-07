@@ -56,6 +56,7 @@ export default function BillingWebhookEventsPanel({
   const [retryBusy, setRetryBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [inspectedEvent, setInspectedEvent] = useState<WebhookEvent | null>(null);
 
   const apiRequest = useCallback(async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
     const headers = new Headers(init.headers);
@@ -145,7 +146,10 @@ export default function BillingWebhookEventsPanel({
               <p className="mt-1 text-xs text-slate-600">{item.event_type} · received {formatDate(item.received_at)}</p>
               <div className="mt-3 grid gap-x-5 gap-y-1 text-xs text-slate-500 sm:grid-cols-2"><p>Order: <span className="break-all font-mono text-slate-700">{item.provider_order_id || "Not linked"}</span></p><p>Payment: <span className="break-all font-mono text-slate-700">{item.provider_payment_id || "Not linked"}</span></p>{item.error_code && <p className="sm:col-span-2">Failure code: <span className="font-mono text-rose-700">{item.error_code}</span></p>}{item.processed_at && <p>Processed: {formatDate(item.processed_at)}</p>}</div>
             </div>
-            {(["failed", "received"].includes(item.status) && item.provider_order_id && item.provider_payment_id) && <button type="button" onClick={() => { setRetryId(retryId === item.id ? "" : item.id); setError(""); setNotice(""); }} className="min-h-10 shrink-0 rounded-xl bg-orange-600 px-3 py-2 text-xs font-bold text-white hover:bg-orange-700">{retryId === item.id ? "Cancel retry" : "Retry verification"}</button>}
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => setInspectedEvent(item)} className="min-h-10 shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Inspect JSON</button>
+              {(["failed", "received"].includes(item.status) && item.provider_order_id && item.provider_payment_id) && <button type="button" onClick={() => { setRetryId(retryId === item.id ? "" : item.id); setError(""); setNotice(""); }} className="min-h-10 shrink-0 rounded-xl bg-orange-600 px-3 py-2 text-xs font-bold text-white hover:bg-orange-700">{retryId === item.id ? "Cancel retry" : "Retry verification"}</button>}
+            </div>
           </div>
           {retryId === item.id && <form onSubmit={(event) => { event.preventDefault(); void retryEvent(item); }} className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
             <label className="block text-xs font-semibold text-slate-700">Audit reason <span className="font-normal text-slate-500">(10–500 characters)</span><textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={10} maxLength={500} required rows={2} placeholder="Describe why this payment reconciliation is being retried." className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal" /></label>
@@ -158,6 +162,23 @@ export default function BillingWebhookEventsPanel({
         <span>{total ? `${offset + 1}–${Math.min(offset + items.length, total)} of ${total}` : "0 events"}</span>
         <div className="flex gap-2"><button type="button" disabled={offset === 0 || busy} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))} className="rounded-lg border border-slate-200 px-3 py-2 font-semibold disabled:opacity-40">Previous</button><button type="button" disabled={offset + PAGE_SIZE >= total || busy} onClick={() => setOffset((value) => value + PAGE_SIZE)} className="rounded-lg border border-slate-200 px-3 py-2 font-semibold disabled:opacity-40">Next</button></div>
       </div>
+
+      {inspectedEvent && (
+        <div role="dialog" aria-modal="true" aria-labelledby="webhook-inspector-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setInspectedEvent(null); }}>
+          <section className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <p className="font-mono text-xs font-bold uppercase tracking-wider text-orange-600">Webhook Event Inspector</p>
+                <h3 id="webhook-inspector-title" className="mt-0.5 font-mono text-sm font-bold text-slate-950">{inspectedEvent.provider_event_id}</h3>
+              </div>
+              <button type="button" onClick={() => setInspectedEvent(null)} className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold">Close</button>
+            </div>
+            <pre className="mt-4 max-h-96 overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs text-slate-100">
+              {JSON.stringify(inspectedEvent, null, 2)}
+            </pre>
+          </section>
+        </div>
+      )}
     </section>
   );
 }

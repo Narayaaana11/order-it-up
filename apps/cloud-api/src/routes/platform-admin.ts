@@ -14,6 +14,15 @@ import {
   createRateLimitResponse,
   getClientIp,
 } from '../rate-limit';
+import {
+  ANNUAL_BILLING_MONTHS,
+  BASE_POS_MONTHLY_MINOR,
+  CORE_POS_INCLUDED_ITEMS,
+  EXTRA_TERMINAL_MONTHLY_MINOR,
+  FEATURE_CATALOG,
+  calculateFeatureQuote,
+  normalizeEntitlements,
+} from '../../../../shared/feature-catalog';
 
 const PLATFORM_ADMIN_SUBJECT = 'order-it-up-platform-admin';
 const PLATFORM_ADMIN_ORG = '__platform_admin__';
@@ -329,7 +338,8 @@ async function handleTenantDetail(tenantId: string, env: Env): Promise<Response>
                s.plan_code, s.status AS subscription_status, s.billing_cycle,
                s.currency AS subscription_currency, s.amount_minor, s.trial_ends_at,
                s.current_period_start, s.current_period_end, s.provider,
-               s.provider_subscription_id, s.cancel_at_period_end
+               s.provider_subscription_id, s.cancel_at_period_end,
+               s.entitlements_override_json, s.quote_notes
         FROM organizations o
         LEFT JOIN organization_subscriptions s ON s.organization_id = o.id
         WHERE o.id = ?
@@ -344,8 +354,24 @@ async function handleTenantDetail(tenantId: string, env: Env): Promise<Response>
 
     if (!tenant) return Response.json({ error: 'Tenant not found' }, { status: 404 });
 
+    let parsedOverride: unknown = null;
+    if (tenant.entitlements_override_json) {
+      try { parsedOverride = JSON.parse(tenant.entitlements_override_json); } catch { parsedOverride = null; }
+    }
+    const planFallback = tenant.plan_code === 'enterprise' || tenant.plan_code === 'pro' || tenant.plan_code === 'starter'
+      ? tenant.plan_code
+      : 'starter';
+    const entitlements = normalizeEntitlements(parsedOverride, planFallback);
+    const quote = calculateFeatureQuote({
+      entitlements,
+      billingCycle: tenant.billing_cycle === 'yearly' ? 'yearly' : 'monthly',
+      customAmountMinor: typeof tenant.amount_minor === 'number' && parsedOverride ? tenant.amount_minor : null,
+    });
+
     return Response.json({
       tenant,
+      entitlements,
+      quote,
       branches: branches.results || [],
       terminals: terminals.results || [],
       users: users.results || [],
@@ -507,7 +533,35 @@ async function handleUpdateTenantSubscription(
   ).bind(organizationId).first<any>();
 
   const cycle = billingCycle || current?.billing_cycle || 'monthly';
-  const amountMinor = Number(cycle === 'yearly' ? plan.yearly_price_minor : plan.monthly_price_minor);
+  const hasEntitlementsPayload = body?.entitlements && typeof body.entitlements === 'object' && !Array.isArray(body.entitlements);
+  const customAmountMinor = typeof body?.custom_amount_minor === 'number' && Number.isSafeInteger(body.custom_amount_minor) && body.custom_amount_minor >= 0
+    ? body.custom_amount_minor
+    : null;
+  const quoteNotes = typeof body?.quote_notes === 'string' ? body.quote_notes.trim().slice(0, 500) : (current?.quote_notes || null);
+
+  let entitlementsOverrideJson: string | null = current?.entitlements_override_json || null;
+  let resolvedEntitlements = normalizeEntitlements(
+    current?.entitlements_override_json ? JSON.parse(current.entitlements_override_json) : null,
+    planCode === 'enterprise' || planCode === 'pro' || planCode === 'starter' ? planCode : 'starter',
+  );
+  let amountMinor = Number(cycle === 'yearly' ? plan.yearly_price_minor : plan.monthly_price_minor);
+
+  if (hasEntitlementsPayload) {
+    resolvedEntitlements = normalizeEntitlements(
+      body.entitlements,
+      planCode === 'enterprise' || planCode === 'pro' || planCode === 'starter' ? planCode : 'starter',
+    );
+    entitlementsOverrideJson = JSON.stringify(resolvedEntitlements);
+    const quote = calculateFeatureQuote({
+      entitlements: resolvedEntitlements,
+      billingCycle: cycle,
+      customAmountMinor,
+    });
+    amountMinor = quote.effectiveAmountMinor;
+  } else if (customAmountMinor !== null) {
+    amountMinor = customAmountMinor;
+  }
+
   if (!Number.isSafeInteger(amountMinor) || amountMinor < 0) {
     return Response.json({ error: 'The selected plan has an invalid stored price.' }, { status: 500 });
   }
@@ -538,6 +592,7 @@ async function handleUpdateTenantSubscription(
     billing_cycle: current.billing_cycle,
     currency: current.currency,
     amount_minor: current.amount_minor,
+    entitlements_override_json: current.entitlements_override_json || null,
   } : null;
   const after = {
     plan_code: planCode,
@@ -545,25 +600,30 @@ async function handleUpdateTenantSubscription(
     billing_cycle: cycle,
     currency: plan.currency,
     amount_minor: amountMinor,
+    entitlements: resolvedEntitlements,
+    quote_notes: quoteNotes,
   };
 
   await env.DB.batch([
     env.DB.prepare(`
       INSERT INTO organization_subscriptions
         (id, organization_id, plan_code, status, billing_cycle, currency, amount_minor,
+         entitlements_override_json, quote_notes,
          trial_ends_at, current_period_start, current_period_end, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(organization_id) DO UPDATE SET
         plan_code = excluded.plan_code,
         status = excluded.status,
         billing_cycle = excluded.billing_cycle,
         currency = excluded.currency,
         amount_minor = excluded.amount_minor,
+        entitlements_override_json = excluded.entitlements_override_json,
+        quote_notes = excluded.quote_notes,
         trial_ends_at = excluded.trial_ends_at,
         updated_at = excluded.updated_at
     `).bind(
       subscriptionId, organizationId, planCode, nextStatus, cycle, plan.currency,
-      amountMinor, trialEndsAt, current?.current_period_start || null,
+      amountMinor, entitlementsOverrideJson, quoteNotes, trialEndsAt, current?.current_period_start || null,
       current?.current_period_end || null, current?.created_at || now, now,
     ),
     env.DB.prepare(`
@@ -582,6 +642,41 @@ async function handleUpdateTenantSubscription(
     `).bind(auditId, actorEmail, organizationId, reason, JSON.stringify(before), JSON.stringify(after), now),
   ]);
 
+  // Push real-time entitlement update to all connected POS/KDS/Waiter terminals
+  if (env.REALTIME_HUB) {
+    try {
+      const branches = await env.DB.prepare(
+        'SELECT id FROM branches WHERE organization_id = ?'
+      ).bind(organizationId).all<{ id: string }>();
+      const branchIds = Array.from(new Set(['__org__', ...(branches.results || []).map((b) => b.id)]));
+      const eventPayload = {
+        type: 'entitlements.updated',
+        orgId: organizationId,
+        entityId: subscriptionId,
+        payload: {
+          plan: planCode,
+          status: nextStatus,
+          billing_cycle: cycle,
+          amount_minor: amountMinor,
+          entitlements: resolvedEntitlements,
+        },
+        timestamp: now,
+      };
+      await Promise.allSettled(
+        branchIds.map((branchId) => {
+          const stub = env.REALTIME_HUB!.get(env.REALTIME_HUB!.idFromName(`${organizationId}:${branchId}`));
+          return stub.fetch('https://realtime-hub.internal/broadcast', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...eventPayload, branchId }),
+          });
+        }),
+      );
+    } catch (rtError) {
+      console.warn('[PlatformAdmin] RealtimeHub entitlement broadcast failed (non-fatal):', rtError);
+    }
+  }
+
   return Response.json({
     ok: true,
     tenant: { id: organization.id, name: organization.name, subscription: after },
@@ -591,6 +686,220 @@ async function handleUpdateTenantSubscription(
       ? 'Existing provider-confirmed active subscription retained; plan price snapshot updated.'
       : 'No payment was recorded or verified by this administrative change.',
   });
+}
+
+async function handleListPlatformAuditLogs(url: URL, env: Env): Promise<Response> {
+  const query = (url.searchParams.get('q') || '').trim().slice(0, 100);
+  const action = (url.searchParams.get('action') || '').trim().slice(0, 80);
+  const rawLimit = Number(url.searchParams.get('limit') || 25);
+  const rawOffset = Number(url.searchParams.get('offset') || 0);
+
+  if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
+      !Number.isInteger(rawOffset) || rawOffset < 0) {
+    return Response.json({ error: 'Invalid audit log pagination parameters' }, { status: 400 });
+  }
+
+  const conditions: string[] = [];
+  const binds: any[] = [];
+  if (query) {
+    conditions.push('(l.actor_email LIKE ? OR COALESCE(l.reason, \'\') LIKE ? OR COALESCE(o.name, \'\') LIKE ? OR COALESCE(l.organization_id, \'\') LIKE ?)');
+    binds.push(`%${query}%`, `%${query}%`, `%${query}%`, `%${query}%`);
+  }
+  if (action) {
+    conditions.push('l.action = ?');
+    binds.push(action);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  try {
+    const [count, rows] = await Promise.all([
+      env.DB.prepare(`
+        SELECT COUNT(*) AS total
+        FROM platform_admin_audit_log l
+        LEFT JOIN organizations o ON o.id = l.organization_id
+        ${where}
+      `).bind(...binds).first<any>(),
+      env.DB.prepare(`
+        SELECT l.id, l.actor_email, l.action, l.organization_id,
+               o.name AS organization_name, l.reason, l.before_json, l.after_json, l.created_at
+        FROM platform_admin_audit_log l
+        LEFT JOIN organizations o ON o.id = l.organization_id
+        ${where}
+        ORDER BY l.created_at DESC
+        LIMIT ? OFFSET ?
+      `).bind(...binds, rawLimit, rawOffset).all<any>(),
+    ]);
+
+    return Response.json({
+      logs: rows.results || [],
+      pagination: {
+        limit: rawLimit,
+        offset: rawOffset,
+        total: Number(count?.total || 0),
+      },
+      data_source: 'cloudflare_d1',
+    });
+  } catch (error) {
+    console.error('[PlatformAdmin] Audit log query failed:', error);
+    return migrationRequired();
+  }
+}
+
+async function handleListFeatureCatalog(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(`
+      SELECT key, name, description, category, monthly_price_minor, yearly_price_minor, is_active, sort_order, updated_at
+      FROM saas_feature_catalog
+      ORDER BY sort_order ASC, key ASC
+    `).all<any>();
+    const results = rows.results || [];
+    if (results.length > 0) {
+      return Response.json({
+        base_monthly_minor: BASE_POS_MONTHLY_MINOR,
+        extra_terminal_monthly_minor: EXTRA_TERMINAL_MONTHLY_MINOR,
+        annual_billing_months: ANNUAL_BILLING_MONTHS,
+        core_included: CORE_POS_INCLUDED_ITEMS,
+        features: results.map((r) => ({
+          key: r.key,
+          name: r.name,
+          description: r.description,
+          category: r.category,
+          monthlyPriceMinor: Number(r.monthly_price_minor),
+          yearlyPriceMinor: Number(r.yearly_price_minor),
+          isActive: Number(r.is_active) === 1,
+          updatedAt: r.updated_at,
+        })),
+        data_source: 'cloudflare_d1',
+      });
+    }
+  } catch {
+    // Fallback to static catalog if migration 0030 is not yet applied
+  }
+
+  return Response.json({
+    base_monthly_minor: BASE_POS_MONTHLY_MINOR,
+    extra_terminal_monthly_minor: EXTRA_TERMINAL_MONTHLY_MINOR,
+    annual_billing_months: ANNUAL_BILLING_MONTHS,
+    core_included: CORE_POS_INCLUDED_ITEMS,
+    features: FEATURE_CATALOG.map((f) => ({
+      ...f,
+      yearlyPriceMinor: f.monthlyPriceMinor * ANNUAL_BILLING_MONTHS,
+      isActive: true,
+    })),
+    data_source: 'static_fallback',
+  });
+}
+
+async function handleUpdateFeatureCatalogItem(
+  request: Request,
+  env: Env,
+  actorEmail: string,
+  featureKey: string,
+): Promise<Response> {
+  const body = await parseAdminJson(request);
+  const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+  const monthlyPriceMinor = Number(body?.monthly_price_minor);
+  const isActive = body?.is_active === false ? 0 : 1;
+
+  if (!FEATURE_CATALOG.some((f) => f.key === featureKey)) {
+    return Response.json({ error: 'Unknown feature key' }, { status: 404 });
+  }
+  if (!validReason(reason) || !Number.isSafeInteger(monthlyPriceMinor) || monthlyPriceMinor < 0) {
+    return Response.json({
+      error: 'A non-negative integer monthly_price_minor and a reason of at least 10 characters are required.',
+    }, { status: 400 });
+  }
+
+  try {
+    const current = await env.DB.prepare(
+      'SELECT key, monthly_price_minor, yearly_price_minor, is_active FROM saas_feature_catalog WHERE key = ?'
+    ).bind(featureKey).first<any>();
+    if (!current) return migrationRequired();
+
+    const yearlyPriceMinor = monthlyPriceMinor * ANNUAL_BILLING_MONTHS;
+    const now = new Date().toISOString();
+    const auditId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE saas_feature_catalog
+        SET monthly_price_minor = ?, yearly_price_minor = ?, is_active = ?, updated_at = ?
+        WHERE key = ?
+      `).bind(monthlyPriceMinor, yearlyPriceMinor, isActive, now, featureKey),
+      env.DB.prepare(`
+        INSERT INTO platform_admin_audit_log
+          (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+        VALUES (?, ?, 'feature_catalog.updated', NULL, ?, ?, ?, ?)
+      `).bind(
+        auditId,
+        actorEmail,
+        reason,
+        JSON.stringify(current),
+        JSON.stringify({ key: featureKey, monthly_price_minor: monthlyPriceMinor, yearly_price_minor: yearlyPriceMinor, is_active: isActive === 1 }),
+        now,
+      ),
+    ]);
+
+    return Response.json({
+      ok: true,
+      feature: {
+        key: featureKey,
+        monthlyPriceMinor,
+        yearlyPriceMinor,
+        isActive: isActive === 1,
+      },
+      audit_id: auditId,
+    });
+  } catch (error) {
+    console.error('[PlatformAdmin] Feature catalog update failed:', error);
+    return migrationRequired();
+  }
+}
+
+async function handleListIncidents(env: Env): Promise<Response> {
+  try {
+    const staleCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const [staleTerminals, failedWebhooks, restrictedOrgs] = await Promise.all([
+      env.DB.prepare(`
+        SELECT t.id, t.terminal_name, t.app_version, t.last_seen_at,
+               o.id AS organization_id, o.name AS organization_name, b.name AS branch_name
+        FROM terminals t
+        JOIN organizations o ON o.id = t.organization_id
+        LEFT JOIN branches b ON b.id = t.branch_id
+        WHERE t.last_seen_at IS NULL OR t.last_seen_at < ?
+        ORDER BY COALESCE(t.last_seen_at, '') ASC
+        LIMIT 50
+      `).bind(staleCutoff).all<any>(),
+      env.DB.prepare(`
+        SELECT w.id, w.provider_event_id, w.event_type, w.status, w.error_message,
+               w.organization_id, o.name AS organization_name, w.created_at
+        FROM saas_payment_webhook_events w
+        LEFT JOIN organizations o ON o.id = w.organization_id
+        WHERE w.status IN ('failed', 'received')
+        ORDER BY w.created_at DESC
+        LIMIT 30
+      `).all<any>(),
+      env.DB.prepare(`
+        SELECT o.id, o.name, o.account_status, s.status AS subscription_status,
+               s.plan_code, s.grace_period_end, s.updated_at
+        FROM organizations o
+        LEFT JOIN organization_subscriptions s ON s.organization_id = o.id
+        WHERE o.account_status != 'active' OR s.status IN ('past_due', 'grace_period', 'suspended', 'expired')
+        ORDER BY o.updated_at DESC
+        LIMIT 30
+      `).all<any>(),
+    ]);
+
+    return Response.json({
+      generated_at: new Date().toISOString(),
+      stale_terminals: staleTerminals.results || [],
+      failed_webhooks: failedWebhooks.results || [],
+      restricted_organizations: restrictedOrgs.results || [],
+      data_source: 'cloudflare_d1',
+    });
+  } catch (error) {
+    console.error('[PlatformAdmin] Incident monitor query failed:', error);
+    return migrationRequired();
+  }
 }
 
 /**
@@ -623,6 +932,16 @@ export async function handlePlatformAdminRequest(
   if (path === '/api/platform-admin/plans' && method === 'GET') {
     return handleListPlans(env);
   }
+  if (path === '/api/platform-admin/feature-catalog' && method === 'GET') {
+    return handleListFeatureCatalog(env);
+  }
+  const featureCatalogMatch = path.match(/^\/api\/platform-admin\/feature-catalog\/([^/]+)$/);
+  if (featureCatalogMatch && method === 'PATCH') {
+    return handleUpdateFeatureCatalogItem(request, env, admin.email, decodeURIComponent(featureCatalogMatch[1]));
+  }
+  if (path === '/api/platform-admin/incidents' && method === 'GET') {
+    return handleListIncidents(env);
+  }
   if (path === '/api/platform-admin/tenants' && method === 'GET') {
     return handleListTenants(new URL(request.url), env);
   }
@@ -631,6 +950,9 @@ export async function handlePlatformAdminRequest(
   }
   if (path === '/api/platform-admin/billing/webhook-events' && method === 'GET') {
     return handleListSaasPaymentWebhookEvents(new URL(request.url), env);
+  }
+  if (path === '/api/platform-admin/audit-logs' && method === 'GET') {
+    return handleListPlatformAuditLogs(new URL(request.url), env);
   }
   const webhookRetryMatch = path.match(/^\/api\/platform-admin\/billing\/webhook-events\/([^/]+)\/retry$/);
   if (webhookRetryMatch && method === 'POST') {

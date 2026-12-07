@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 import Link from 'next/link';
 import { getLandingUrl } from '@/lib/urls';
 import { useIsClient } from '@/hooks/useIsClient';
@@ -345,6 +345,7 @@ export default function POSPage() {
 
   // Optional POS inactivity auto-lock (configured via settings.pos_auto_lock_minutes)
   useEffect(() => {
+    if (!isElectronEnvironment() || isCloudApiActive()) return;
     api.get('/settings/pos_auto_lock_minutes')
       .then((res) => {
         const mins = Number(res.data?.setting?.value || 0);
@@ -470,7 +471,7 @@ export default function POSPage() {
   }, [activeUserId]);
 
   useEffect(() => {
-    if (!isElectronEnvironment()) {
+    if (!isElectronEnvironment() || isCloudApiActive()) {
       return;
     }
     const fetchData = async () => {

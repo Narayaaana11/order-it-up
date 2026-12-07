@@ -2,6 +2,7 @@ import { hashString } from '../auth';
 import { isOrgOwnerOrAdmin, UserMembership } from '../rbac';
 import { checkRateLimit, createRateLimitResponse } from '../rate-limit';
 import { Env } from './pairing';
+import { calculateFeatureQuote, normalizeEntitlements } from '../../../../shared/feature-catalog';
 
 interface BillingEnv extends Env {
   RAZORPAY_KEY_ID?: string;
@@ -128,13 +129,39 @@ export async function handleCreateSaasSubscriptionOrder(
   });
   if (!orderRateLimit.allowed) return createRateLimitResponse(orderRateLimit);
 
-  const plan = await env.DB.prepare(`
-    SELECT code, currency, monthly_price_minor, yearly_price_minor
-    FROM saas_plans WHERE code = ? AND is_active = 1
-  `).bind(planCode).first<{ code: string; currency: string; monthly_price_minor: number; yearly_price_minor: number }>();
-  if (!plan) return Response.json({ error: 'Plan is unavailable' }, { status: 404 });
-  const amountMinor = Number(billingCycle === 'yearly' ? plan.yearly_price_minor : plan.monthly_price_minor);
-  const currency = String(plan.currency || '').toUpperCase();
+  let effectivePlanCode = planCode;
+  let amountMinor = 0;
+  let currency = 'INR';
+
+  if (planCode === 'custom') {
+    const orgSub = await env.DB.prepare(`
+      SELECT plan_code, billing_cycle, currency, amount_minor, entitlements_override_json
+      FROM organization_subscriptions WHERE organization_id = ?
+    `).bind(orgId).first<{
+      plan_code: string; billing_cycle: string; currency: string; amount_minor: number; entitlements_override_json: string | null;
+    }>();
+    if (!orgSub || !orgSub.entitlements_override_json) {
+      return Response.json({ error: 'No custom feature quote configured for this organization' }, { status: 404 });
+    }
+    effectivePlanCode = orgSub.plan_code || 'starter';
+    currency = String(orgSub.currency || 'INR').toUpperCase();
+    if (orgSub.billing_cycle === billingCycle && Number(orgSub.amount_minor) > 0) {
+      amountMinor = Number(orgSub.amount_minor);
+    } else {
+      const parsed = normalizeEntitlements(JSON.parse(orgSub.entitlements_override_json));
+      amountMinor = calculateFeatureQuote({ entitlements: parsed, billingCycle }).effectiveAmountMinor;
+    }
+  } else {
+    const plan = await env.DB.prepare(`
+      SELECT code, currency, monthly_price_minor, yearly_price_minor
+      FROM saas_plans WHERE code = ? AND is_active = 1
+    `).bind(planCode).first<{ code: string; currency: string; monthly_price_minor: number; yearly_price_minor: number }>();
+    if (!plan) return Response.json({ error: 'Plan is unavailable' }, { status: 404 });
+    effectivePlanCode = plan.code;
+    amountMinor = Number(billingCycle === 'yearly' ? plan.yearly_price_minor : plan.monthly_price_minor);
+    currency = String(plan.currency || '').toUpperCase();
+  }
+
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || currency !== 'INR') {
     return Response.json({ error: 'The selected plan is not configured for Razorpay checkout' }, { status: 503 });
   }
@@ -149,7 +176,7 @@ export async function handleCreateSaasSubscriptionOrder(
         (id, organization_id, plan_code, billing_cycle, amount_minor, currency, provider,
          receipt, idempotency_key_hash, status, expires_at, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'razorpay', ?, ?, 'creating', ?, ?, ?)
-    `).bind(id, orgId, plan.code, billingCycle, amountMinor, currency, receipt, keyHash, expiresAt, now, now).run();
+    `).bind(id, orgId, effectivePlanCode, billingCycle, amountMinor, currency, receipt, keyHash, expiresAt, now, now).run();
   } catch {
     const raced = await getIdempotentOrder(env, orgId, keyHash);
     if (raced) return responseForExistingOrder(raced, env.RAZORPAY_KEY_ID!);
@@ -165,7 +192,7 @@ export async function handleCreateSaasSubscriptionOrder(
         amount: amountMinor,
         currency,
         receipt,
-        notes: { organization_id: orgId, plan_code: plan.code, billing_cycle: billingCycle },
+        notes: { organization_id: orgId, plan_code: effectivePlanCode, billing_cycle: billingCycle },
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -202,7 +229,7 @@ export async function handleCreateSaasSubscriptionOrder(
   return Response.json({
     ok: true,
     order: { id: providerOrder.id, amount: amountMinor, currency, status: 'created', key_id: env.RAZORPAY_KEY_ID },
-    plan: plan.code,
+    plan: effectivePlanCode,
     billing_cycle: billingCycle,
     expires_at: expiresAt,
   }, { status: 201 });

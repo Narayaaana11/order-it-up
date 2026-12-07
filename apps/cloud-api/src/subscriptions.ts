@@ -2,24 +2,16 @@
  * Server-side SaaS subscription lifecycle and plan entitlement enforcement.
  * The D1 subscription row is authoritative; JWT claims are never used as a plan source.
  */
-export type PlanFeature =
-  | 'multiTerminal'
-  | 'kdsStations'
-  | 'cloudSync'
-  | 'advancedReports'
-  | 'multiOutlet'
-  | 'inventoryTracking';
+import {
+  CORE_ONLY_ENTITLEMENTS,
+  FULL_ENTITLEMENTS,
+  normalizeEntitlements,
+  type FeatureKey,
+  type PlanEntitlements,
+} from '../../../shared/feature-catalog';
 
-export interface SubscriptionEntitlements {
-  maxTerminals: number;
-  multiTerminal: boolean;
-  kdsStations: boolean;
-  cloudSync: boolean;
-  whatsappReceipts: boolean;
-  advancedReports: boolean;
-  multiOutlet: boolean;
-  inventoryTracking: boolean;
-}
+export type PlanFeature = FeatureKey;
+export type SubscriptionEntitlements = PlanEntitlements;
 
 export interface OrganizationAccess {
   allowed: boolean;
@@ -30,27 +22,8 @@ export interface OrganizationAccess {
   reason?: string;
 }
 
-const LEGACY_ENTITLEMENTS: SubscriptionEntitlements = {
-  maxTerminals: 9999,
-  multiTerminal: true,
-  kdsStations: true,
-  cloudSync: true,
-  whatsappReceipts: true,
-  advancedReports: true,
-  multiOutlet: true,
-  inventoryTracking: true,
-};
-
-const RESTRICTIVE_ENTITLEMENTS: SubscriptionEntitlements = {
-  maxTerminals: 1,
-  multiTerminal: false,
-  kdsStations: false,
-  cloudSync: false,
-  whatsappReceipts: false,
-  advancedReports: false,
-  multiOutlet: false,
-  inventoryTracking: false,
-};
+const LEGACY_ENTITLEMENTS: SubscriptionEntitlements = FULL_ENTITLEMENTS;
+const RESTRICTIVE_ENTITLEMENTS: SubscriptionEntitlements = CORE_ONLY_ENTITLEMENTS;
 
 const GRACE_DAYS = 7;
 
@@ -84,22 +57,17 @@ async function transitionSubscription(
   ]);
 }
 
-function parseEntitlements(raw: unknown): SubscriptionEntitlements {
+function parseEntitlements(raw: unknown, overrideRaw?: unknown, planCode?: string): SubscriptionEntitlements {
+  const fallback = planCode === 'enterprise' || planCode === 'pro' || planCode === 'starter'
+    ? planCode
+    : 'starter';
   try {
-    const value = JSON.parse(String(raw || '{}')) as Partial<SubscriptionEntitlements>;
-    if (!value || typeof value !== 'object' || !Number.isFinite(Number(value.maxTerminals))) {
-      return RESTRICTIVE_ENTITLEMENTS;
+    const base = raw ? JSON.parse(String(raw)) : {};
+    const override = overrideRaw ? JSON.parse(String(overrideRaw)) : null;
+    if (override && typeof override === 'object' && !Array.isArray(override)) {
+      return normalizeEntitlements({ ...base, ...override }, fallback);
     }
-    return {
-      maxTerminals: Math.max(1, Number(value.maxTerminals)),
-      multiTerminal: value.multiTerminal === true,
-      kdsStations: value.kdsStations === true,
-      cloudSync: value.cloudSync === true,
-      whatsappReceipts: value.whatsappReceipts === true,
-      advancedReports: value.advancedReports === true,
-      multiOutlet: value.multiOutlet === true,
-      inventoryTracking: value.inventoryTracking === true,
-    };
+    return normalizeEntitlements(base, fallback);
   } catch {
     return RESTRICTIVE_ENTITLEMENTS;
   }
@@ -119,6 +87,7 @@ export async function resolveOrganizationAccess(
     SELECT o.account_status,
            s.id, s.plan_code, s.status, s.trial_ends_at, s.current_period_end,
            s.cancel_at_period_end, s.grace_period_end,
+           s.entitlements_override_json,
            p.entitlements_json
     FROM organizations o
     LEFT JOIN organization_subscriptions s ON s.organization_id = o.id
@@ -162,7 +131,11 @@ export async function resolveOrganizationAccess(
   const nowIso = nowDate.toISOString();
   const currentStatus = String(organization.status || '');
   const planCode = String(organization.plan_code || 'unknown');
-  const entitlements = parseEntitlements(organization.entitlements_json);
+  const entitlements = parseEntitlements(
+    organization.entitlements_json,
+    organization.entitlements_override_json,
+    planCode,
+  );
 
   if (currentStatus === 'trial') {
     const trialEnd = organization.trial_ends_at ? new Date(organization.trial_ends_at) : null;

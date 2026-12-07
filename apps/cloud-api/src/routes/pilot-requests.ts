@@ -1,6 +1,7 @@
 import { hashString } from '../auth';
 import { checkRateLimit, createRateLimitResponse, getClientIp, getEffectiveLimit } from '../rate-limit';
 import type { Env } from './pairing';
+import { isValidFeatureKey } from '../../../../shared/feature-catalog';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REQUEST_STATUSES = ['new', 'reviewing', 'contacted', 'approved', 'declined', 'closed'] as const;
@@ -58,6 +59,9 @@ export async function handleCreatePilotRequest(request: Request, env: Env): Prom
   const currentPos = typeof body.current_pos === 'string' ? body.current_pos.trim() : '';
   const message = typeof body.message === 'string' ? body.message.trim() : '';
   const outletCount = Number(body.outlet_count);
+  const rawFeatures = Array.isArray(body.requested_features) ? body.requested_features : [];
+  const requestedFeatures = Array.from(new Set(rawFeatures.filter((f: unknown) => isValidFeatureKey(f))));
+  const requestedFeaturesJson = requestedFeatures.length > 0 ? JSON.stringify(requestedFeatures) : null;
 
   if (!contactName || !restaurantName || !EMAIL_REGEX.test(email) ||
       !/^[A-Z]{2}$/.test(country) ||
@@ -101,12 +105,12 @@ export async function handleCreatePilotRequest(request: Request, env: Env): Prom
     await env.DB.prepare(`
       INSERT INTO pilot_access_requests
         (id, contact_name, restaurant_name, email, phone, city, country, restaurant_type,
-         outlet_count, current_pos, message, consent_at, submission_key_hash, status,
+         outlet_count, current_pos, message, requested_features_json, consent_at, submission_key_hash, status,
          admin_notes, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', '', ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', '', ?, ?)
     `).bind(
       id, contactName, restaurantName, email, phone || null, city || null, country,
-      restaurantType, outletCount, currentPos || null, message || null, now,
+      restaurantType, outletCount, currentPos || null, message || null, requestedFeaturesJson, now,
       keyHash, now, now,
     ).run();
   } catch (error) {
@@ -198,7 +202,7 @@ async function getPilotRequest(id: string, env: Env): Promise<Response> {
   try {
     const item = await env.DB.prepare(`
       SELECT id, contact_name, restaurant_name, email, phone, city, country,
-             restaurant_type, outlet_count, current_pos, message, consent_at,
+             restaurant_type, outlet_count, current_pos, message, requested_features_json, consent_at,
              status, admin_notes, reviewed_by, reviewed_at, created_at, updated_at,
              (SELECT CASE WHEN redeemed_at IS NOT NULL THEN 'redeemed'
                           WHEN revoked_at IS NOT NULL THEN 'revoked'

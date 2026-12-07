@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import expressRateLimit from 'express-rate-limit';
 import QRCode from 'qrcode';
 import { getDatabase, now, getSettingValue, withTxn } from '../db';
+import { getLocalIP, getServerPort } from '../server';
 import { asyncHandler } from '../middleware/async-handler';
 import { calculateItemTax } from '../services/tax';
 import { notifyKdsUpdate } from '../services/kds';
@@ -392,31 +393,18 @@ router.get('/tables/:id/code', requireRole(...ROLE_ACCESS.ownerManager), asyncHa
       revoked_at = NULL
   `).run(table.id, tokenHash, now());
 
-  const dbSettings = db.prepare(`SELECT key, value FROM settings WHERE key IN ('qr_base_url', 'business_name', 'restaurant_slug')`).all() as { key: string; value: string }[];
+  const dbSettings = db.prepare(`SELECT key, value FROM settings WHERE key IN ('qr_base_url')`).all() as { key: string; value: string }[];
   const settingsMap = new Map(dbSettings.map(s => [s.key, s.value]));
 
-  const rawBusinessName = settingsMap.get('restaurant_slug') || settingsMap.get('business_name') || 'orderitup';
-  const restaurantSlug = encodeURIComponent(
-    rawBusinessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'restaurant'
-  );
-  const tableSlug = encodeURIComponent(String(table.number || table.id));
-
-  // Determine base URL: prioritize configured cloud landing url, fallback to Cloudflare Pages domain
-  const configuredBase = settingsMap.get('qr_base_url');
-  let baseUrl: string;
-  if (configuredBase && configuredBase.trim()) {
-    baseUrl = configuredBase.trim().replace(/\/+$/, '');
-  } else {
-    baseUrl = (
-      process.env.OIU_LANDING_URL ||
-      process.env.NEXT_PUBLIC_OIU_LANDING_URL ||
-      'https://orderitup.pages.dev'
-    ).trim().replace(/\/+$/, '');
-  }
+  // Use configured external QR base URL when set; otherwise serve from the local POS server.
+  const configuredBase = settingsMap.get('qr_base_url')?.trim()
+    || process.env.OIU_LANDING_URL?.trim()
+    || process.env.NEXT_PUBLIC_OIU_LANDING_URL?.trim();
+  const baseUrl = (configuredBase || `http://${getLocalIP()}:${getServerPort()}`).replace(/\/+$/, '');
 
   // Put the bearer capability in the URL fragment so it is not sent in HTTP
-  // requests, access logs, or Referer headers: url/restaurantname/tablenum#token=...
-  const qrUrl = `${baseUrl}/${restaurantSlug}/${tableSlug}#token=${encodeURIComponent(tableToken)}`;
+  // requests, access logs, or Referer headers.
+  const qrUrl = `${baseUrl}/qr/${encodeURIComponent(String(table.id))}#token=${encodeURIComponent(tableToken)}`;
 
   const qrDataUrl = await QRCode.toDataURL(qrUrl, {
     width: 360,

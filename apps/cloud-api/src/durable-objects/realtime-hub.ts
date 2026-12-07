@@ -1,7 +1,7 @@
 import type { Env } from '../routes/pairing';
 
 export interface RealtimeEvent {
-  type: 'order.created' | 'order.updated' | 'kds.updated' | 'table.updated' | 'ping';
+  type: 'order.created' | 'order.updated' | 'kds.updated' | 'table.updated' | 'entitlements.updated' | 'ping';
   orgId: string;
   branchId: string;
   entityId?: string;

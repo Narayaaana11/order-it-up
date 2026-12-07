@@ -4,6 +4,7 @@ import Link from "next/link";
 import React, { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle } from "lucide-react";
 import { getCloudApiBase } from "@/lib/auth";
+import { FEATURE_CATALOG, type FeatureKey } from "@/lib/feature-catalog";
 
 type RequestResult = { ok: boolean; request?: { id: string }; message?: string; error?: string };
 
@@ -14,7 +15,12 @@ export default function PilotAccessForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState<RequestResult | null>(null);
+  const [selectedFeatures, setSelectedFeatures] = useState<FeatureKey[]>([]);
   const idempotencyKey = useRef<string | null>(null);
+
+  const toggleFeature = (key: FeatureKey) => {
+    setSelectedFeatures((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -35,6 +41,7 @@ export default function PilotAccessForm() {
       outlet_count: outletCount,
       current_pos: String(form.get("current_pos") || "").trim(),
       message: String(form.get("message") || "").trim(),
+      requested_features: selectedFeatures,
       consent: form.get("consent") === "on",
       website: String(form.get("website") || ""),
     };
@@ -65,6 +72,7 @@ export default function PilotAccessForm() {
       if (!response.ok) throw new Error(data.error || `We couldn’t send your request (${response.status}). Please try again.`);
       setSubmitted(data);
       idempotencyKey.current = null;
+      setSelectedFeatures([]);
       formElement.reset();
     } catch (submitError) {
       setError(submitError instanceof DOMException && submitError.name === "AbortError"
@@ -128,6 +136,35 @@ export default function PilotAccessForm() {
         <label className={`${labelClass} sm:col-span-2`} htmlFor="pilot-message">What would you like to evaluate? <span className="font-normal text-slate-500">(optional)</span>
           <textarea className={`${inputClass} min-h-28 resize-y`} id="pilot-message" name="message" maxLength={1500} placeholder="Tell us about the workflows or hardware you want to explore." />
         </label>
+        <div className="sm:col-span-2">
+          <p className={labelClass}>
+            Which add-on features do you want? <span className="font-normal text-slate-500">(Core POS + Free Bill UPI QR is always included)</span>
+          </p>
+          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURE_CATALOG.map((feature) => {
+              const checked = selectedFeatures.includes(feature.key);
+              return (
+                <label
+                  key={feature.key}
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 text-xs transition ${
+                    checked ? "border-orange-400 bg-orange-50/70 text-slate-900" : "border-slate-200 bg-slate-50/50 text-slate-700 hover:border-slate-300"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleFeature(feature.key)}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-orange-600"
+                  />
+                  <span>
+                    <strong className="block font-semibold">{feature.name}</strong>
+                    <span className="text-[11px] text-slate-500">₹{feature.monthlyPriceMinor / 100}/mo</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       <label className="sr-only" aria-hidden="true" htmlFor="pilot-website">Leave this field empty

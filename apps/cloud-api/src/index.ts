@@ -62,6 +62,7 @@ import { handleGuestPaymentsRequest, handleGuestPaymentWebhook } from './routes/
 import { handleListInvoices, handleGetInvoice } from './routes/invoices';
 import { handleStorageRequest } from './routes/storage';
 import { handleArchiveRequest } from './routes/archive';
+import { handlePosParityRequest } from './routes/pos-parity';
 import { runScheduledTiering } from './services/archive-tiering';
 import { RealtimeHub } from './durable-objects/realtime-hub';
 import { seedDemoUsersAndWorkspace } from './demo-seed';
@@ -647,6 +648,9 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
   const menuCsvResponse = await handleMenuCsvRequest(request, env, path, method, claims, memberships);
   if (menuCsvResponse) return menuCsvResponse;
 
+  const posParityResponse = await handlePosParityRequest(request, env, path, method, claims, memberships);
+  if (posParityResponse) return posParityResponse;
+
   // Desktop-compatible menu management (/products, /categories) backed by the
   // Cloud master catalog, so the web and tablet dashboards can edit the menu.
   const catalogAdminResponse = await handleCatalogAdminRequest(request, env, path, method, claims, memberships);
@@ -727,8 +731,9 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     const subscription = await env.DB.prepare(`
       SELECT s.id, s.plan_code, s.status, s.billing_cycle, s.currency, s.amount_minor,
              s.trial_ends_at, s.current_period_start, s.current_period_end,
-             s.grace_period_end, s.cancel_at_period_end, p.name AS plan_name,
-             p.entitlements_json
+             s.grace_period_end, s.cancel_at_period_end,
+             s.entitlements_override_json, s.quote_notes,
+             p.name AS plan_name, p.entitlements_json
       FROM organization_subscriptions s
       LEFT JOIN saas_plans p ON p.code = s.plan_code
       WHERE s.organization_id = ?
@@ -740,19 +745,17 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
           plan: 'legacy',
           status: 'active',
           current_period_end: null,
-          entitlements: null,
+          entitlements: subscriptionAccess.entitlements,
           legacy_access: true,
         },
         access: subscriptionAccess,
       });
     }
 
-    let entitlements: Record<string, unknown> = {};
-    try { entitlements = JSON.parse(subscription.entitlements_json || '{}'); } catch { entitlements = {}; }
     return Response.json({
       subscription: {
         plan: subscription.plan_code,
-        plan_name: subscription.plan_name,
+        plan_name: subscription.entitlements_override_json ? 'Custom Feature Bundle' : subscription.plan_name,
         status: subscription.status,
         billing_cycle: subscription.billing_cycle,
         currency: subscription.currency,
@@ -762,7 +765,9 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
         current_period_end: subscription.current_period_end,
         grace_period_end: subscription.grace_period_end,
         cancel_at_period_end: Boolean(subscription.cancel_at_period_end),
-        entitlements,
+        is_custom_bundle: Boolean(subscription.entitlements_override_json),
+        quote_notes: subscription.quote_notes || null,
+        entitlements: subscriptionAccess.entitlements,
       },
       access: subscriptionAccess,
     });

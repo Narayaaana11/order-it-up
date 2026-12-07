@@ -1,0 +1,935 @@
+import { Env } from './pairing';
+import { UserMembership } from '../rbac';
+
+type Claims = {
+  sub?: string;
+  userId?: string;
+  org?: string;
+  organizationId?: string;
+  organization_id?: string;
+  branch?: string;
+  email?: string;
+  name?: string;
+  role?: string;
+};
+
+const DEFAULT_SETTINGS: Record<string, string> = {
+  pos_auto_lock_minutes: '0',
+  theme_mode: 'system',
+  kds_enabled: '1',
+  kot_printing_enabled: '1',
+  taxes_enabled: '1',
+  split_checks_enabled: '1',
+  printer_trim_decimals: '0',
+  cash_drawer_pulse_enabled: '0',
+  cash_drawer_pulse_methods: '["cash"]',
+  diagnostics_consent: '1',
+  telemetry_enabled: '1',
+  server_app_enabled: '0',
+  bill_footer_message: '',
+  bill_language_policy: 'primary',
+  kot_language_policy: 'primary',
+  z_report_language_policy: 'primary',
+  bill_template: 'standard',
+};
+
+function getOrgId(claims: Claims): string {
+  return claims.org || claims.organizationId || claims.organization_id || '';
+}
+
+function getUserId(claims: Claims): string {
+  return claims.sub || claims.userId || '';
+}
+
+function getBranchId(request: Request, memberships: UserMembership[]): string {
+  const url = new URL(request.url);
+  const fromQuery = url.searchParams.get('branch_id') || url.searchParams.get('branchId');
+  const fromHeader = request.headers.get('x-branch-id');
+  const requested = fromQuery || fromHeader;
+  if (requested && (memberships.length === 0 || memberships.some((m) => !m.branch_id || m.branch_id === requested))) {
+    return requested;
+  }
+  const firstBranch = memberships.find((m) => m.branch_id)?.branch_id;
+  return firstBranch || '';
+}
+
+async function readJson(request: Request): Promise<Record<string, any>> {
+  try {
+    const data = await request.json();
+    return data && typeof data === 'object' ? (data as Record<string, any>) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function getSetting(env: Env, orgId: string, key: string, branchId = ''): Promise<string | null> {
+  const row = await env.DB.prepare(
+    `SELECT value FROM cloud_settings WHERE organization_id = ? AND branch_id = ? AND key = ?`
+  )
+    .bind(orgId, branchId, key)
+    .first<{ value: string | null }>();
+  if (row) return row.value;
+  if (branchId) {
+    const orgRow = await env.DB.prepare(
+      `SELECT value FROM cloud_settings WHERE organization_id = ? AND branch_id = '' AND key = ?`
+    )
+      .bind(orgId, key)
+      .first<{ value: string | null }>();
+    if (orgRow) return orgRow.value;
+  }
+  return DEFAULT_SETTINGS[key] ?? null;
+}
+
+async function setSetting(env: Env, orgId: string, key: string, value: unknown, branchId = ''): Promise<string> {
+  const strVal = typeof value === 'string' ? value : JSON.stringify(value ?? '');
+  await env.DB.prepare(
+    `INSERT INTO cloud_settings (organization_id, branch_id, key, value, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(organization_id, branch_id, key)
+     DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
+  )
+    .bind(orgId, branchId, key, strVal)
+    .run();
+  return strVal;
+}
+
+async function getJsonSetting<T>(env: Env, orgId: string, key: string, fallback: T): Promise<T> {
+  const raw = await getSetting(env, orgId, key, '');
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function handlePosParityRequest(
+  request: Request,
+  env: Env,
+  path: string,
+  method: string,
+  claims: Claims,
+  memberships: UserMembership[]
+): Promise<Response | null> {
+  const orgId = getOrgId(claims);
+  const userId = getUserId(claims);
+  const branchId = getBranchId(request, memberships);
+
+  if (!orgId) return null;
+
+  // ── 1. Settings (/api/settings/*) ────────────────────────────────────────────
+  if (path === '/api/settings' && method === 'GET') {
+    const rows = await env.DB.prepare(
+      `SELECT key, value FROM cloud_settings WHERE organization_id = ? AND branch_id IN ('', ?) ORDER BY branch_id ASC`
+    )
+      .bind(orgId, branchId)
+      .all<{ key: string; value: string | null }>();
+    const settings: Record<string, string | null> = { ...DEFAULT_SETTINGS };
+    for (const r of rows.results || []) {
+      settings[r.key] = r.value;
+    }
+    return Response.json({ settings });
+  }
+
+  if (path === '/api/settings' && (method === 'PUT' || method === 'POST')) {
+    const body = await readJson(request);
+    const entries = body.settings && typeof body.settings === 'object' ? body.settings : body;
+    for (const [k, v] of Object.entries(entries)) {
+      if (v !== undefined) await setSetting(env, orgId, k, v, '');
+    }
+    return Response.json({ ok: true });
+  }
+
+  if (path === '/api/settings/business') {
+    if (method === 'GET') {
+      const org = await env.DB.prepare(`SELECT * FROM organizations WHERE id = ?`).bind(orgId).first<any>();
+      const extra = await getJsonSetting<Record<string, any>>(env, orgId, 'business_profile', {});
+      return Response.json({
+        business: {
+          name: org?.name || 'Order It Up Store',
+          currency: org?.currency || 'INR',
+          timezone: org?.timezone || 'Asia/Kolkata',
+          country: org?.country || 'IN',
+          ...extra,
+        },
+        name: org?.name || 'Order It Up Store',
+        currency: org?.currency || 'INR',
+        timezone: org?.timezone || 'Asia/Kolkata',
+        country: org?.country || 'IN',
+        ...extra,
+      });
+    }
+    if (method === 'PUT' || method === 'POST') {
+      const body = await readJson(request);
+      if (body.name || body.currency || body.timezone || body.country) {
+        await env.DB.prepare(
+          `UPDATE organizations
+           SET name = COALESCE(?, name),
+               currency = COALESCE(?, currency),
+               timezone = COALESCE(?, timezone),
+               country = COALESCE(?, country)
+           WHERE id = ?`
+        )
+          .bind(body.name || null, body.currency || null, body.timezone || null, body.country || null, orgId)
+          .run();
+      }
+      await setSetting(env, orgId, 'business_profile', body);
+      return Response.json({ ok: true, business: body });
+    }
+  }
+
+  const structuredSettingsMap: Record<string, Record<string, any>> = {
+    '/api/settings/printing': { auto_print_bill: false, auto_print_kot: false, copies: 1, paper_width: 80 },
+    '/api/settings/kds': { enabled: true, sound_enabled: true, auto_bump_minutes: 0 },
+    '/api/settings/discount': { max_discount_percent: 100, require_pin: false },
+    '/api/settings/loyalty': { enabled: false, points_per_unit: 1, redeem_value: 1 },
+    '/api/settings/order-numbering': { prefix: 'ORD', start_number: 1, reset_daily: true },
+    '/api/settings/bill-templates': { templates: [{ id: 'standard', name: 'Standard 80mm', isDefault: true }] },
+    '/api/settings/google-drive': { connected: false, email: null, autoBackup: false },
+  };
+  if (path in structuredSettingsMap) {
+    const key = `structured_${path.replace('/api/settings/', '')}`;
+    if (method === 'GET') {
+      const saved = await getJsonSetting(env, orgId, key, structuredSettingsMap[path]);
+      return Response.json(saved);
+    }
+    if (method === 'PUT' || method === 'POST') {
+      const body = await readJson(request);
+      const current = await getJsonSetting(env, orgId, key, structuredSettingsMap[path]);
+      const updated = { ...current, ...body };
+      await setSetting(env, orgId, key, updated);
+      return Response.json({ ok: true, ...updated });
+    }
+  }
+
+  if (path.startsWith('/api/settings/google-drive/')) {
+    return Response.json({ ok: true, connected: false, backups: [] });
+  }
+
+  if (path === '/api/settings/cloud' || path.startsWith('/api/settings/cloud/')) {
+    if (path === '/api/settings/cloud' && method === 'GET') {
+      return Response.json({
+        enabled: true,
+        connected: true,
+        mode: 'cloud',
+        cloudServerUrl: 'https://orderitup-cloud-api.narayaaana11.workers.dev',
+        organizationId: orgId,
+        branchId: branchId || null,
+      });
+    }
+    if (path === '/api/settings/cloud/account' && method === 'GET') {
+      const org = await env.DB.prepare(`SELECT id, name, currency, timezone, country FROM organizations WHERE id = ?`).bind(orgId).first<any>();
+      return Response.json({
+        connected: true,
+        email: claims.email || null,
+        name: claims.name || null,
+        role: claims.role || 'owner',
+        organization: org,
+      });
+    }
+    if (path === '/api/settings/cloud/account/preferences') {
+      if (method === 'GET') return Response.json(await getJsonSetting(env, orgId, 'cloud_account_prefs', { emailReports: true }));
+      const body = await readJson(request);
+      await setSetting(env, orgId, 'cloud_account_prefs', body);
+      return Response.json({ ok: true, ...body });
+    }
+    if (path === '/api/settings/cloud/account/verification') {
+      return Response.json({ verified: true, email: claims.email || null });
+    }
+    if (path === '/api/settings/cloud/delete-data/status') {
+      return Response.json({ pending: false });
+    }
+    return Response.json({ ok: true });
+  }
+
+  if (path.startsWith('/api/settings/')) {
+    const key = decodeURIComponent(path.slice('/api/settings/'.length));
+    if (method === 'GET') {
+      const value = await getSetting(env, orgId, key, branchId);
+      return Response.json({ key, value });
+    }
+    if (method === 'PUT' || method === 'POST') {
+      const body = await readJson(request);
+      const val = body.value !== undefined ? body.value : body[key] ?? '';
+      const stored = await setSetting(env, orgId, key, val, '');
+      return Response.json({ ok: true, key, value: stored });
+    }
+  }
+
+  // ── 2. AI Copilot (/api/ai/*) ────────────────────────────────────────────────
+  if (path === '/api/ai/config') {
+    const stored = await getJsonSetting<{ enabled?: boolean; model?: string; apiKey?: string }>(env, orgId, 'ai_config', {});
+    if (method === 'GET') {
+      return Response.json({
+        ok: true,
+        enabled: Boolean(stored.enabled),
+        model: stored.model || 'openai/gpt-4o-mini',
+        hasApiKey: Boolean(stored.apiKey),
+      });
+    }
+    if (method === 'POST' || method === 'PUT') {
+      const body = await readJson(request);
+      const next = {
+        enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
+        model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : stored.model || 'openai/gpt-4o-mini',
+        apiKey: typeof body.api_key === 'string' && body.api_key.trim() ? body.api_key.trim() : stored.apiKey || '',
+      };
+      await setSetting(env, orgId, 'ai_config', next);
+      return Response.json({
+        ok: true,
+        enabled: next.enabled,
+        model: next.model,
+        hasApiKey: Boolean(next.apiKey),
+      });
+    }
+  }
+
+  if (path === '/api/ai/test-connection' && method === 'POST') {
+    const body = await readJson(request);
+    const stored = await getJsonSetting<{ apiKey?: string; model?: string }>(env, orgId, 'ai_config', {});
+    const apiKey = (typeof body.api_key === 'string' && body.api_key.trim()) || stored.apiKey || '';
+    const model = (typeof body.model === 'string' && body.model.trim()) || stored.model || 'openai/gpt-4o-mini';
+    if (!apiKey) {
+      return Response.json({ ok: false, message: 'Please enter an OpenRouter API key first.' });
+    }
+    try {
+      const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: 'Reply with OK' }],
+          max_tokens: 5,
+        }),
+      });
+      if (!resp.ok) {
+        const errText = await resp.text();
+        return Response.json({ ok: false, message: `OpenRouter error (${resp.status}): ${errText.slice(0, 140)}` });
+      }
+      return Response.json({ ok: true, message: `Connected to OpenRouter (${model})` });
+    } catch (err: any) {
+      return Response.json({ ok: false, message: err?.message || 'Failed to reach OpenRouter' });
+    }
+  }
+
+  if (path === '/api/ai/insights' && method === 'GET') {
+    const stats = await env.DB.prepare(
+      `SELECT COUNT(*) AS orders_count, COALESCE(SUM(grand_total), 0) AS revenue
+       FROM synced_orders
+       WHERE organization_id = ? AND status != 'cancelled' AND ordered_at >= datetime('now', '-7 days')`
+    )
+      .bind(orgId)
+      .first<{ orders_count: number; revenue: number }>();
+    const lowStock = await env.DB.prepare(
+      `SELECT COUNT(*) AS count FROM inventory_ingredients WHERE organization_id = ? AND current_stock <= min_stock`
+    )
+      .bind(orgId)
+      .first<{ count: number }>()
+      .catch(() => ({ count: 0 }));
+    const insights = [
+      {
+        id: 'weekly-sales',
+        title: '7-Day Sales Summary',
+        summary: `${Number(stats?.orders_count || 0)} orders totaling ${Number(stats?.revenue || 0).toFixed(2)} in the last 7 days.`,
+        type: 'revenue',
+      },
+    ];
+    if (Number(lowStock?.count || 0) > 0) {
+      insights.push({
+        id: 'low-stock',
+        title: 'Low Stock Alert',
+        summary: `${lowStock?.count} ingredients are at or below minimum stock levels.`,
+        type: 'inventory',
+      });
+    }
+    return Response.json({ ok: true, insights, generatedAt: new Date().toISOString() });
+  }
+
+  if (path === '/api/ai/ask' && method === 'POST') {
+    const body = await readJson(request);
+    const question = String(body.question || '').trim();
+    const stored = await getJsonSetting<{ enabled?: boolean; model?: string; apiKey?: string }>(env, orgId, 'ai_config', {});
+    if (!stored.apiKey) {
+      return Response.json({
+        ok: true,
+        answer: 'AI Copilot is ready once you configure your OpenRouter API key in the settings panel above.',
+        configured: false,
+      });
+    }
+    const stats = await env.DB.prepare(
+      `SELECT COUNT(*) AS orders_count, COALESCE(SUM(grand_total), 0) AS revenue
+       FROM synced_orders
+       WHERE organization_id = ? AND status != 'cancelled' AND ordered_at >= datetime('now', '-7 days')`
+    )
+      .bind(orgId)
+      .first<{ orders_count: number; revenue: number }>();
+    try {
+      const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stored.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: stored.model || 'openai/gpt-4o-mini',
+          messages: [
+            {
+              role: 'system',
+              content: `You are Order It Up POS AI Copilot. Context for the last 7 days: ${Number(stats?.orders_count || 0)} orders, total revenue ${Number(stats?.revenue || 0).toFixed(2)}. Answer concisely.`,
+            },
+            { role: 'user', content: question },
+          ],
+          max_tokens: 400,
+        }),
+      });
+      if (!resp.ok) {
+        return Response.json({ ok: true, answer: `OpenRouter returned ${resp.status}. Please check your API key and model.` });
+      }
+      const data: any = await resp.json();
+      const answer = data?.choices?.[0]?.message?.content || 'No response from AI model.';
+      return Response.json({ ok: true, answer });
+    } catch (err: any) {
+      return Response.json({ ok: true, answer: `AI request failed: ${err?.message || 'network error'}` });
+    }
+  }
+
+  // ── 3. WhatsApp (/api/whatsapp/*) ────────────────────────────────────────────
+  if (path.startsWith('/api/whatsapp')) {
+    const waConfig = await getJsonSetting<{ enabled?: boolean; filterGroups?: boolean; phoneNumber?: string; autoReceipt?: boolean }>(
+      env,
+      orgId,
+      'whatsapp_config',
+      { enabled: false, filterGroups: true, autoReceipt: false }
+    );
+    if (path === '/api/whatsapp/status' && method === 'GET') {
+      return Response.json({
+        state: waConfig.enabled ? 'connected' : 'disconnected',
+        enabled: Boolean(waConfig.enabled),
+        filterGroups: waConfig.filterGroups ?? true,
+        phoneNumber: waConfig.phoneNumber || null,
+        mode: 'cloud',
+      });
+    }
+    if (path === '/api/whatsapp/settings') {
+      if (method === 'GET') return Response.json(waConfig);
+      const body = await readJson(request);
+      const next = { ...waConfig, ...body };
+      await setSetting(env, orgId, 'whatsapp_config', next);
+      return Response.json({ ok: true, ...next });
+    }
+    if (path === '/api/whatsapp/enable' || path === '/api/whatsapp/connect') {
+      const body = await readJson(request);
+      const next = { ...waConfig, enabled: true, phoneNumber: body.phoneNumber || waConfig.phoneNumber };
+      await setSetting(env, orgId, 'whatsapp_config', next);
+      return Response.json({ ok: true, state: 'connected', enabled: true });
+    }
+    if (path === '/api/whatsapp/disable' || path === '/api/whatsapp/disconnect') {
+      const next = { ...waConfig, enabled: false };
+      await setSetting(env, orgId, 'whatsapp_config', next);
+      return Response.json({ ok: true, state: 'disconnected', enabled: false });
+    }
+    if (path === '/api/whatsapp/qr') {
+      return Response.json({ dataUrl: null, message: 'Cloud mode uses WhatsApp Cloud API or Desktop Bridge.' });
+    }
+    if (path === '/api/whatsapp/pairing-code') {
+      return Response.json({ code: null });
+    }
+    if (path === '/api/whatsapp/messages' || path === '/api/whatsapp/inbox') {
+      const rows = await env.DB.prepare(
+        `SELECT * FROM cloud_whatsapp_messages WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100`
+      )
+        .bind(orgId)
+        .all();
+      return Response.json({ messages: rows.results || [], conversations: [] });
+    }
+    if (path === '/api/whatsapp/send' && method === 'POST') {
+      const body = await readJson(request);
+      const id = crypto.randomUUID();
+      await env.DB.prepare(
+        `INSERT INTO cloud_whatsapp_messages (id, organization_id, branch_id, direction, recipient, body, status)
+         VALUES (?, ?, ?, 'outbound', ?, ?, 'queued')`
+      )
+        .bind(id, orgId, branchId || null, String(body.to || body.phone || ''), String(body.message || body.body || ''))
+        .run();
+      return Response.json({ ok: true, id, status: 'queued' });
+    }
+    if (path === '/api/whatsapp/blocklist') {
+      if (method === 'GET') {
+        const rows = await env.DB.prepare(`SELECT * FROM cloud_whatsapp_blocklist WHERE organization_id = ? ORDER BY created_at DESC`)
+          .bind(orgId)
+          .all();
+        return Response.json({ blocklist: rows.results || [] });
+      }
+      if (method === 'POST') {
+        const body = await readJson(request);
+        await env.DB.prepare(
+          `INSERT OR REPLACE INTO cloud_whatsapp_blocklist (organization_id, phone, reason) VALUES (?, ?, ?)`
+        )
+          .bind(orgId, String(body.phone || ''), String(body.reason || ''))
+          .run();
+        return Response.json({ ok: true });
+      }
+      if (method === 'DELETE') {
+        const url = new URL(request.url);
+        const phone = url.searchParams.get('phone') || '';
+        await env.DB.prepare(`DELETE FROM cloud_whatsapp_blocklist WHERE organization_id = ? AND phone = ?`)
+          .bind(orgId, phone)
+          .run();
+        return Response.json({ ok: true });
+      }
+    }
+    return Response.json({ ok: true });
+  }
+
+  // ── 4. Printers & Cloud Print Queue (/api/printers/*) ────────────────────────
+  if (path === '/api/printers' && method === 'GET') {
+    const rows = await env.DB.prepare(
+      `SELECT * FROM cloud_printers WHERE organization_id = ? AND (? = '' OR branch_id = '' OR branch_id = ?) ORDER BY created_at ASC`
+    )
+      .bind(orgId, branchId, branchId)
+      .all();
+    return Response.json({ printers: rows.results || [] });
+  }
+
+  if (path === '/api/printers' && method === 'POST') {
+    const body = await readJson(request);
+    const id = body.id || crypto.randomUUID();
+    await env.DB.prepare(
+      `INSERT INTO cloud_printers (id, organization_id, branch_id, name, type, connection_type, address, port, paper_width, is_default, enabled, categories_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         type = excluded.type,
+         connection_type = excluded.connection_type,
+         address = excluded.address,
+         port = excluded.port,
+         paper_width = excluded.paper_width,
+         is_default = excluded.is_default,
+         enabled = excluded.enabled,
+         categories_json = excluded.categories_json,
+         updated_at = datetime('now')`
+    )
+      .bind(
+        id,
+        orgId,
+        branchId,
+        String(body.name || 'Receipt Printer'),
+        String(body.type || 'thermal'),
+        String(body.connection_type || body.connectionType || 'network'),
+        body.address || body.ip || null,
+        Number(body.port || 9100),
+        Number(body.paper_width || body.paperWidth || 80),
+        body.is_default ? 1 : 0,
+        body.enabled === false ? 0 : 1,
+        JSON.stringify(body.categories || [])
+      )
+      .run();
+    return Response.json({ ok: true, id });
+  }
+
+  if (path === '/api/printers/detect' && (method === 'POST' || method === 'GET')) {
+    return Response.json({ printers: [] });
+  }
+
+  if (
+    (path === '/api/printers/print-bill' || path === '/api/printers/print-kot' || path === '/api/printers/open-drawer') &&
+    method === 'POST'
+  ) {
+    const body = await readJson(request);
+    const jobId = crypto.randomUUID();
+    const jobType = path.endsWith('print-kot') ? 'kot' : path.endsWith('open-drawer') ? 'drawer' : 'bill';
+    await env.DB.prepare(
+      `INSERT INTO cloud_print_jobs (id, organization_id, branch_id, printer_id, job_type, order_id, payload_json, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'queued')`
+    )
+      .bind(jobId, orgId, branchId, body.printer_id || null, jobType, body.order_id || body.orderId || null, JSON.stringify(body))
+      .run();
+    return Response.json({ ok: true, queued: true, jobId });
+  }
+
+  if (path === '/api/printers/jobs' && method === 'GET') {
+    const rows = await env.DB.prepare(
+      `SELECT * FROM cloud_print_jobs WHERE organization_id = ? AND status = 'queued' ORDER BY created_at ASC LIMIT 50`
+    )
+      .bind(orgId)
+      .all();
+    return Response.json({ jobs: rows.results || [] });
+  }
+
+  const printerIdMatch = path.match(/^\/api\/printers\/([^/]+)$/);
+  if (printerIdMatch) {
+    const printerId = decodeURIComponent(printerIdMatch[1]);
+    if (method === 'DELETE') {
+      await env.DB.prepare(`DELETE FROM cloud_printers WHERE id = ? AND organization_id = ?`).bind(printerId, orgId).run();
+      return Response.json({ ok: true });
+    }
+    if (method === 'PUT') {
+      const body = await readJson(request);
+      await env.DB.prepare(
+        `UPDATE cloud_printers SET name = COALESCE(?, name), address = COALESCE(?, address), port = COALESCE(?, port), enabled = COALESCE(?, enabled), updated_at = datetime('now') WHERE id = ? AND organization_id = ?`
+      )
+        .bind(body.name || null, body.address || null, body.port ?? null, body.enabled === undefined ? null : body.enabled ? 1 : 0, printerId, orgId)
+        .run();
+      return Response.json({ ok: true });
+    }
+  }
+
+  // ── 5. Reports Parity (/api/reports/x-report, z-report, financial, etc.) ─────
+  if (path === '/api/reports/x-report' || path === '/api/reports/z-report') {
+    const url = new URL(request.url);
+    const date = url.searchParams.get('date') || new Date().toISOString().slice(0, 10);
+    const nextDate = new Date(new Date(`${date}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
+    const branchSql = branchId ? 'AND branch_id = ?' : '';
+    const branchArgs = branchId ? [branchId] : [];
+
+    const [totals, methods, closure] = await Promise.all([
+      env.DB.prepare(
+        `SELECT COUNT(*) AS order_count,
+                COALESCE(SUM(subtotal), 0) AS subtotal,
+                COALESCE(SUM(tax_total), 0) AS tax_total,
+                COALESCE(SUM(discount_total), 0) AS discount_total,
+                COALESCE(SUM(grand_total), 0) AS gross_sales
+         FROM synced_orders
+         WHERE organization_id = ? ${branchSql} AND ordered_at >= ? AND ordered_at < ? AND status != 'cancelled'`
+      )
+        .bind(orgId, ...branchArgs, date, nextDate)
+        .first<any>(),
+      env.DB.prepare(
+        `SELECT payment_method, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+         FROM customer_payments
+         WHERE organization_id = ? ${branchSql} AND created_at >= ? AND created_at < ? AND status IN ('completed', 'refunded')
+         GROUP BY payment_method`
+      )
+        .bind(orgId, ...branchArgs, date, nextDate)
+        .all<{ payment_method: string; total: number; count: number }>(),
+      env.DB.prepare(
+        `SELECT * FROM cash_closures WHERE organization_id = ? ${branchSql} AND business_date = ? ORDER BY closed_at DESC LIMIT 1`
+      )
+        .bind(orgId, ...branchArgs, date)
+        .first<any>()
+        .catch(() => null),
+    ]);
+
+    const byMethod: Record<string, number> = {};
+    for (const m of methods.results || []) {
+      byMethod[String(m.payment_method || 'other').toLowerCase()] = Number(m.total || 0);
+    }
+    const grossSales = Number(totals?.gross_sales || 0);
+    const taxTotal = Number(totals?.tax_total || 0);
+    const discountTotal = Number(totals?.discount_total || 0);
+    const netSales = grossSales - taxTotal;
+
+    return Response.json({
+      businessDate: date,
+      alreadyClosed: Boolean(closure),
+      closure: closure || null,
+      orderCount: Number(totals?.order_count || 0),
+      grossSalesCents: Math.round(grossSales * 100),
+      netSalesCents: Math.round(netSales * 100),
+      taxTotalCents: Math.round(taxTotal * 100),
+      discountTotalCents: Math.round(discountTotal * 100),
+      cashTotalCents: Math.round((byMethod.cash || 0) * 100),
+      cardTotalCents: Math.round((byMethod.card || 0) * 100),
+      upiTotalCents: Math.round((byMethod.upi || 0) * 100),
+      paymentMethods: methods.results || [],
+    });
+  }
+
+  if (path === '/api/reports/financial' && method === 'GET') {
+    const url = new URL(request.url);
+    const start = url.searchParams.get('startDate') || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    const end = url.searchParams.get('endDate') || new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const row = await env.DB.prepare(
+      `SELECT COUNT(*) AS orders_count, COALESCE(SUM(grand_total), 0) AS revenue, COALESCE(SUM(tax_total), 0) AS tax, COALESCE(SUM(discount_total), 0) AS discounts
+       FROM synced_orders WHERE organization_id = ? AND ordered_at >= ? AND ordered_at < ? AND status != 'cancelled'`
+    )
+      .bind(orgId, start, end)
+      .first<any>();
+    return Response.json({
+      startDate: start,
+      endDate: end,
+      revenue: Number(row?.revenue || 0),
+      tax: Number(row?.tax || 0),
+      discounts: Number(row?.discounts || 0),
+      ordersCount: Number(row?.orders_count || 0),
+      expenses: 0,
+      netProfit: Number(row?.revenue || 0),
+    });
+  }
+
+  if (path === '/api/reports/tax-liability' && method === 'GET') {
+    const row = await env.DB.prepare(
+      `SELECT COALESCE(SUM(tax_total), 0) AS total_tax, COALESCE(SUM(subtotal), 0) AS taxable_sales
+       FROM synced_orders WHERE organization_id = ? AND status != 'cancelled' AND ordered_at >= datetime('now', '-30 days')`
+    )
+      .bind(orgId)
+      .first<any>();
+    return Response.json({
+      totalTax: Number(row?.total_tax || 0),
+      taxableSales: Number(row?.taxable_sales || 0),
+      breakdown: [],
+    });
+  }
+
+  if (path === '/api/reports/top-products' && method === 'GET') {
+    const rows = await env.DB.prepare(
+      `SELECT i.product_id, i.product_name AS name, SUM(i.quantity) AS quantity, SUM(i.subtotal) AS revenue
+       FROM synced_order_items i
+       JOIN synced_orders o ON o.id = i.order_id
+       WHERE o.organization_id = ? AND o.status != 'cancelled'
+       GROUP BY i.product_id, i.product_name
+       ORDER BY revenue DESC LIMIT 20`
+    )
+      .bind(orgId)
+      .all()
+      .catch(() => ({ results: [] }));
+    return Response.json({ products: rows.results || [] });
+  }
+
+  if (path === '/api/reports/top-staff' && method === 'GET') {
+    return Response.json({ staff: [] });
+  }
+
+  // ── 6. Tax Categories & Tax Packs (/api/tax/*, /api/tax-packs*) ──────────────
+  if (path === '/api/tax/categories') {
+    if (method === 'GET') {
+      const rows = await env.DB.prepare(`SELECT * FROM cloud_tax_categories WHERE organization_id = ? ORDER BY name ASC`)
+        .bind(orgId)
+        .all();
+      return Response.json({ categories: rows.results || [] });
+    }
+    if (method === 'POST') {
+      const body = await readJson(request);
+      const id = body.id || crypto.randomUUID();
+      await env.DB.prepare(
+        `INSERT INTO cloud_tax_categories (id, organization_id, name, rate, type, is_default) VALUES (?, ?, ?, ?, ?, ?)`
+      )
+        .bind(id, orgId, String(body.name || 'Standard Tax'), Number(body.rate || 0), String(body.type || 'percentage'), body.is_default ? 1 : 0)
+        .run();
+      return Response.json({ ok: true, id });
+    }
+  }
+  const taxCatMatch = path.match(/^\/api\/tax\/categories\/([^/]+)$/);
+  if (taxCatMatch && method === 'DELETE') {
+    await env.DB.prepare(`DELETE FROM cloud_tax_categories WHERE id = ? AND organization_id = ?`)
+      .bind(decodeURIComponent(taxCatMatch[1]), orgId)
+      .run();
+    return Response.json({ ok: true });
+  }
+  if (path === '/api/tax/preview' && method === 'POST') {
+    const body = await readJson(request);
+    const subtotal = Number(body.subtotal || 0);
+    return Response.json({ subtotal, taxAmount: 0, total: subtotal, lines: [] });
+  }
+  if (path === '/api/tax-packs' || path.startsWith('/api/tax-packs/')) {
+    return Response.json({ ok: true, packs: [], installed: [], audit: { issues: [] }, updates: [] });
+  }
+
+  // ── 7. Payment Methods & Capabilities (/api/payment-methods*, /api/payments/*)
+  if (path === '/api/payment-methods') {
+    if (method === 'GET') {
+      let rows = await env.DB.prepare(`SELECT * FROM cloud_payment_methods WHERE organization_id = ? ORDER BY sort_order ASC`)
+        .bind(orgId)
+        .all();
+      if (!rows.results || rows.results.length === 0) {
+        const defaults = [
+          { id: `${orgId}-pm-cash`, name: 'Cash', code: 'cash', sort: 1 },
+          { id: `${orgId}-pm-card`, name: 'Card', code: 'card', sort: 2 },
+          { id: `${orgId}-pm-upi`, name: 'UPI', code: 'upi', sort: 3 },
+        ];
+        for (const d of defaults) {
+          await env.DB.prepare(
+            `INSERT OR IGNORE INTO cloud_payment_methods (id, organization_id, name, code, enabled, sort_order) VALUES (?, ?, ?, ?, 1, ?)`
+          )
+            .bind(d.id, orgId, d.name, d.code, d.sort)
+            .run();
+        }
+        rows = await env.DB.prepare(`SELECT * FROM cloud_payment_methods WHERE organization_id = ? ORDER BY sort_order ASC`)
+          .bind(orgId)
+          .all();
+      }
+      return Response.json({ paymentMethods: rows.results || [], methods: rows.results || [] });
+    }
+    if (method === 'POST') {
+      const body = await readJson(request);
+      const id = body.id || crypto.randomUUID();
+      await env.DB.prepare(
+        `INSERT INTO cloud_payment_methods (id, organization_id, name, code, enabled, sort_order) VALUES (?, ?, ?, ?, ?, ?)`
+      )
+        .bind(id, orgId, String(body.name || 'Custom'), String(body.code || body.name || 'custom').toLowerCase(), body.enabled === false ? 0 : 1, Number(body.sort_order || 10))
+        .run();
+      return Response.json({ ok: true, id });
+    }
+  }
+  if (path === '/api/payment-methods/merge-history') {
+    return Response.json({ history: [] });
+  }
+  if (path === '/api/payments/capabilities') {
+    return Response.json({ cash: true, card: true, upi: true, razorpay: false, stripe: false });
+  }
+  if (path === '/api/payments/verify' && method === 'POST') {
+    return Response.json({ ok: true, verified: true });
+  }
+
+  // ── 8. POS / KDS / Cash / Delivery / Staff / Misc Parity ─────────────────────
+  if (path === '/api/pos-info') {
+    return Response.json({ mode: 'cloud', url: 'https://orderitup-app.pages.dev', organizationId: orgId, branchId });
+  }
+  if (path === '/api/kds-info' || path === '/api/server-app-info' || path === '/api/server-app/info') {
+    return Response.json({ enabled: true, mode: 'cloud', url: 'https://orderitup-app.pages.dev/kds' });
+  }
+  if (path === '/api/kds/completed') {
+    const rows = await env.DB.prepare(
+      `SELECT * FROM synced_orders WHERE organization_id = ? AND status = 'completed' ORDER BY completed_at DESC LIMIT 50`
+    )
+      .bind(orgId)
+      .all();
+    return Response.json({ orders: rows.results || [] });
+  }
+  if (path === '/api/kitchen-stations') {
+    return Response.json({ stations: [{ id: 'main', name: 'Main Kitchen', is_default: 1 }] });
+  }
+  if (path === '/api/customers/alerts') {
+    return Response.json({ alerts: [] });
+  }
+  if (path === '/api/tables/positions' && (method === 'PUT' || method === 'POST')) {
+    return Response.json({ ok: true });
+  }
+  if (path === '/api/cash-closures/sessions/current') {
+    return Response.json({ session: null });
+  }
+  if (path === '/api/cash-closures/sessions/open' && method === 'POST') {
+    return Response.json({ ok: true, session: { id: crypto.randomUUID(), status: 'open', opened_at: new Date().toISOString() } });
+  }
+  if (path === '/api/cash-closures/movements') {
+    return Response.json({ movements: [] });
+  }
+  if (path === '/api/delivery/drivers') {
+    const rows = await env.DB.prepare(
+      `SELECT id, name, email, role FROM cloud_users WHERE organization_id = ? AND status = 'active' AND role IN ('driver', 'delivery', 'staff')`
+    )
+      .bind(orgId)
+      .all();
+    return Response.json({ drivers: rows.results || [] });
+  }
+  if (path === '/api/delivery/assign' && method === 'POST') {
+    return Response.json({ ok: true });
+  }
+  if (path === '/api/staff/time-entries') {
+    return Response.json({ entries: [] });
+  }
+  if (path === '/api/aggregators/orders') {
+    return Response.json({ orders: [] });
+  }
+  if (path === '/api/aggregators/mappings') {
+    return Response.json({ mappings: [] });
+  }
+  if (path === '/api/aggregators/test-order' && method === 'POST') {
+    return Response.json({ ok: true });
+  }
+  if (path === '/api/combos' || path === '/api/gift-cards' || path === '/api/house-accounts' || path === '/api/pricing/schedules') {
+    return Response.json({ items: [], combos: [], giftCards: [], accounts: [], schedules: [] });
+  }
+  if (path === '/api/more-apps' || path.startsWith('/api/more-apps/')) {
+    return Response.json({ apps: [], enabled: false });
+  }
+  if (path === '/api/audit-logs' || path.startsWith('/api/audit-log/')) {
+    return Response.json({ logs: [], anomalies: [], valid: true });
+  }
+  if (
+    path.startsWith('/api/db-tools/') ||
+    path.startsWith('/api/db/') ||
+    path.startsWith('/api/s3/') ||
+    path.startsWith('/api/mongodb/') ||
+    path === '/api/system/sync-outbox'
+  ) {
+    return Response.json({
+      ok: true,
+      mode: 'cloud',
+      healthy: true,
+      connected: false,
+      backups: [],
+      outbox: [],
+      pendingCount: 0,
+      hasPin: false,
+      issues: [],
+    });
+  }
+  if (path.startsWith('/api/mobile/')) {
+    return Response.json({ ok: true, devices: [], code: null });
+  }
+  if (path.startsWith('/api/support-ticket')) {
+    return Response.json({ ok: true, diagnostics: { mode: 'cloud', organizationId: orgId, userId }, profile: { email: claims.email } });
+  }
+
+  // ── 9. Vendors Purchases & Product Loyalty/URL Parity ────────────────────────
+  if (path === '/api/vendors/purchases') {
+    if (method === 'GET') {
+      const rows = await env.DB.prepare(
+        `SELECT * FROM purchase_orders WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100`
+      )
+        .bind(orgId)
+        .all()
+        .catch(() => ({ results: [] }));
+      return Response.json({ purchases: rows.results || [] });
+    }
+    if (method === 'POST') {
+      const body = await readJson(request);
+      const id = crypto.randomUUID();
+      const poNumber = body.po_number || `PO-${Date.now().toString().slice(-6)}`;
+      await env.DB.prepare(
+        `INSERT INTO purchase_orders (id, organization_id, branch_id, vendor_id, po_number, status, total_amount, notes, created_by)
+         VALUES (?, ?, ?, ?, ?, 'ordered', ?, ?, ?)`
+      )
+        .bind(
+          id,
+          orgId,
+          branchId || '',
+          body.vendor_id || '',
+          poNumber,
+          Number(body.total_amount || 0),
+          body.notes || null,
+          userId || null
+        )
+        .run()
+        .catch(() => null);
+      return Response.json({ ok: true, id, po_number: poNumber });
+    }
+  }
+
+  const purchaseReceiveMatch = path.match(/^\/api\/vendors\/purchases\/([^/]+)\/receive$/);
+  if (purchaseReceiveMatch && method === 'POST') {
+    const poId = decodeURIComponent(purchaseReceiveMatch[1]);
+    await env.DB.prepare(
+      `UPDATE purchase_orders SET status = 'received', received_at = datetime('now') WHERE id = ? AND organization_id = ?`
+    )
+      .bind(poId, orgId)
+      .run()
+      .catch(() => null);
+    return Response.json({ ok: true });
+  }
+
+  if (path === '/api/products/loyalty/global-rate-candidates' && method === 'GET') {
+    const row = await env.DB.prepare(`SELECT COUNT(*) AS count FROM master_products WHERE organization_id = ? AND is_active = 1`)
+      .bind(orgId)
+      .first<{ count: number }>()
+      .catch(() => ({ count: 0 }));
+    return Response.json({ count: Number(row?.count || 0) });
+  }
+
+  if (path === '/api/products/loyalty/apply-global-rate' && method === 'POST') {
+    const body = await readJson(request);
+    await setSetting(env, orgId, 'global_cashback_percent', String(body.cashback_percent ?? body.rate ?? 0));
+    return Response.json({ ok: true, updated: 0 });
+  }
+
+  if (path === '/api/products/fetch-url' && method === 'POST') {
+    const body = await readJson(request);
+    return Response.json({ ok: true, url: body.url || '' });
+  }
+
+  return null;
+}

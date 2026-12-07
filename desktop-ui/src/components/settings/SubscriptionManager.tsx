@@ -15,21 +15,16 @@ import {
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/button';
+import { FEATURE_CATALOG, type PlanEntitlements } from '@shared/feature-catalog';
 
-export interface PlanEntitlements {
-  maxTerminals: number;
-  multiTerminal: boolean;
-  kdsStations: boolean;
-  cloudSync: boolean;
-  whatsappReceipts: boolean;
-  advancedReports: boolean;
-  multiOutlet: boolean;
-  inventoryTracking: boolean;
-}
+export type { PlanEntitlements };
 
 export interface SubscriptionInfo {
   status: 'trial' | 'active' | 'past_due' | 'grace_period' | 'suspended' | 'cancelled' | 'expired';
   plan: 'starter' | 'pro' | 'enterprise';
+  billingCycle?: 'monthly' | 'yearly';
+  amountMinor?: number | null;
+  isCustomBundle?: boolean;
   trialExpiresAt: string | null;
   currentPeriodEnd: string | null;
   gracePeriodEnd: string | null;
@@ -267,8 +262,17 @@ export function SubscriptionManager({ isAdmin }: { isAdmin: boolean }) {
           <div className="p-4 rounded-xl bg-muted/40 border border-border/60">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Current Plan</p>
             <p className="text-lg font-bold text-foreground capitalize mt-1">
-              {subInfo?.plan ? `${subInfo.plan} Edition` : 'Loading...'}
+              {subInfo?.isCustomBundle
+                ? 'Custom Feature Bundle'
+                : subInfo?.plan
+                  ? `${subInfo.plan} Edition`
+                  : 'Loading...'}
             </p>
+            {subInfo?.amountMinor != null && (
+              <p className="text-xs text-muted-foreground mt-0.5">
+                ₹{(subInfo.amountMinor / 100).toLocaleString('en-IN')} / {subInfo.billingCycle === 'yearly' ? 'year (2 mo free)' : 'month'}
+              </p>
+            )}
           </div>
           <div className="p-4 rounded-xl bg-muted/40 border border-border/60">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Operational Status</p>
@@ -301,26 +305,36 @@ export function SubscriptionManager({ isAdmin }: { isAdmin: boolean }) {
         {/* Active Entitlements Overview */}
         {subInfo?.entitlements && (
           <div className="mt-6 pt-6 border-t border-border">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Included Feature Entitlements</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-xs">
-              <span className={`flex items-center gap-1.5 p-2 rounded-lg border ${subInfo.entitlements.multiTerminal ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-muted/30 text-muted-foreground border-border'}`}>
-                {subInfo.entitlements.multiTerminal ? <CheckCircle2 size={14} className="text-emerald-600" /> : <XCircle size={14} />} Multi-Terminal
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                Active Feature Modules ({subInfo.entitlements.maxTerminals >= 9999 ? 'Unlimited' : subInfo.entitlements.maxTerminals} POS {subInfo.entitlements.maxTerminals === 1 ? 'Terminal' : 'Terminals'})
+              </p>
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                <CheckCircle2 size={12} /> Core POS &amp; Free Bill UPI QR Included
               </span>
-              <span className={`flex items-center gap-1.5 p-2 rounded-lg border ${subInfo.entitlements.kdsStations ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-muted/30 text-muted-foreground border-border'}`}>
-                {subInfo.entitlements.kdsStations ? <CheckCircle2 size={14} className="text-emerald-600" /> : <XCircle size={14} />} Kitchen KDS
-              </span>
-              <span className={`flex items-center gap-1.5 p-2 rounded-lg border ${subInfo.entitlements.cloudSync ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-muted/30 text-muted-foreground border-border'}`}>
-                {subInfo.entitlements.cloudSync ? <CheckCircle2 size={14} className="text-emerald-600" /> : <XCircle size={14} />} Cloud HQ Sync
-              </span>
-              <span className={`flex items-center gap-1.5 p-2 rounded-lg border ${subInfo.entitlements.whatsappReceipts ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-muted/30 text-muted-foreground border-border'}`}>
-                {subInfo.entitlements.whatsappReceipts ? <CheckCircle2 size={14} className="text-emerald-600" /> : <XCircle size={14} />} WhatsApp Bills
-              </span>
-              <span className={`flex items-center gap-1.5 p-2 rounded-lg border ${subInfo.entitlements.inventoryTracking ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-muted/30 text-muted-foreground border-border'}`}>
-                {subInfo.entitlements.inventoryTracking ? <CheckCircle2 size={14} className="text-emerald-600" /> : <XCircle size={14} />} Inventory Recipes
-              </span>
-              <span className={`flex items-center gap-1.5 p-2 rounded-lg border ${subInfo.entitlements.multiOutlet ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-muted/30 text-muted-foreground border-border'}`}>
-                {subInfo.entitlements.multiOutlet ? <CheckCircle2 size={14} className="text-emerald-600" /> : <XCircle size={14} />} Multi-Outlet HQ
-              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 text-xs">
+              {FEATURE_CATALOG.map((feature) => {
+                const enabled = Boolean(subInfo.entitlements[feature.key]);
+                return (
+                  <span
+                    key={feature.key}
+                    title={feature.description}
+                    className={`flex items-center gap-1.5 p-2 rounded-lg border ${
+                      enabled
+                        ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                        : 'bg-muted/30 text-muted-foreground border-border'
+                    }`}
+                  >
+                    {enabled ? (
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                    ) : (
+                      <XCircle size={14} className="shrink-0" />
+                    )}
+                    <span className="truncate">{feature.name}</span>
+                  </span>
+                );
+              })}
             </div>
           </div>
         )}

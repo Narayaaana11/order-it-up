@@ -1,6 +1,13 @@
 import log from 'electron-log';
 import { getDatabase, now } from '../db';
+import {
+  LEGACY_PLAN_ENTITLEMENTS,
+  normalizeEntitlements,
+  type FeatureKey,
+  type PlanEntitlements,
+} from '../../shared/feature-catalog';
 
+export type { FeatureKey, PlanEntitlements };
 export type SubscriptionPlan = 'starter' | 'pro' | 'enterprise';
 export type SubscriptionStatus =
   | 'trial'
@@ -11,20 +18,12 @@ export type SubscriptionStatus =
   | 'cancelled'
   | 'expired';
 
-export interface PlanEntitlements {
-  maxTerminals: number;
-  multiTerminal: boolean;
-  kdsStations: boolean;
-  cloudSync: boolean;
-  whatsappReceipts: boolean;
-  advancedReports: boolean;
-  multiOutlet: boolean;
-  inventoryTracking: boolean;
-}
-
 export interface SubscriptionInfo {
   status: SubscriptionStatus;
   plan: SubscriptionPlan;
+  billingCycle: 'monthly' | 'yearly';
+  amountMinor: number | null;
+  isCustomBundle: boolean;
   trialExpiresAt: string | null;
   currentPeriodEnd: string | null;
   gracePeriodEnd: string | null;
@@ -40,44 +39,19 @@ export interface SubscriptionInfo {
 export interface CloudSubscriptionPayload {
   status?: string;
   plan?: string;
+  billing_cycle?: string;
+  amount_minor?: number | null;
+  is_custom_bundle?: boolean;
   trial_ends_at?: string | null;
   current_period_end?: string | null;
   grace_period_end?: string | null;
   license_key?: string | null;
+  entitlements?: Partial<PlanEntitlements> | null;
+  subscription?: CloudSubscriptionPayload;
+  access?: { entitlements?: Partial<PlanEntitlements> | null };
 }
 
-export const PLAN_DEFINITIONS: Record<SubscriptionPlan, PlanEntitlements> = {
-  starter: {
-    maxTerminals: 1,
-    multiTerminal: false,
-    kdsStations: false,
-    cloudSync: false,
-    whatsappReceipts: false,
-    advancedReports: false,
-    multiOutlet: false,
-    inventoryTracking: false,
-  },
-  pro: {
-    maxTerminals: 3,
-    multiTerminal: true,
-    kdsStations: true,
-    cloudSync: true,
-    whatsappReceipts: true,
-    advancedReports: true,
-    multiOutlet: false,
-    inventoryTracking: true,
-  },
-  enterprise: {
-    maxTerminals: 9999,
-    multiTerminal: true,
-    kdsStations: true,
-    cloudSync: true,
-    whatsappReceipts: true,
-    advancedReports: true,
-    multiOutlet: true,
-    inventoryTracking: true,
-  },
-};
+export const PLAN_DEFINITIONS: Record<SubscriptionPlan, PlanEntitlements> = LEGACY_PLAN_ENTITLEMENTS;
 
 const DEFAULT_TRIAL_DAYS = 14;
 const DEFAULT_GRACE_DAYS = 7;
@@ -99,6 +73,9 @@ class SubscriptionService {
       WHERE key IN (
         'subscription_status',
         'subscription_plan',
+        'subscription_billing_cycle',
+        'subscription_amount_minor',
+        'subscription_entitlements_json',
         'subscription_trial_expires_at',
         'subscription_period_end',
         'subscription_grace_period_end',
@@ -184,9 +161,24 @@ class SubscriptionService {
       daysRemaining = 0;
     }
 
+    const rawEntitlements = map.get('subscription_entitlements_json');
+    let parsedEntitlements: unknown = null;
+    if (rawEntitlements) {
+      try { parsedEntitlements = JSON.parse(rawEntitlements); } catch { parsedEntitlements = null; }
+    }
+    const entitlements = parsedEntitlements
+      ? normalizeEntitlements(parsedEntitlements, validatedPlan)
+      : PLAN_DEFINITIONS[validatedPlan];
+    const billingCycle = map.get('subscription_billing_cycle') === 'yearly' ? 'yearly' : 'monthly';
+    const rawAmount = map.get('subscription_amount_minor');
+    const amountMinor = rawAmount && Number.isFinite(Number(rawAmount)) ? Number(rawAmount) : null;
+
     return {
       status,
       plan: validatedPlan,
+      billingCycle,
+      amountMinor,
+      isCustomBundle: Boolean(parsedEntitlements),
       trialExpiresAt: effectiveTrialExpiry,
       currentPeriodEnd,
       gracePeriodEnd,
@@ -194,7 +186,7 @@ class SubscriptionService {
       isInGracePeriod,
       isOperational,
       licenseKey: map.get('subscription_license_key') || null,
-      entitlements: PLAN_DEFINITIONS[validatedPlan],
+      entitlements,
       storeName: map.get('store_name') || 'Order It Up Outlet',
       storeId: map.get('cloud_store_id') || 'local-store',
     };
@@ -243,8 +235,12 @@ class SubscriptionService {
   /**
    * Synchronize local subscription status from Cloud API
    */
-  public syncFromCloud(cloudSub: CloudSubscriptionPayload): boolean {
-    if (!cloudSub || typeof cloudSub !== 'object') return false;
+  public syncFromCloud(rawPayload: CloudSubscriptionPayload): boolean {
+    if (!rawPayload || typeof rawPayload !== 'object') return false;
+    const cloudSub = rawPayload.subscription && typeof rawPayload.subscription === 'object'
+      ? rawPayload.subscription
+      : rawPayload;
+    const resolvedEntitlements = rawPayload.access?.entitlements || cloudSub.entitlements || null;
 
     const validStatuses: SubscriptionStatus[] = [
       'trial', 'active', 'past_due', 'grace_period', 'suspended', 'cancelled', 'expired'
@@ -285,6 +281,16 @@ class SubscriptionService {
     sqlite.transaction(() => {
       if (updates.status) upsert.run('subscription_status', updates.status, timestamp);
       if (updates.plan) upsert.run('subscription_plan', updates.plan, timestamp);
+      if (cloudSub.billing_cycle === 'monthly' || cloudSub.billing_cycle === 'yearly') {
+        upsert.run('subscription_billing_cycle', cloudSub.billing_cycle, timestamp);
+      }
+      if (typeof cloudSub.amount_minor === 'number' && Number.isFinite(cloudSub.amount_minor)) {
+        upsert.run('subscription_amount_minor', String(cloudSub.amount_minor), timestamp);
+      }
+      if (resolvedEntitlements && typeof resolvedEntitlements === 'object') {
+        const normalized = normalizeEntitlements(resolvedEntitlements, updates.plan || 'starter');
+        upsert.run('subscription_entitlements_json', JSON.stringify(normalized), timestamp);
+      }
       if (updates.currentPeriodEnd !== undefined) {
         upsert.run('subscription_period_end', updates.currentPeriodEnd || '', timestamp);
       }
@@ -299,7 +305,7 @@ class SubscriptionService {
       }
     })();
 
-    log.info('[SubscriptionService] Synchronized subscription from cloud:', cloudSub);
+    log.info('[SubscriptionService] Synchronized subscription from cloud');
     return true;
   }
 
@@ -307,6 +313,9 @@ class SubscriptionService {
     return {
       status: 'trial',
       plan: 'pro',
+      billingCycle: 'monthly',
+      amountMinor: null,
+      isCustomBundle: false,
       trialExpiresAt: null,
       currentPeriodEnd: null,
       gracePeriodEnd: null,

@@ -25,7 +25,7 @@ import {
   makeFinancialPrintRefusalMessage,
   type PrintWarning,
 } from '@/lib/printer/warnings';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
 import toast from 'react-hot-toast';
 import type { Bill, Tenant, Order, OrderItem } from '@/lib/types';
 import { type Language } from '@/lib/i18n/languages';
@@ -132,6 +132,10 @@ export const usePrinterStore = create<PrinterState>()(
       webusbPrinter: null,
 
       refreshHardwarePrinter: async () => {
+        if (isCloudApiActive()) {
+          set({ hardwarePrinter: null, webusbPrinter: null });
+          return;
+        }
         try {
           const res = await api.get('/printers');
           const list: HardwarePrinter[] = res.data.printers || [];

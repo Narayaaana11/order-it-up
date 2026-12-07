@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
 
 /** Returns true if WhatsApp integration is enabled and connected;
  * polls /whatsapp/status every 5s. */
 export function useWhatsAppReady(): boolean {
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    if (isCloudApiActive()) return;
     let active = true;
     const tick = async () => {
       try {

@@ -14,12 +14,16 @@
  *   the client-side timer, to avoid race conditions.
  */
 import log from 'electron-log';
+import WebSocket from 'ws';
 import { getDatabase, now } from '../db';
 import { subscriptionService, type CloudSubscriptionPayload } from './subscription';
+import { notifyKdsUpdate } from './kds';
 
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const OFFLINE_GRACE_DAYS = 7;
 const REQUEST_TIMEOUT_MS = 15_000;
+const REALTIME_RECONNECT_BASE_MS = 5_000;
+const REALTIME_RECONNECT_MAX_MS = 60_000;
 
 const SETTING_LAST_CHECKED = 'subscription_last_checked_at';
 const SETTING_CLOUD_URL    = 'cloud_base_url';
@@ -56,41 +60,114 @@ function daysSince(isoDate: string | null): number {
 
 export class LicenseHeartbeat {
   private intervalId: ReturnType<typeof setInterval> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private realtimeWs: WebSocket | null = null;
+  private reconnectAttempts = 0;
+  private stopped = false;
   private checking = false;
 
-  /** Start the periodic heartbeat. Call once after the app is ready. */
+  /** Start the periodic heartbeat and real-time entitlement listener. */
   start(): void {
-    // Run immediately on startup, then every 24 hours
-    void this.check();
-    this.intervalId = setInterval(() => { void this.check(); }, CHECK_INTERVAL_MS);
-    log.info('[LicenseHeartbeat] Started (24h interval)');
+    this.stopped = false;
+    void this.check(false);
+    this.intervalId = setInterval(() => { void this.check(false); }, CHECK_INTERVAL_MS);
+    this.connectRealtime();
+    log.info('[LicenseHeartbeat] Started (24h interval + real-time WebSocket)');
   }
 
-  /** Stop the heartbeat (called on app shutdown). */
+  /** Stop the heartbeat and close real-time WebSocket (called on app shutdown). */
   stop(): void {
+    this.stopped = true;
     if (this.intervalId !== null) {
       clearInterval(this.intervalId);
       this.intervalId = null;
     }
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.realtimeWs !== null) {
+      try { this.realtimeWs.close(); } catch {}
+      this.realtimeWs = null;
+    }
     log.info('[LicenseHeartbeat] Stopped');
   }
 
-  /** Force an immediate check (e.g., after a manual subscription purchase). */
+  /** Force an immediate check (e.g., after a manual subscription purchase or real-time push). */
   async forceCheck(): Promise<void> {
-    await this.check();
+    await this.check(true);
   }
 
-  private async check(): Promise<void> {
+  private connectRealtime(): void {
+    if (this.stopped) return;
+    const cloudBaseUrl = readSetting(SETTING_CLOUD_URL);
+    const authToken = readSetting(SETTING_CLOUD_TOKEN);
+    if (!cloudBaseUrl || !authToken) return;
+
+    const wsBase = cloudBaseUrl.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:').replace(/\/+$/, '');
+    const wsUrl = `${wsBase}/api/realtime/ws`;
+
+    try {
+      const ws = new WebSocket(wsUrl, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      this.realtimeWs = ws;
+
+      ws.on('open', () => {
+        this.reconnectAttempts = 0;
+        log.info('[LicenseHeartbeat] Real-time entitlement WebSocket connected');
+      });
+
+      ws.on('message', (data) => {
+        try {
+          const parsed = JSON.parse(data.toString()) as { type?: string };
+          if (parsed?.type === 'entitlements.updated') {
+            log.info('[LicenseHeartbeat] Received real-time entitlements.updated event');
+            void this.forceCheck();
+          }
+        } catch {
+          // Ignore non-JSON frames
+        }
+      });
+
+      ws.on('close', () => {
+        if (this.realtimeWs === ws) this.realtimeWs = null;
+        this.scheduleRealtimeReconnect();
+      });
+
+      ws.on('error', (err) => {
+        log.debug('[LicenseHeartbeat] Real-time WebSocket error:', err instanceof Error ? err.message : String(err));
+      });
+    } catch (err) {
+      log.debug('[LicenseHeartbeat] Failed to open real-time WebSocket:', err instanceof Error ? err.message : String(err));
+      this.scheduleRealtimeReconnect();
+    }
+  }
+
+  private scheduleRealtimeReconnect(): void {
+    if (this.stopped || this.reconnectTimer !== null) return;
+    const delay = Math.min(
+      REALTIME_RECONNECT_MAX_MS,
+      REALTIME_RECONNECT_BASE_MS * Math.pow(2, Math.min(this.reconnectAttempts, 4)),
+    );
+    this.reconnectAttempts += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connectRealtime();
+    }, delay);
+  }
+
+  private async check(bypassThrottle: boolean): Promise<void> {
     if (this.checking) return; // Prevent overlapping checks
     this.checking = true;
     try {
-      await this.doCheck();
+      await this.doCheck(bypassThrottle);
     } finally {
       this.checking = false;
     }
   }
 
-  private async doCheck(): Promise<void> {
+  private async doCheck(bypassThrottle: boolean): Promise<void> {
     const cloudBaseUrl = readSetting(SETTING_CLOUD_URL);
     const authToken    = readSetting(SETTING_CLOUD_TOKEN);
     const lastChecked  = readSetting(SETTING_LAST_CHECKED);
@@ -102,7 +179,7 @@ export class LicenseHeartbeat {
     }
 
     const hoursSince = daysSince(lastChecked) * 24;
-    if (hoursSince < 23.5) {
+    if (!bypassThrottle && hoursSince < 23.5) {
       // Already checked in the last ~24h — skip to avoid unnecessary API calls
       log.debug('[LicenseHeartbeat] Recent check found (%.1f h ago); skipping', hoursSince);
       return;
@@ -138,6 +215,11 @@ export class LicenseHeartbeat {
 
     const changed = subscriptionService.syncFromCloud(payload);
     writeSetting(SETTING_LAST_CHECKED, new Date().toISOString());
+    if (changed) {
+      try {
+        notifyKdsUpdate();
+      } catch {}
+    }
     log.info('[LicenseHeartbeat] Sync complete (changed=%s)', changed);
   }
 

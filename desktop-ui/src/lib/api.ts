@@ -56,22 +56,34 @@ export function isCapacitorEnvironment(): boolean {
 }
 
 /**
- * Derives appropriate base API URL depending on deployment context:
- * - Inside Electron Desktop: Local Express server (window.location.origin/api)
- * - In Web Browser (e.g. Cloudflare Pages): Cloudflare Edge Worker API
+ * Returns true when API calls should target the Cloudflare Worker instead of
+ * the local Express server (always on HTTPS web, or when NEXT_PUBLIC_OIU_USE_CLOUD_API=true).
  */
-export function getApiBaseUrl(): string {
-  if (typeof window === 'undefined') return '/api';
-  if (
+export function isCloudApiActive(): boolean {
+  if (process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true') {
+    return true;
+  }
+  if (typeof window === 'undefined') return false;
+  return !(
     isElectronEnvironment() ||
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1' ||
     window.location.hostname.endsWith('.local') ||
     window.location.protocol === 'http:'
-  ) {
-    return `${window.location.origin}/api`;
+  );
+}
+
+/**
+ * Derives appropriate base API URL depending on deployment context:
+ * - Inside Electron Desktop / localhost (unless NEXT_PUBLIC_OIU_USE_CLOUD_API=true): Local Express server
+ * - In Web Browser (e.g. Cloudflare Pages) or cloud mode: Cloudflare Edge Worker API
+ */
+export function getApiBaseUrl(): string {
+  if (isCloudApiActive()) {
+    return CLOUD_API_BASE;
   }
-  return CLOUD_API_BASE;
+  if (typeof window === 'undefined') return '/api';
+  return `${window.location.origin}/api`;
 }
 
 // Default API client (adapts to environment)
@@ -108,7 +120,7 @@ function attachAuthToken(instance: typeof api, preferCloudToken = false) {
   });
 }
 
-attachAuthToken(api, false);
+attachAuthToken(api, isCloudApiActive());
 attachAuthToken(cloudApi, true);
 
 function handleAuthError(error: any, isCloudClient = false) {
@@ -172,6 +184,10 @@ export interface SharedOrderFilter {
   offset?: number;
 }
 
+function getSharedClient() {
+  return isCloudApiActive() ? cloudApi : api;
+}
+
 export async function fetchSharedOrders(branchId: string, filters: SharedOrderFilter = {}) {
   const params = new URLSearchParams({ branch_id: branchId });
   if (filters.status) params.set('status', filters.status);
@@ -181,32 +197,27 @@ export async function fetchSharedOrders(branchId: string, filters: SharedOrderFi
   if (filters.limit) params.set('limit', String(filters.limit));
   if (filters.offset) params.set('offset', String(filters.offset));
 
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.get(`/orders?${params.toString()}`);
+  const res = await getSharedClient().get(`/orders?${params.toString()}`);
   return res.data;
 }
 
 export async function fetchSharedOrder(orderId: string) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.get(`/orders/${orderId}`);
+  const res = await getSharedClient().get(`/orders/${orderId}`);
   return res.data;
 }
 
 export async function createSharedOrder(payload: any) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.post('/orders', payload);
+  const res = await getSharedClient().post('/orders', payload);
   return res.data;
 }
 
 export async function addSharedOrderItems(orderId: string, items: any[], expectedVersion?: number) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.post(`/orders/${orderId}/items`, { items, expected_version: expectedVersion });
+  const res = await getSharedClient().post(`/orders/${orderId}/items`, { items, expected_version: expectedVersion });
   return res.data;
 }
 
 export async function updateSharedOrderStatus(orderId: string, status: string, cancellationReason?: string, expectedVersion?: number) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.patch(`/orders/${orderId}/status`, {
+  const res = await getSharedClient().patch(`/orders/${orderId}/status`, {
     status,
     cancellation_reason: cancellationReason,
     expected_version: expectedVersion,
@@ -223,14 +234,12 @@ export async function updateSharedOrderPayment(_orderId: string, _paymentStatus:
 }
 
 export async function fetchSharedTables(branchId: string) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.get(`/tables?branch_id=${encodeURIComponent(branchId)}`);
+  const res = await getSharedClient().get(`/tables?branch_id=${encodeURIComponent(branchId)}`);
   return res.data;
 }
 
 export async function updateSharedTableStatus(tableId: string, status: string, currentOrderId?: string | null) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.patch(`/tables/${tableId}/status`, {
+  const res = await getSharedClient().patch(`/tables/${tableId}/status`, {
     status,
     current_order_id: currentOrderId,
   });
@@ -242,14 +251,12 @@ export async function fetchKitchenTickets(branchId: string, station?: string, st
   if (station) params.set('station', station);
   if (status) params.set('status', status);
 
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.get(`/kitchen/tickets?${params.toString()}`);
+  const res = await getSharedClient().get(`/kitchen/tickets?${params.toString()}`);
   return res.data;
 }
 
 export async function bumpKitchenTicket(ticketId: string, status: string) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.patch(`/kitchen/tickets/${ticketId}/status`, { status });
+  const res = await getSharedClient().patch(`/kitchen/tickets/${ticketId}/status`, { status });
   return res.data;
 }
 
@@ -264,18 +271,16 @@ export async function recordCustomerPayment(
     metadata?: any;
   }
 ) {
-  const client = isElectronEnvironment() ? api : cloudApi;
   const headers: Record<string, string> = {};
   if (payload.idempotency_key) {
     headers['Idempotency-Key'] = payload.idempotency_key;
   }
-  const res = await client.post(`/orders/${orderId}/payments`, payload, { headers });
+  const res = await getSharedClient().post(`/orders/${orderId}/payments`, payload, { headers });
   return res.data;
 }
 
 export async function fetchOrderPayments(orderId: string) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.get(`/orders/${orderId}/payments`);
+  const res = await getSharedClient().get(`/orders/${orderId}/payments`);
   return res.data;
 }
 
@@ -284,8 +289,7 @@ export async function refundCustomerPayment(
   paymentId: string,
   payload: { amount?: number; reason: string }
 ) {
-  const client = isElectronEnvironment() ? api : cloudApi;
-  const res = await client.post(`/orders/${orderId}/payments/${paymentId}/refund`, payload);
+  const res = await getSharedClient().post(`/orders/${orderId}/payments/${paymentId}/refund`, payload);
   return res.data;
 }
 

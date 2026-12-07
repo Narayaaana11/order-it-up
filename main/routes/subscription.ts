@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { requireRole } from '../middleware/security';
 import { ROLE_ACCESS } from '../../shared/role-permissions';
 import { subscriptionService, SubscriptionPlan, SubscriptionStatus } from '../services/subscription';
+import { ANNUAL_BILLING_MONTHS, BASE_POS_MONTHLY_MINOR, EXTRA_TERMINAL_MONTHLY_MINOR, FEATURE_CATALOG, calculateFeatureQuote } from '../../shared/feature-catalog';
 import { asyncHandler } from '../middleware/async-handler';
 import { getPaymentProvider } from '../services/payment-provider';
 import { getDatabase, now, withTxn } from '../db';
@@ -47,6 +48,12 @@ router.get('/', requireRole(...ROLE_ACCESS.allStaff), asyncHandler(async (_req: 
     ok: true,
     subscription: info,
     pricing: PRICING_PLANS,
+    featureCatalog: FEATURE_CATALOG,
+    pricingConfig: {
+      baseMonthlyMinor: BASE_POS_MONTHLY_MINOR,
+      extraTerminalMonthlyMinor: EXTRA_TERMINAL_MONTHLY_MINOR,
+      annualBillingMonths: ANNUAL_BILLING_MONTHS,
+    },
   });
 }));
 

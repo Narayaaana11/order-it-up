@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Mail, Phone, RefreshCw, Search, X } from "lucide-react";
+import { FEATURE_CATALOG } from "@/lib/feature-catalog";
 
 type RequestStatus = "new" | "reviewing" | "contacted" | "approved" | "declined" | "closed";
 type PilotRequest = {
@@ -21,6 +22,7 @@ type PilotRequest = {
 type PilotRequestDetail = PilotRequest & {
   current_pos?: string | null;
   message?: string | null;
+  requested_features_json?: string | null;
   consent_at: string;
   admin_notes: string;
   reviewed_by?: string | null;
@@ -230,6 +232,29 @@ export default function PilotRequestsPanel({
 
       <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)]">
         <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {[
+              { value: "", label: "All" },
+              { value: "new", label: "New" },
+              { value: "reviewing", label: "Reviewing" },
+              { value: "contacted", label: "Contacted" },
+              { value: "approved", label: "Approved" },
+              { value: "declined", label: "Declined" },
+            ].map((pill) => (
+              <button
+                key={pill.value || "all"}
+                type="button"
+                onClick={() => { setOffset(0); setFilterStatus(pill.value); }}
+                className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                  filterStatus === pill.value
+                    ? "bg-[#F07928] text-white shadow-xs"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
           <form onSubmit={applySearch} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_150px_auto]">
             <label className="relative block"><span className="sr-only">Search pilot requests</span><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={queryInput} onChange={(event) => setQueryInput(event.target.value)} placeholder="Name, restaurant, email or city" className="min-h-10 w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm" /></label>
             <label><span className="sr-only">Filter by request status</span><select value={filterStatus} onChange={(event) => { setOffset(0); setFilterStatus(event.target.value); }} className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">All statuses</option>{statuses.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</select></label>
@@ -266,6 +291,29 @@ export default function PilotRequestsPanel({
               <div><dt className="text-xs text-slate-500">Outlets</dt><dd className="mt-0.5">{selected.outlet_count}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Current POS</dt><dd className="mt-0.5 break-words">{selected.current_pos || "Not provided"}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-slate-500">What they want to evaluate</dt><dd className="mt-1 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 leading-6 text-slate-700">{selected.message || "No message added."}</dd></div>
+              {selected.requested_features_json && (() => {
+                try {
+                  const keys = JSON.parse(selected.requested_features_json) as string[];
+                  if (!Array.isArray(keys) || keys.length === 0) return null;
+                  return (
+                    <div className="sm:col-span-2">
+                      <dt className="text-xs text-slate-500">Requested add-on features</dt>
+                      <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                        {keys.map((key) => {
+                          const item = FEATURE_CATALOG.find((f) => f.key === key);
+                          return (
+                            <span key={key} className="rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-orange-800">
+                              {item ? item.name : key}
+                            </span>
+                          );
+                        })}
+                      </dd>
+                    </div>
+                  );
+                } catch {
+                  return null;
+                }
+              })()}
             </dl>
             <form onSubmit={saveRequest} className="mt-5 space-y-3 border-t border-slate-100 pt-4">
               <label className="block text-sm font-semibold text-slate-700">Review status<select value={selectedStatus} onChange={(event) => setSelectedStatus(event.target.value as RequestStatus)} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm capitalize">{statuses.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</select></label>

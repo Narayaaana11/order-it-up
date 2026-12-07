@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import api, { cloudApi, isElectronEnvironment } from '@/lib/api';
+import api, { cloudApi, isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 import type { User, Tenant } from '@/lib/types';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import { THEME_REHYDRATION_EVENT } from './theme';
@@ -141,7 +141,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     const operation = ++authOperation;
     clearBillTemplateProvenance();
     const isElectron = isElectronEnvironment();
-    let resolvedMode: AuthMode = (!isElectron || mode === 'cloud') ? 'cloud' : 'local';
+    let resolvedMode: AuthMode = (isCloudApiActive() || !isElectron || mode === 'cloud') ? 'cloud' : 'local';
     let data: any;
 
     if (resolvedMode === 'cloud') {
@@ -270,10 +270,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       return;
     }
     const savedMode = localStorage.getItem('oiu_auth_mode');
-    const resolvedMode: AuthMode = (!isElectronEnvironment() || savedMode === 'cloud') ? 'cloud' : 'local';
+    const resolvedMode: AuthMode = (isCloudApiActive() || !isElectronEnvironment() || savedMode === 'cloud') ? 'cloud' : 'local';
     const token = resolvedMode === 'cloud'
-      ? (localStorage.getItem('cloud_token') || localStorage.getItem('token'))
-      : (localStorage.getItem('token') || localStorage.getItem('cloud_token'));
+      ? localStorage.getItem('cloud_token')
+      : localStorage.getItem('token');
     const tenantStr = localStorage.getItem('tenant');
     let storedUser: User | null = null;
     try {

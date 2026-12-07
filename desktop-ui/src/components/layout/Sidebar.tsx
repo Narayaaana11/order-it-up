@@ -36,9 +36,11 @@ import {
 import { useTranslations, type AppConfig } from 'use-intl';
 import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore } from '@/store/pos-settings';
+import { useSubscriptionStore } from '@/store/subscription';
+import { type FeatureKey } from '@shared/feature-catalog';
 import { getLandingPage } from '@/components/layout/AuthGuard';
 import { shouldHideInCloud } from '@/lib/cloud-surface';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 import { useIsClient } from '@/hooks/useIsClient';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useThemeModeToggle } from '@/hooks/useThemeModeToggle';
@@ -74,6 +76,7 @@ interface NavItem {
   icon: LucideIcon;
   roles: readonly Role[];
   businessTypes: string[] | null;
+  requiredFeature?: FeatureKey;
 }
 
 // null = show for all business types
@@ -81,18 +84,18 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { href: '/pos', labelKey: 'pos', icon: ShoppingCart, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
   { href: '/dashboard', labelKey: 'dashboard', icon: LayoutDashboard, roles: ROLE_ACCESS.owner, businessTypes: null },
   { href: '/tablet-pos', labelKey: 'pos', icon: Tablet, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
-  { href: '/tablet-waiter', labelKey: 'pos', icon: UtensilsCrossed, roles: ROLE_ACCESS.serverApp, businessTypes: ['restaurant'] },
-  { href: '/ai-insights', labelKey: 'aiInsights', icon: Sparkles, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
+  { href: '/tablet-waiter', labelKey: 'pos', icon: UtensilsCrossed, roles: ROLE_ACCESS.serverApp, businessTypes: ['restaurant'], requiredFeature: 'waiterApp' },
+  { href: '/ai-insights', labelKey: 'aiInsights', icon: Sparkles, roles: ROLE_ACCESS.ownerManager, businessTypes: null, requiredFeature: 'aiCopilot' },
   { href: '/orders', labelKey: 'orders', icon: ClipboardList, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
-  { href: '/online-orders', labelKey: 'onlineOrders', icon: Bike, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
-  { href: '/reports', labelKey: 'reports', icon: BarChart3, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
-  { href: '/reservations', labelKey: 'reservations', icon: CalendarDays, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: ['restaurant'] },
-  { href: '/inventory', labelKey: 'inventory', icon: Boxes, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
-  { href: '/expenses', labelKey: 'expenses', icon: Receipt, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
-  { href: '/whatsapp', labelKey: 'whatsapp', icon: MessageCircle, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
+  { href: '/online-orders', labelKey: 'onlineOrders', icon: Bike, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null, requiredFeature: 'onlineAggregators' },
+  { href: '/reports', labelKey: 'reports', icon: BarChart3, roles: ROLE_ACCESS.ownerManager, businessTypes: null, requiredFeature: 'advancedReports' },
+  { href: '/reservations', labelKey: 'reservations', icon: CalendarDays, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: ['restaurant'], requiredFeature: 'tablesReservations' },
+  { href: '/inventory', labelKey: 'inventory', icon: Boxes, roles: ROLE_ACCESS.ownerManager, businessTypes: null, requiredFeature: 'inventoryTracking' },
+  { href: '/expenses', labelKey: 'expenses', icon: Receipt, roles: ROLE_ACCESS.ownerManager, businessTypes: null, requiredFeature: 'advancedReports' },
+  { href: '/whatsapp', labelKey: 'whatsapp', icon: MessageCircle, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null, requiredFeature: 'whatsappReceipts' },
   { href: '/products', labelKey: 'products', icon: Package, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
-  { href: '/tables', labelKey: 'tables', icon: Grid3X3, roles: ROLE_ACCESS.ownerManager, businessTypes: ['restaurant'] },
-  { href: '/settings?tab=kds', labelKey: 'kds', icon: ChefHat, roles: ROLE_ACCESS.ownerManager, businessTypes: ['restaurant'] },
+  { href: '/tables', labelKey: 'tables', icon: Grid3X3, roles: ROLE_ACCESS.ownerManager, businessTypes: ['restaurant'], requiredFeature: 'tablesReservations' },
+  { href: '/settings?tab=kds', labelKey: 'kds', icon: ChefHat, roles: ROLE_ACCESS.ownerManager, businessTypes: ['restaurant'], requiredFeature: 'kdsStations' },
   { href: '/customers', labelKey: 'customers', icon: Users, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
   { href: '/staff', labelKey: 'staff', icon: UserCog, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
   { href: '/settings', labelKey: 'settings', icon: Settings, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
@@ -102,6 +105,7 @@ export default function AppSidebar() {
   const pathname = usePathname();
   const { user, currentTenant, logout } = useAuthStore();
   const { tablesRequired, kdsEnabled, whatsappEnabled, setTablesRequired, setKdsEnabled, setWhatsappEnabled } = usePosSettingsStore();
+  const { fetchSubscription, hasFeature } = useSubscriptionStore();
   const { isMobile, setOpenMobile } = useSidebar();
   const t = useTranslations('nav');
   const tCommon = useTranslations('common');
@@ -135,6 +139,8 @@ export default function AppSidebar() {
     if (item.href === '/settings?tab=kds' && !kdsEnabled) return false;
     // WhatsApp integration not enabled on this tenant → hide the nav entry.
     if (item.href === '/whatsapp' && !whatsappEnabled) return false;
+    // Modular subscription feature gating → keep disabled features hidden.
+    if (item.requiredFeature && !hasFeature(item.requiredFeature)) return false;
     return hasRole(role, item.roles)
       && (item.businessTypes === null || item.businessTypes.includes(businessType));
   });
@@ -142,6 +148,11 @@ export default function AppSidebar() {
 
   useEffect(() => {
     if (!currentTenant) return;
+    void fetchSubscription();
+  }, [currentTenant, fetchSubscription]);
+
+  useEffect(() => {
+    if (!currentTenant || isCloudApiActive()) return;
     api.get('/settings/business')
       .then((res) => {
         setTablesRequired(typeof res.data.tables_required === 'boolean' ? res.data.tables_required : false);
@@ -158,7 +169,7 @@ export default function AppSidebar() {
   }, [currentTenant, setTablesRequired, setKdsEnabled, setWhatsappEnabled]);
 
   useEffect(() => {
-    if (!hasRole(role, ROLE_ACCESS.owner)) return;
+    if (!hasRole(role, ROLE_ACCESS.owner) || isCloudApiActive()) return;
     let active = true;
     const refreshCloudAttention = async () => {
       try {
