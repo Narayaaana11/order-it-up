@@ -4,28 +4,61 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useControlPlane } from "@/lib/control-plane-store";
 
+const SEEDED_FOUNDER_EMAIL = "founder@orderitup.com";
+const SEEDED_FOUNDER_SHA256 =
+  "fedb9481865200d4fa4ed6f91dc346f46846612a9d59660c5bb7fbe31e9081b8";
+
+async function sha256Hex(value: string): Promise<string> {
+  const data = new TextEncoder().encode(value);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 export default function FounderSignInPage() {
   const router = useRouter();
-  const { signIn } = useControlPlane();
+  const { state, signIn } = useControlPlane();
 
-  const [email, setEmail] = useState("arjun@orderitup.io");
-  const [password, setPassword] = useState("••••••••••••");
+  const [email, setEmail] = useState(SEEDED_FOUNDER_EMAIL);
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password.trim()) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
       setError("Administrator email and password are required.");
       return;
     }
+
     setError(null);
     setLoading(true);
+
+    if (normalizedEmail === SEEDED_FOUNDER_EMAIL) {
+      const digest = await sha256Hex(password);
+      if (digest !== SEEDED_FOUNDER_SHA256) {
+        setLoading(false);
+        setError("Invalid founder credentials.");
+        return;
+      }
+    } else {
+      const isTeamMember = state.teamMembers.some(
+        (m) => m.email.toLowerCase() === normalizedEmail && m.status !== "suspended"
+      );
+      if (!isTeamMember) {
+        setLoading(false);
+        setError("Administrator account not found in Control Plane RBAC.");
+        return;
+      }
+    }
+
     setTimeout(() => {
-      signIn(email.trim());
+      signIn(normalizedEmail);
       router.push("/overview/");
-    }, 450);
+    }, 350);
   };
 
   return (

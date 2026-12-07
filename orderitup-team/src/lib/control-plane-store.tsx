@@ -159,14 +159,14 @@ interface ControlPlaneState {
   incidents: Incident[];
 }
 
-const STORAGE_KEY = "oiu_control_plane_v1";
+const STORAGE_KEY = "oiu_control_plane_v2";
 
 const INITIAL_STATE: ControlPlaneState = {
   session: {
-    email: "arjun@orderitup.io",
-    name: "Arjun Kapoor",
+    email: "founder@orderitup.com",
+    name: "Founder",
     role: "Founder • Superadmin",
-    initials: "AK",
+    initials: "FO",
     signedInAt: "2026-12-07T09:15:00Z",
   },
   leads: [
@@ -572,9 +572,9 @@ const INITIAL_STATE: ControlPlaneState = {
   teamMembers: [
     {
       id: "usr_01",
-      name: "Arjun Kapoor",
-      email: "arjun@orderitup.io",
-      initials: "AK",
+      name: "Founder",
+      email: "founder@orderitup.com",
+      initials: "FO",
       role: "Founder • Superadmin",
       status: "active",
       mfaEnabled: true,
