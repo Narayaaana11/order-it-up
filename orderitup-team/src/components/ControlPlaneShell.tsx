@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { getAppUrl, getLandingUrl } from "@/lib/cloud-api";
 import { useControlPlane } from "@/lib/control-plane-store";
 
 interface NavItem {
@@ -11,6 +12,7 @@ interface NavItem {
   icon: string;
   badge?: string | number;
   matchPrefixes?: string[];
+  external?: boolean;
 }
 
 interface ControlPlaneShellProps {
@@ -30,8 +32,25 @@ export function ControlPlaneShell({
 }: ControlPlaneShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { state, signOut } = useControlPlane();
+  const { state, isAuthenticated, isLoading, apiError, signOut } = useControlPlane();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.replace("/login/");
+    }
+  }, [isLoading, isAuthenticated, router]);
+
+  if (isLoading || !isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-[#f8f7f6] flex items-center justify-center p-6">
+        <div className="flex items-center gap-3 text-sm font-medium text-slate-600 bg-white px-5 py-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <span className="w-4 h-4 rounded-full border-2 border-[#F07928] border-t-transparent animate-spin" />
+          <span>Verifying Control Plane D1 session...</span>
+        </div>
+      </div>
+    );
+  }
 
   const openIncidentsCount = state.incidents.filter((i) => i.status !== "resolved").length;
   const failedWebhooksCount = state.webhooks.filter((w) => w.status === "failed").length;
@@ -55,10 +74,12 @@ export function ControlPlaneShell({
   const portalNav: NavItem[] = [
     { label: "Public POS Request", href: "/request-access/", icon: "add_business", matchPrefixes: ["/request-access"] },
     { label: "Pilot Invitation", href: "/pilot-invitation/", icon: "mark_email_read", matchPrefixes: ["/pilot-invitation"] },
-    { label: "Founder Sign-In", href: "/login/", icon: "lock", matchPrefixes: ["/login"] },
+    { label: "Merchant Cloud POS", href: getAppUrl("/auth/login/"), icon: "point_of_sale", external: true },
+    { label: "Public Landing Site", href: getLandingUrl("/"), icon: "public", external: true },
   ];
 
   const isActive = (item: NavItem) => {
+    if (item.external) return false;
     if (item.href === "/overview/" && pathname === "/") return true;
     return (item.matchPrefixes || [item.href]).some(
       (prefix) => prefix !== "/" && pathname.startsWith(prefix)
@@ -72,17 +93,14 @@ export function ControlPlaneShell({
 
   const renderNavItem = (item: NavItem) => {
     const active = isActive(item);
-    return (
-      <Link
-        key={item.href}
-        href={item.href}
-        onClick={() => setSidebarOpen(false)}
-        className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${
-          active
-            ? "bg-[#F07928]/10 text-[#F07928] font-semibold"
-            : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium"
-        }`}
-      >
+    const className = `flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${
+      active
+        ? "bg-[#F07928]/10 text-[#F07928] font-semibold"
+        : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium"
+    }`;
+
+    const content = (
+      <>
         <span className="flex items-center gap-3 min-w-0">
           <span
             className={`material-symbols-outlined text-[20px] ${
@@ -96,28 +114,50 @@ export function ControlPlaneShell({
         {item.badge !== undefined && (
           <span
             className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
-              active
-                ? "bg-[#F07928] text-white"
-                : "bg-slate-100 text-slate-700"
+              active ? "bg-[#F07928] text-white" : "bg-slate-100 text-slate-700"
             }`}
           >
             {item.badge}
           </span>
         )}
+        {item.external && (
+          <span className="material-symbols-outlined text-[15px] text-slate-400">
+            open_in_new
+          </span>
+        )}
+      </>
+    );
+
+    if (item.external) {
+      return (
+        <a
+          key={item.href}
+          href={item.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={className}
+        >
+          {content}
+        </a>
+      );
+    }
+
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={() => setSidebarOpen(false)}
+        className={className}
+      >
+        {content}
       </Link>
     );
   };
 
-  const session = state.session || {
-    name: "Arjun Kapoor",
-    role: "Founder • Superadmin",
-    initials: "AK",
-    email: "arjun@orderitup.io",
-  };
+  const session = state.session!;
 
   return (
     <div className="flex min-h-screen bg-[#f8f7f6]">
-      {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-xs lg:hidden"
@@ -125,14 +165,12 @@ export function ControlPlaneShell({
         />
       )}
 
-      {/* Fixed Left Sidebar Control Plane Shell */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 flex flex-col justify-between transform transition-transform duration-200 ease-in-out ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
         <div className="overflow-y-auto flex-1">
-          {/* Brand Mark */}
           <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200">
             <Link href="/overview/" className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-[#F07928] flex items-center justify-center text-white shadow-xs">
@@ -159,7 +197,6 @@ export function ControlPlaneShell({
             </button>
           </div>
 
-          {/* Core Operations Nav */}
           <div className="p-3 space-y-5">
             <nav className="space-y-1" aria-label="Control Plane Navigation">
               {coreNav.map(renderNavItem)}
@@ -176,16 +213,15 @@ export function ControlPlaneShell({
 
             <div>
               <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Onboarding &amp; Auth
+                Connected Portals
               </p>
-              <nav className="space-y-1" aria-label="Public and Auth Flows">
+              <nav className="space-y-1" aria-label="Connected Portals">
                 {portalNav.map(renderNavItem)}
               </nav>
             </div>
           </div>
         </div>
 
-        {/* Pinned Bottom: User & Sign out */}
         <div className="p-3 border-t border-slate-200 bg-white">
           <div className="px-3 py-2 mb-1.5 flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
@@ -195,7 +231,7 @@ export function ControlPlaneShell({
               <p className="text-xs font-semibold text-slate-900 truncate">
                 {session.name}
               </p>
-              <p className="text-[11px] text-slate-500 truncate">{session.role}</p>
+              <p className="text-[11px] text-slate-500 truncate">{session.email}</p>
             </div>
           </div>
           <button
@@ -209,9 +245,7 @@ export function ControlPlaneShell({
         </div>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        {/* Top Header Bar */}
         <header className="sticky top-0 z-20 min-h-16 bg-white/90 backdrop-blur-sm border-b border-slate-200 px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -239,6 +273,11 @@ export function ControlPlaneShell({
         </header>
 
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-6">
+          {apiError && (
+            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-800">
+              {apiError}
+            </div>
+          )}
           {children}
         </main>
       </div>

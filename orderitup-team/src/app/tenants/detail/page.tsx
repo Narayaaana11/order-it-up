@@ -1,24 +1,62 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ControlPlaneShell } from "@/components/ControlPlaneShell";
+import { fetchTenantDetail, getAppUrl } from "@/lib/cloud-api";
 import { useControlPlane } from "@/lib/control-plane-store";
 
 function TenantDetailContent() {
   const searchParams = useSearchParams();
-  const tenantId = searchParams.get("id") || "org_spiceroute_01";
+  const tenantId = searchParams.get("id") || "";
   const { state, impersonateTenant, toggleTenantStatus } = useControlPlane();
-  const [impersonating, setImpersonating] = useState(false);
+  const [impersonateUrl, setImpersonateUrl] = useState<string | null>(null);
+  const [detailData, setDetailData] = useState<any>(null);
 
   const tenant =
     state.tenants.find((t) => t.id === tenantId) || state.tenants[0];
 
-  const handleImpersonate = () => {
-    impersonateTenant(tenant.id);
-    setImpersonating(true);
+  useEffect(() => {
+    const id = tenant?.id;
+    if (!id) return;
+    fetchTenantDetail(id)
+      .then((res) => setDetailData(res))
+      .catch(() => {});
+  }, [tenant?.id]);
+
+  if (!tenant) {
+    return (
+      <ControlPlaneShell title="Tenant Detail" subtitle="No tenant selected">
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          No organizations found in Cloudflare D1 yet.{" "}
+          <Link href="/tenants/" className="text-[#F07928] font-semibold underline">
+            Back to Directory
+          </Link>
+        </div>
+      </ControlPlaneShell>
+    );
+  }
+
+  const handleImpersonate = async () => {
+    const url = await impersonateTenant(tenant.id);
+    setImpersonateUrl(url || getAppUrl("/auth/login/"));
   };
+
+  const terminalNodes =
+    (detailData?.terminals || []).length > 0
+      ? detailData.terminals.map((n: any) => ({
+          id: n.id,
+          name: n.terminal_name || n.id,
+          branch: n.branch_id || "Main",
+          version: n.app_version || "v2.4",
+          status: n.last_seen_at ? ("online" as const) : ("offline" as const),
+          offlineQueue: 0,
+          lastHeartbeat: n.last_seen_at
+            ? new Date(n.last_seen_at).toLocaleString()
+            : "Never",
+        }))
+      : tenant.terminalNodes;
 
   return (
     <ControlPlaneShell
@@ -67,25 +105,34 @@ function TenantDetailContent() {
         </div>
       }
     >
-      {impersonating && (
+      {impersonateUrl && (
         <div className="rounded-xl bg-amber-50 border border-amber-300 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-xs text-amber-950">
             <span className="material-symbols-outlined text-amber-600 text-[20px]">
               visibility
             </span>
             <span>
-              <strong>Audited Support Impersonation Active</strong> — Viewing{" "}
-              <span className="font-semibold">{tenant.name}</span> as{" "}
-              <span className="font-mono-tech">{tenant.ownerEmail}</span> (Read-only diagnostic mode logged to Audit Log).
+              <strong>Audited Support Impersonation Active</strong> — Logged to D1 Audit Log for{" "}
+              <span className="font-semibold">{tenant.name}</span>.
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setImpersonating(false)}
-            className="px-3 py-1.5 rounded-lg bg-amber-900 text-white text-xs font-semibold shrink-0"
-          >
-            End Session
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={impersonateUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-lg bg-[#F07928] text-white text-xs font-semibold"
+            >
+              Open Merchant POS →
+            </a>
+            <button
+              type="button"
+              onClick={() => setImpersonateUrl(null)}
+              className="px-3 py-1.5 rounded-lg bg-amber-900 text-white text-xs font-semibold"
+            >
+              End Session
+            </button>
+          </div>
         </div>
       )}
 
@@ -186,7 +233,7 @@ function TenantDetailContent() {
               Registered POS Terminals
             </h2>
             <span className="text-xs text-slate-500">
-              {tenant.terminalNodes.length} nodes
+              {terminalNodes.length} nodes
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -201,7 +248,7 @@ function TenantDetailContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {tenant.terminalNodes.map((node) => (
+                {terminalNodes.map((node: any) => (
                   <tr key={node.id} className="hover:bg-slate-50/70">
                     <td className="py-3.5 px-5">
                       <div className="font-semibold text-slate-900 text-xs">

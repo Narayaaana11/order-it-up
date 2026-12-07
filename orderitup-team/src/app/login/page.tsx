@@ -1,30 +1,24 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useControlPlane } from "@/lib/control-plane-store";
 
-const SEEDED_FOUNDER_EMAIL = "founder@orderitup.com";
-const SEEDED_FOUNDER_SHA256 =
-  "fedb9481865200d4fa4ed6f91dc346f46846612a9d59660c5bb7fbe31e9081b8";
-
-async function sha256Hex(value: string): Promise<string> {
-  const data = new TextEncoder().encode(value);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
 export default function FounderSignInPage() {
   const router = useRouter();
-  const { state, signIn } = useControlPlane();
+  const { isAuthenticated, signIn } = useControlPlane();
 
-  const [email, setEmail] = useState(SEEDED_FOUNDER_EMAIL);
+  const [email, setEmail] = useState("founder@orderitup.com");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      router.replace("/overview/");
+    }
+  }, [isAuthenticated, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,34 +30,18 @@ export default function FounderSignInPage() {
 
     setError(null);
     setLoading(true);
-
-    if (normalizedEmail === SEEDED_FOUNDER_EMAIL) {
-      const digest = await sha256Hex(password);
-      if (digest !== SEEDED_FOUNDER_SHA256) {
-        setLoading(false);
-        setError("Invalid founder credentials.");
-        return;
-      }
-    } else {
-      const isTeamMember = state.teamMembers.some(
-        (m) => m.email.toLowerCase() === normalizedEmail && m.status !== "suspended"
-      );
-      if (!isTeamMember) {
-        setLoading(false);
-        setError("Administrator account not found in Control Plane RBAC.");
-        return;
-      }
-    }
-
-    setTimeout(() => {
-      signIn(normalizedEmail);
+    try {
+      await signIn(normalizedEmail, password);
       router.push("/overview/");
-    }, 350);
+    } catch (err: any) {
+      setError(err?.message || "Invalid platform administrator credentials.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="min-h-screen flex flex-col justify-between bg-slate-50 text-slate-900 antialiased relative overflow-x-hidden">
-      {/* Ambient Background Depth */}
       <div className="fixed inset-0 pointer-events-none z-0">
         <div className="absolute inset-0 ambient-grid opacity-35" />
         <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[680px] h-[420px] rounded-full bg-[#F07928]/10 blur-3xl" />
@@ -72,7 +50,6 @@ export default function FounderSignInPage() {
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-12 sm:px-6">
         <div className="w-full max-w-[440px] bg-white rounded-3xl border border-slate-200 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.08),0_4px_12px_-2px_rgba(15,23,42,0.04)] p-10 sm:p-11">
-          {/* Logo Mark */}
           <div className="flex items-center gap-3 mb-7">
             <div className="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center shadow-sm">
               <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24">
@@ -90,7 +67,6 @@ export default function FounderSignInPage() {
             </span>
           </div>
 
-          {/* Eyebrow Badge */}
           <div className="mb-4">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F07928]/10 border border-[#F07928]/20 font-mono-tech text-[11px] font-semibold tracking-[0.14em] uppercase text-[#F07928]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#F07928]" />
@@ -120,7 +96,7 @@ export default function FounderSignInPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="founder@orderitup.io"
+                placeholder="founder@orderitup.com"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition-all focus:border-[#F07928] focus:outline-none focus:ring-4 focus:ring-[#F07928]/15"
               />
             </div>
@@ -153,7 +129,11 @@ export default function FounderSignInPage() {
               </div>
             </div>
 
-            {error && <p className="text-xs font-medium text-red-600">{error}</p>}
+            {error && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                {error}
+              </div>
+            )}
 
             <div className="pt-1">
               <button
@@ -171,7 +151,7 @@ export default function FounderSignInPage() {
               verified_user
             </span>
             <p className="font-mono-tech text-[11px] leading-relaxed text-slate-500">
-              Protected by Cloudflare D1 &amp; hardware-backed session verification. All
+              Protected by Cloudflare D1 &amp; scrypt-verified Worker sessions. All
               administrative actions are cryptographically audit-logged.
             </p>
           </div>

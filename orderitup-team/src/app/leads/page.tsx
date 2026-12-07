@@ -62,9 +62,9 @@ export default function LeadsCrmPipelinePage() {
   const activeLead: Lead | undefined =
     state.leads.find((l) => l.id === selectedLeadId) || filteredLeads[0];
 
-  const handleStageChange = (stage: LeadStage) => {
+  const handleStageChange = async (stage: LeadStage) => {
     if (!activeLead) return;
-    updateLeadStage(activeLead.id, stage);
+    await updateLeadStage(activeLead.id, stage, auditReason);
     setToast(`Updated ${activeLead.restaurantName} to ${stageLabel(stage)} (Audit logged)`);
     setTimeout(() => setToast(null), 3500);
   };
@@ -340,7 +340,7 @@ export default function LeadsCrmPipelinePage() {
                   </Link>
                   {activeLead.inviteToken && (
                     <Link
-                      href="/pilot-invitation/"
+                      href={`/pilot-invitation/?token=${encodeURIComponent(activeLead.inviteToken)}`}
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-mono-tech font-semibold hover:bg-emerald-100 transition-colors"
                     >
                       <span>Invite: {activeLead.inviteToken}</span>

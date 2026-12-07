@@ -29,8 +29,10 @@ jobs:
       CLOUD_WS_URL: ${{ vars.CLOUD_WS_URL || 'wss://orderitup-cloud-api.narayaaana11.workers.dev' }}
       CF_PAGES_LANDING_PROJECT: ${{ vars.CF_PAGES_LANDING_PROJECT || 'orderitup' }}
       CF_PAGES_APP_PROJECT: ${{ vars.CF_PAGES_APP_PROJECT || 'orderitup-app' }}
+      CF_PAGES_TEAM_PROJECT: ${{ vars.CF_PAGES_TEAM_PROJECT || 'orderitup-team' }}
       LANDING_PUBLIC_URL: ${{ vars.LANDING_PUBLIC_URL || 'https://orderitup.pages.dev' }}
       APP_PUBLIC_URL: ${{ vars.APP_PUBLIC_URL || 'https://orderitup-app.pages.dev' }}
+      TEAM_PUBLIC_URL: ${{ vars.TEAM_PUBLIC_URL || 'https://orderitup-team.pages.dev' }}
       NEXT_PUBLIC_OIU_LANDING_URL: ${{ vars.LANDING_PUBLIC_URL || 'https://orderitup.pages.dev' }}
       NEXT_PUBLIC_OIU_SITE_URL: ${{ vars.LANDING_PUBLIC_URL || 'https://orderitup.pages.dev' }}
       NEXT_PUBLIC_OIU_APP_URL: ${{ vars.APP_PUBLIC_URL || 'https://orderitup-app.pages.dev' }}
@@ -58,6 +60,7 @@ jobs:
           cache-dependency-path: |
             landing/package-lock.json
             desktop-ui/package-lock.json
+            orderitup-team/package-lock.json
             apps/cloud-api/package-lock.json
 
       - name: Install landing dependencies
@@ -66,6 +69,10 @@ jobs:
 
       - name: Install desktop-ui dependencies
         working-directory: desktop-ui
+        run: npm ci
+
+      - name: Install orderitup-team dependencies
+        working-directory: orderitup-team
         run: npm ci
 
       - name: Install Cloudflare Wrangler
@@ -79,6 +86,10 @@ jobs:
       - name: Build desktop-ui web static export
         run: npm run build:web
 
+      - name: Build orderitup-team static export
+        working-directory: orderitup-team
+        run: npm run build
+
       - name: Require a ready Oracle Cloud API
         env:
           CLOUD_READY_URL: ${{ vars.CLOUD_API_URL }}/ready
@@ -88,6 +99,7 @@ jobs:
         run: |
           CLOUD_PILOT_PREFLIGHT_URL="${CLOUD_API_URL%/}/api/pilot-requests" CLOUD_FRONTEND_ORIGIN="${LANDING_PUBLIC_URL%/}" node scripts/assert-cloud-cors.cjs
           CLOUD_PILOT_PREFLIGHT_URL="${CLOUD_API_URL%/}/api/pilot-requests" CLOUD_FRONTEND_ORIGIN="${APP_PUBLIC_URL%/}" node scripts/assert-cloud-cors.cjs
+          CLOUD_PILOT_PREFLIGHT_URL="${CLOUD_API_URL%/}/api/pilot-requests" CLOUD_FRONTEND_ORIGIN="${TEAM_PUBLIC_URL%/}" node scripts/assert-cloud-cors.cjs
 
       - name: Deploy landing static export to Cloudflare Pages
         working-directory: apps/cloud-api
@@ -97,6 +109,10 @@ jobs:
         working-directory: apps/cloud-api
         run: npx wrangler pages deploy ../../desktop-ui/out --project-name "${CF_PAGES_APP_PROJECT}" --branch main
 
+      - name: Deploy orderitup-team export to Cloudflare Pages
+        working-directory: apps/cloud-api
+        run: npx wrangler pages deploy ../../orderitup-team/out --project-name "${CF_PAGES_TEAM_PROJECT}" --branch main
+
       - name: Verify deployed landing and app routes
         run: |
           node -e "
@@ -105,6 +121,8 @@ jobs:
               '${APP_PUBLIC_URL%/}/qr/',
               '${APP_PUBLIC_URL%/}/tablet-pos/',
               '${APP_PUBLIC_URL%/}/tablet-waiter/',
+              '${TEAM_PUBLIC_URL%/}/login/',
+              '${TEAM_PUBLIC_URL%/}/overview/',
             ];
             Promise.all(checks.map(async (url) => {
               const r = await fetch(url);

@@ -23,23 +23,23 @@ const GMV_BARS = [
 ];
 
 export default function ExecutiveOverviewPage() {
-  const { state } = useControlPlane();
+  const { state, refreshAll } = useControlPlane();
   const [refreshing, setRefreshing] = useState(false);
-  const [lastSynced, setLastSynced] = useState("Synced just now");
+  const [lastSynced, setLastSynced] = useState("Live D1");
 
-  const totalOrgs = state.tenants.length;
-  const trialOrgs = state.tenants.filter((t) => t.status === "trial").length;
-  const totalBranches = state.tenants.reduce((sum, t) => sum + t.branches, 0);
-  const totalTerminals = state.tenants.reduce((sum, t) => sum + t.terminals, 0);
+  const totalOrgs = state.overview.totalOrgs;
+  const trialOrgs = state.overview.trialOrgs;
+  const totalBranches = state.overview.totalBranches;
+  const totalTerminals = state.overview.totalTerminals;
   const onlineTerminals = state.tenants.reduce((sum, t) => sum + t.onlineTerminals, 0);
-  const totalOrders = state.tenants.reduce((sum, t) => sum + t.orders30d, 0);
-  const totalMrr = state.tenants.reduce((sum, t) => sum + t.mrr, 0);
-  const totalGmv = state.tenants.reduce((sum, t) => sum + t.gmv30d, 0);
+  const totalOrders = state.overview.orders30d;
+  const totalMrr = state.overview.mrrInr;
+  const totalGmv = state.overview.gmvInr;
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => {
-      setRefreshing(false);
+    try {
+      await refreshAll();
       const now = new Date();
       setLastSynced(
         `Synced at ${now.toLocaleTimeString([], {
@@ -48,7 +48,9 @@ export default function ExecutiveOverviewPage() {
           second: "2-digit",
         })}`
       );
-    }, 500);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   return (

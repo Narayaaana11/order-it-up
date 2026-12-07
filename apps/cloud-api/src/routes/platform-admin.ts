@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Platform-level SaaS administration.
  *
  * This identity is intentionally separate from restaurant-owner accounts:
@@ -868,16 +868,16 @@ async function handleListIncidents(env: Env): Promise<Response> {
         WHERE t.last_seen_at IS NULL OR t.last_seen_at < ?
         ORDER BY COALESCE(t.last_seen_at, '') ASC
         LIMIT 50
-      `).bind(staleCutoff).all<any>(),
+      `).bind(staleCutoff).all<any>().catch(() => ({ results: [] })),
       env.DB.prepare(`
-        SELECT w.id, w.provider_event_id, w.event_type, w.status, w.error_message,
-               w.organization_id, o.name AS organization_name, w.created_at
+        SELECT w.id, w.provider_event_id, w.event_type, w.status,
+               w.error_code AS error_message, w.provider_order_id AS organization_name,
+               w.received_at AS created_at
         FROM saas_payment_webhook_events w
-        LEFT JOIN organizations o ON o.id = w.organization_id
         WHERE w.status IN ('failed', 'received')
-        ORDER BY w.created_at DESC
+        ORDER BY w.received_at DESC
         LIMIT 30
-      `).all<any>(),
+      `).all<any>().catch(() => ({ results: [] })),
       env.DB.prepare(`
         SELECT o.id, o.name, o.account_status, s.status AS subscription_status,
                s.plan_code, s.grace_period_end, s.updated_at
@@ -886,20 +886,260 @@ async function handleListIncidents(env: Env): Promise<Response> {
         WHERE o.account_status != 'active' OR s.status IN ('past_due', 'grace_period', 'suspended', 'expired')
         ORDER BY o.updated_at DESC
         LIMIT 30
-      `).all<any>(),
+      `).all<any>().catch(() => ({ results: [] })),
     ]);
+
+    let overrides: Record<string, string> = {};
+    try {
+      const overrideRows = await env.DB.prepare(
+        'SELECT incident_id, status FROM platform_incident_overrides'
+      ).all<any>();
+      for (const row of overrideRows.results || []) {
+        overrides[row.incident_id] = row.status;
+      }
+    } catch {
+      overrides = {};
+    }
 
     return Response.json({
       generated_at: new Date().toISOString(),
       stale_terminals: staleTerminals.results || [],
       failed_webhooks: failedWebhooks.results || [],
       restricted_organizations: restrictedOrgs.results || [],
+      incident_overrides: overrides,
       data_source: 'cloudflare_d1',
     });
   } catch (error) {
     console.error('[PlatformAdmin] Incident monitor query failed:', error);
     return migrationRequired();
   }
+}
+
+async function handleUpdateIncidentStatus(
+  request: Request,
+  env: Env,
+  actorEmail: string,
+  incidentId: string,
+): Promise<Response> {
+  const body = await parseAdminJson(request);
+  const status = typeof body?.status === 'string' ? body.status.trim().toLowerCase() : '';
+  if (!['investigating', 'identified', 'resolved'].includes(status)) {
+    return Response.json({ error: 'Invalid incident status' }, { status: 400 });
+  }
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO platform_incident_overrides (incident_id, status, updated_by, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(incident_id) DO UPDATE SET
+        status = excluded.status,
+        updated_by = excluded.updated_by,
+        updated_at = excluded.updated_at
+    `).bind(incidentId, status, actorEmail, now),
+    env.DB.prepare(`
+      INSERT INTO platform_admin_audit_log
+        (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+      VALUES (?, ?, ?, NULL, ?, NULL, ?, ?)
+    `).bind(
+      auditId,
+      actorEmail,
+      `incident.status_${status}`,
+      `Updated incident ${incidentId} to ${status}`,
+      JSON.stringify({ incident_id: incidentId, status }),
+      now,
+    ),
+  ]);
+  return Response.json({ ok: true, incident_id: incidentId, status, audit_id: auditId });
+}
+
+async function handleListInvoices(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(`
+      SELECT p.id, p.organization_id, o.name AS organization_name,
+             p.amount_minor, p.currency, p.status, p.provider,
+             p.created_at, p.paid_at
+      FROM saas_subscription_payment_orders p
+      LEFT JOIN organizations o ON o.id = p.organization_id
+      ORDER BY p.created_at DESC
+      LIMIT 50
+    `).all<any>();
+    return Response.json({ invoices: rows.results || [], data_source: 'cloudflare_d1' });
+  } catch (error) {
+    console.error('[PlatformAdmin] Invoices query failed:', error);
+    return Response.json({ invoices: [], data_source: 'cloudflare_d1_empty' });
+  }
+}
+
+async function handleListTeamMembers(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(`
+      SELECT id, name, email, role, status, mfa_enabled, last_active_at, created_at
+      FROM platform_team_members
+      ORDER BY created_at ASC
+    `).all<any>();
+    return Response.json({ members: rows.results || [], data_source: 'cloudflare_d1' });
+  } catch (error) {
+    console.error('[PlatformAdmin] Team members query failed:', error);
+    return migrationRequired();
+  }
+}
+
+async function handleInviteTeamMember(
+  request: Request,
+  env: Env,
+  actorEmail: string,
+): Promise<Response> {
+  const body = await parseAdminJson(request);
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const role = typeof body?.role === 'string' ? body.role.trim() : 'Support Engineer';
+  if (!name || !EMAIL_REGEX.test(email)) {
+    return Response.json({ error: 'Valid name and email are required' }, { status: 400 });
+  }
+  const id = `usr_${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO platform_team_members (id, name, email, role, status, mfa_enabled, last_active_at, created_at)
+      VALUES (?, ?, ?, ?, 'invited', 0, NULL, ?)
+    `).bind(id, name, email, role, now),
+    env.DB.prepare(`
+      INSERT INTO platform_admin_audit_log
+        (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+      VALUES (?, ?, 'team.member_invited', NULL, ?, NULL, ?, ?)
+    `).bind(auditId, actorEmail, `Invited ${email} as ${role}`, JSON.stringify({ id, name, email, role }), now),
+  ]);
+  return Response.json({
+    ok: true,
+    member: { id, name, email, role, status: 'invited', mfa_enabled: 0, last_active_at: null, created_at: now },
+  }, { status: 201 });
+}
+
+async function handleUpdateTeamMemberRole(
+  request: Request,
+  env: Env,
+  actorEmail: string,
+  memberId: string,
+): Promise<Response> {
+  const body = await parseAdminJson(request);
+  const role = typeof body?.role === 'string' ? body.role.trim() : '';
+  if (!role) return Response.json({ error: 'Role is required' }, { status: 400 });
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE platform_team_members SET role = ? WHERE id = ?').bind(role, memberId),
+    env.DB.prepare(`
+      INSERT INTO platform_admin_audit_log
+        (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+      VALUES (?, ?, 'team.role_changed', NULL, ?, NULL, ?, ?)
+    `).bind(auditId, actorEmail, `Updated member ${memberId} role to ${role}`, JSON.stringify({ member_id: memberId, role }), now),
+  ]);
+  return Response.json({ ok: true, id: memberId, role, audit_id: auditId });
+}
+
+async function handleListQuotes(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(`
+      SELECT id, target_name, lead_id, organization_id, billing_cycle, outlets,
+             discount_pct, modules_json, monthly_total_minor, yearly_total_minor,
+             status, created_by, created_at
+      FROM platform_quotes
+      ORDER BY created_at DESC
+      LIMIT 50
+    `).all<any>();
+    return Response.json({ quotes: rows.results || [], data_source: 'cloudflare_d1' });
+  } catch (error) {
+    console.error('[PlatformAdmin] Quotes query failed:', error);
+    return migrationRequired();
+  }
+}
+
+async function handleCreateQuote(
+  request: Request,
+  env: Env,
+  actorEmail: string,
+): Promise<Response> {
+  const body = await parseAdminJson(request);
+  const targetName = typeof body?.target_name === 'string' ? body.target_name.trim() : '';
+  const billingCycle = body?.billing_cycle === 'monthly' ? 'monthly' : 'yearly';
+  const outlets = Math.max(1, Number(body?.outlets || 1));
+  const discountPct = Math.min(50, Math.max(0, Number(body?.discount_pct || 0)));
+  const modules = Array.isArray(body?.modules) ? body.modules : [];
+  const monthlyTotalMinor = Math.max(0, Math.round(Number(body?.monthly_total_minor || 0)));
+  const yearlyTotalMinor = Math.max(0, Math.round(Number(body?.yearly_total_minor || 0)));
+  if (!targetName) {
+    return Response.json({ error: 'target_name is required' }, { status: 400 });
+  }
+  const id = `qt_${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO platform_quotes
+        (id, target_name, lead_id, organization_id, billing_cycle, outlets, discount_pct, modules_json, monthly_total_minor, yearly_total_minor, status, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?)
+    `).bind(
+      id,
+      targetName,
+      typeof body?.lead_id === 'string' ? body.lead_id : null,
+      typeof body?.organization_id === 'string' ? body.organization_id : null,
+      billingCycle,
+      outlets,
+      discountPct,
+      JSON.stringify(modules),
+      monthlyTotalMinor,
+      yearlyTotalMinor,
+      actorEmail,
+      now,
+    ),
+    env.DB.prepare(`
+      INSERT INTO platform_admin_audit_log
+        (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+      VALUES (?, ?, 'quote.generated', ?, ?, NULL, ?, ?)
+    `).bind(
+      auditId,
+      actorEmail,
+      typeof body?.organization_id === 'string' ? body.organization_id : null,
+      `Generated ${billingCycle} quote for ${targetName} (${outlets} outlets, ${discountPct}% discount)`,
+      JSON.stringify({ id, target_name: targetName, billing_cycle: billingCycle, outlets, discount_pct: discountPct }),
+      now,
+    ),
+  ]);
+  return Response.json({ ok: true, id, audit_id: auditId }, { status: 201 });
+}
+
+async function handleTenantImpersonation(
+  env: Env,
+  actorEmail: string,
+  tenantId: string,
+): Promise<Response> {
+  const tenant = await env.DB.prepare('SELECT id, name FROM organizations WHERE id = ?')
+    .bind(tenantId)
+    .first<any>();
+  if (!tenant) return Response.json({ error: 'Tenant not found' }, { status: 404 });
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  await env.DB.prepare(`
+    INSERT INTO platform_admin_audit_log
+      (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+    VALUES (?, ?, 'tenant.impersonation_started', ?, ?, NULL, ?, ?)
+  `).bind(
+    auditId,
+    actorEmail,
+    tenantId,
+    `Audited read-only support impersonation started for ${tenant.name}`,
+    JSON.stringify({ organization_id: tenantId, scope: 'read_only_diagnostics' }),
+    now,
+  ).run();
+  return Response.json({
+    ok: true,
+    audit_id: auditId,
+    tenant_id: tenantId,
+    tenant_name: tenant.name,
+    portal_url: `https://orderitup-app.pages.dev/auth/login/?support_org=${encodeURIComponent(tenantId)}`,
+  });
 }
 
 /**
@@ -941,6 +1181,33 @@ export async function handlePlatformAdminRequest(
   }
   if (path === '/api/platform-admin/incidents' && method === 'GET') {
     return handleListIncidents(env);
+  }
+  const incidentPatchMatch = path.match(/^\/api\/platform-admin\/incidents\/([^/]+)$/);
+  if (incidentPatchMatch && method === 'PATCH') {
+    return handleUpdateIncidentStatus(request, env, admin.email, decodeURIComponent(incidentPatchMatch[1]));
+  }
+  if (path === '/api/platform-admin/invoices' && method === 'GET') {
+    return handleListInvoices(env);
+  }
+  if (path === '/api/platform-admin/team' && method === 'GET') {
+    return handleListTeamMembers(env);
+  }
+  if (path === '/api/platform-admin/team' && method === 'POST') {
+    return handleInviteTeamMember(request, env, admin.email);
+  }
+  const teamRoleMatch = path.match(/^\/api\/platform-admin\/team\/([^/]+)\/role$/);
+  if (teamRoleMatch && method === 'PATCH') {
+    return handleUpdateTeamMemberRole(request, env, admin.email, decodeURIComponent(teamRoleMatch[1]));
+  }
+  if (path === '/api/platform-admin/quotes' && method === 'GET') {
+    return handleListQuotes(env);
+  }
+  if (path === '/api/platform-admin/quotes' && method === 'POST') {
+    return handleCreateQuote(request, env, admin.email);
+  }
+  const impersonateMatch = path.match(/^\/api\/platform-admin\/tenants\/([^/]+)\/impersonate$/);
+  if (impersonateMatch && method === 'POST') {
+    return handleTenantImpersonation(env, admin.email, decodeURIComponent(impersonateMatch[1]));
   }
   if (path === '/api/platform-admin/tenants' && method === 'GET') {
     return handleListTenants(new URL(request.url), env);

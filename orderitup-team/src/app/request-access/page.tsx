@@ -41,6 +41,8 @@ export default function PublicPosRequestPage() {
     "kds-routing",
   ]);
   const [privacyConsent, setPrivacyConsent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedLeadId, setSubmittedLeadId] = useState<string | null>(null);
 
   const toggleAddon = (id: string) => {
@@ -59,22 +61,29 @@ export default function PublicPosRequestPage() {
 
   const totalMonthly = monthlyPerOutlet * Math.max(1, outlets);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!privacyConsent) return;
-    const created = addLead({
-      restaurantName: restaurantName || "New Restaurant Pilot",
-      city: city || "Bengaluru",
-      ownerName: contactName || "Prospective Owner",
-      email: email || "owner@restaurant.in",
-      phone: phone || "+91 98000 00000",
-      outlets: Math.max(1, outlets),
-      terminals: Math.max(1, outlets) * 2,
-      modules: ["offline-pos", ...selectedAddons],
-      estimatedMrr: totalMonthly,
-      notes: `${businessType} (${country}) — Submitted via Public POS Request.`,
-    });
-    setSubmittedLeadId(created.id);
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const createdId = await addLead({
+        contactName: contactName || "Prospective Owner",
+        restaurantName: restaurantName || "New Restaurant Pilot",
+        email: email || "owner@restaurant.in",
+        phone: phone || "+91 98000 00000",
+        city: city || "Bengaluru",
+        country,
+        businessType,
+        outlets: Math.max(1, outlets),
+        modules: ["offline-pos", ...selectedAddons],
+      });
+      setSubmittedLeadId(createdId);
+    } catch (err: any) {
+      setSubmitError(err?.message || "Could not submit POS request. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -369,11 +378,18 @@ export default function PublicPosRequestPage() {
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-[#F07928] px-6 py-4 text-base font-semibold text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all duration-150 flex items-center justify-center gap-2"
+                disabled={submitting}
+                className="w-full rounded-xl bg-[#F07928] px-6 py-4 text-base font-semibold text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all duration-150 flex items-center justify-center gap-2 disabled:opacity-75"
               >
-                <span>Send POS Request</span>
+                <span>{submitting ? "Submitting to Cloud API..." : "Send POS Request"}</span>
                 <span className="material-symbols-outlined text-lg">arrow_forward</span>
               </button>
+
+              {submitError && (
+                <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-medium text-red-700">
+                  {submitError}
+                </div>
+              )}
 
               {submittedLeadId && (
                 <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

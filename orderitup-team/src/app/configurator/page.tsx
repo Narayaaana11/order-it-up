@@ -5,7 +5,7 @@ import { ControlPlaneShell } from "@/components/ControlPlaneShell";
 import { useControlPlane } from "@/lib/control-plane-store";
 
 export default function ModularConfiguratorPage() {
-  const { state, addAuditEntry } = useControlPlane();
+  const { state, saveQuote } = useControlPlane();
   const [targetName, setTargetName] = useState(
     state.leads[0]?.restaurantName || "Spice Garden Bistro"
   );
@@ -17,6 +17,7 @@ export default function ModularConfiguratorPage() {
     "kds_kitchen_routing",
     "escpos_dual_print",
   ]);
+  const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const toggleModule = (key: string) => {
@@ -35,27 +36,25 @@ export default function ModularConfiguratorPage() {
     return { basePerOutlet, grossMonthly, afterDiscount, yearlyTotal };
   }, [state.featureFlags, selectedKeys, outlets, discountPct]);
 
-  const handleSaveQuote = () => {
-    addAuditEntry({
-      actorName: state.session?.name || "Arjun Kapoor",
-      actorEmail: state.session?.email || "arjun@orderitup.io",
-      actorRole: state.session?.role || "Founder • Superadmin",
-      action: "quote.generated",
-      target: targetName,
-      targetType: "quote",
-      severity: "info",
-      ipAddress: "103.21.124.88",
-      details: `Generated ${billingCycle} quote for ${outlets} outlet(s) at ₹${
-        billingCycle === "monthly"
-          ? pricing.afterDiscount.toLocaleString("en-IN") + "/mo"
-          : pricing.yearlyTotal.toLocaleString("en-IN") + "/yr"
-      } (${discountPct}% discount).`,
-      afterState: { modules: selectedKeys, outlets, billingCycle, discountPct },
-    });
-    setSavedNotice(
-      `Quote saved for ${targetName} and recorded in Platform Audit Log.`
-    );
-    setTimeout(() => setSavedNotice(null), 4000);
+  const handleSaveQuote = async () => {
+    setSaving(true);
+    try {
+      await saveQuote({
+        targetName,
+        billingCycle,
+        outlets,
+        discountPct,
+        modules: selectedKeys,
+        monthlyTotalInr: pricing.afterDiscount,
+        yearlyTotalInr: pricing.yearlyTotal,
+      });
+      setSavedNotice(
+        `Quote saved to D1 for ${targetName} and recorded in Platform Audit Log.`
+      );
+      setTimeout(() => setSavedNotice(null), 4000);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -267,11 +266,12 @@ export default function ModularConfiguratorPage() {
 
           <button
             type="button"
+            disabled={saving}
             onClick={handleSaveQuote}
-            className="w-full py-3 px-4 rounded-xl bg-[#F07928] text-white text-sm font-semibold hover:brightness-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2"
+            className="w-full py-3 px-4 rounded-xl bg-[#F07928] text-white text-sm font-semibold hover:brightness-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-75"
           >
             <span className="material-symbols-outlined text-[18px]">send</span>
-            <span>Save &amp; Issue Quote</span>
+            <span>{saving ? "Saving to D1..." : "Save & Issue Quote"}</span>
           </button>
         </aside>
       </div>
