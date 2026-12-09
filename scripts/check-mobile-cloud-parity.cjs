@@ -16,11 +16,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-const mobileFile = path.join(root, 'mobile', 'lib', 'services', 'api_service.dart');
+const mobileFile = path.join(root, 'mobile', 'src', 'services', 'api.ts');
 const source = fs.readFileSync(mobileFile, 'utf8');
 
-const endpoints = [...source.matchAll(/\.(get|post|put|patch|delete)\(\s*['"](\/api\/[^'"]+)['"]/g)]
-  .map((match) => match[2].split('?')[0].replace(/\$\{[^}]+\}|\$[A-Za-z0-9_]+/g, ':id'))
+const endpoints = [...source.matchAll(/\.(get|post|put|patch|delete)(?:<[^>]*>)?\(\s*[`'"]([^`'"]+)[`'"]/g)]
+  .map((match) => match[2])
+  .filter((value) => value.startsWith('/api/'))
+  .map((value) => value.split('?')[0].replace(/\$\{[^}]+\}|\$[A-Za-z0-9_]+/g, ':id'))
   .map((value) => value.replace(/\/+$/, ''));
 
 const unique = [...new Set(endpoints)].sort();

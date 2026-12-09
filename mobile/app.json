@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Order It Up POS",
+    "slug": "order-it-up-pos",
+    "scheme": "orderitup",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.orderitup.pos"
+    },
+    "android": {
+      "package": "in.orderitup.pos",
+      "adaptiveIcon": {
+        "backgroundColor": "#F07928",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "BLUETOOTH",
+        "BLUETOOTH_CONNECT"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-font"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "51c9eb9c-6f1b-464a-a074-2734c016899d"
+      }
+    },
+    "owner": "narayaaana11"
+  }
+}
