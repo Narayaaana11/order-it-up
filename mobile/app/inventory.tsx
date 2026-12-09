@@ -122,7 +122,9 @@ export default function InventoryScreen() {
     );
   }, [ingredients, search]);
 
-  const lowCount = ingredients.filter((i) => i.current_stock <= i.par_level).length;
+  const lowCount = ingredients.filter(
+    (i) => i.current_stock <= (i.par_level ?? i.minimum_stock ?? 0)
+  ).length;
 
   const openAddProduct = () => {
     setEditingProduct(null);
@@ -221,7 +223,7 @@ export default function InventoryScreen() {
     setIngName(ing.name);
     setIngUnit(ing.unit || "kg");
     setIngStock(String(ing.current_stock ?? 0));
-    setIngPar(String(ing.par_level ?? 0));
+    setIngPar(String(ing.par_level ?? ing.minimum_stock ?? 0));
     setIngCategory(ing.category || "");
     setIngredientModalOpen(true);
   };
@@ -432,8 +434,9 @@ export default function InventoryScreen() {
                   </Text>
                 }
                 renderItem={({ item }) => {
+                  const par = item.par_level ?? item.minimum_stock ?? 0;
                   const isOut = item.current_stock <= 0;
-                  const isLow = !isOut && item.current_stock <= item.par_level;
+                  const isLow = !isOut && item.current_stock <= par;
                   return (
                     <Pressable
                       onPress={() => openEditIngredient(item)}
@@ -445,8 +448,7 @@ export default function InventoryScreen() {
                           <Pencil size={12} color="#737373" />
                         </View>
                         <Text className="text-xs text-ink-muted font-mono">
-                          {item.category || "Stock"} • {item.current_stock} {item.unit} (Par:{" "}
-                          {item.par_level})
+                          {item.category || "Stock"} • {item.current_stock} {item.unit} (Par: {par})
                         </Text>
                         <StatusPill
                           label={isOut ? "86'd / Out" : isLow ? "Low Stock" : "In Stock"}

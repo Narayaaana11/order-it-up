@@ -197,7 +197,8 @@ export interface InventoryIngredient {
   category?: string | null;
   unit: string;
   current_stock: number;
-  par_level: number;
+  par_level?: number;
+  minimum_stock?: number;
   is_available?: boolean;
 }
 

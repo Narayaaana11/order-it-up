@@ -155,7 +155,7 @@ export const apiService = {
   listCategories: () => apiService.get<{ categories?: Category[] } | Category[]>("/api/categories"),
   listAddonGroups: () => apiService.get<{ addon_groups?: AddonGroup[] }>("/api/addon-groups"),
   toggleProductAvailability: (id: string, isAvailable: boolean) =>
-    apiService.patch<{ success: boolean }>(`/api/products/${id}`, { is_available: isAvailable }),
+    apiService.put<{ success: boolean }>(`/api/products/${id}`, { is_available: isAvailable }),
   createProduct: (payload: {
     name: string;
     price: number;

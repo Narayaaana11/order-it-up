@@ -9,15 +9,17 @@ import { useAuthStore } from "../src/store/authStore";
 import type { DashboardSummary } from "../src/types/pos";
 
 function formatDateYmd(date: Date): string {
-  return date.toISOString().slice(0, 10);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-export function getRangeDates(range: "today" | "7d" | "30d"): { startDate: string; endDate: string } {
-  const now = new Date();
+export function getRangeDates(range: "today" | "7d" | "30d", now: Date = new Date()): { startDate: string; endDate: string } {
   const endDate = formatDateYmd(now);
-  const start = new Date(now);
-  if (range === "7d") start.setUTCDate(start.getUTCDate() - 6);
-  if (range === "30d") start.setUTCDate(start.getUTCDate() - 29);
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (range === "7d") start.setDate(start.getDate() - 6);
+  if (range === "30d") start.setDate(start.getDate() - 29);
   return { startDate: formatDateYmd(start), endDate };
 }
 

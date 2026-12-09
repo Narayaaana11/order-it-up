@@ -3,6 +3,12 @@ import { ArrowLeft, Check, Printer, QrCode, Receipt, RotateCcw } from "lucide-re
 import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  DEFAULT_PRINTER_CONFIG,
+  getPrinterConfig,
+  savePrinterConfig,
+  type PrinterTransport,
+} from "../src/services/printer";
 import { useAuthStore } from "../src/store/authStore";
 import { DEFAULT_BILL_SETTINGS, useSettingsStore } from "../src/store/settingsStore";
 
@@ -26,7 +32,20 @@ export default function BillSettingsScreen() {
   const [billFooter, setBillFooter] = useState(settings.billFooter);
   const [paperWidth, setPaperWidth] = useState<58 | 80>(settings.paperWidth);
   const [autoPrintOnCharge, setAutoPrintOnCharge] = useState(settings.autoPrintOnCharge);
+  const [printerTransport, setPrinterTransport] = useState<PrinterTransport>(
+    DEFAULT_PRINTER_CONFIG.transport
+  );
+  const [printerHost, setPrinterHost] = useState(DEFAULT_PRINTER_CONFIG.host);
+  const [printerPort, setPrinterPort] = useState(String(DEFAULT_PRINTER_CONFIG.port));
   const [savedBanner, setSavedBanner] = useState(false);
+
+  useEffect(() => {
+    getPrinterConfig().then((cfg) => {
+      setPrinterTransport(cfg.transport);
+      setPrinterHost(cfg.host);
+      setPrinterPort(String(cfg.port));
+    });
+  }, []);
 
   useEffect(() => {
     setStoreName(settings.storeName || businessName);
@@ -65,6 +84,12 @@ export default function BillSettingsScreen() {
       billFooter: billFooter.trim() || DEFAULT_BILL_SETTINGS.billFooter,
       paperWidth,
       autoPrintOnCharge,
+    });
+    await savePrinterConfig({
+      transport: printerTransport,
+      host: printerHost.trim() || DEFAULT_PRINTER_CONFIG.host,
+      port: Math.max(1, Number.parseInt(printerPort, 10) || DEFAULT_PRINTER_CONFIG.port),
+      paperWidth,
     });
     setSavedBanner(true);
     setTimeout(() => setSavedBanner(false), 2500);
@@ -310,6 +335,54 @@ export default function BillSettingsScreen() {
                   onValueChange={setShowCustomerOnBill}
                   trackColor={{ false: "#D4D4D4", true: "#F07928" }}
                 />
+              </View>
+
+              <View className="gap-1.5 pt-2 border-t border-border">
+                <Text className="text-xs font-sans-medium text-ink-muted">Printer Transport</Text>
+                <View className="flex-row gap-2">
+                  {(
+                    [
+                      { id: "share", label: "System Print / Share" },
+                      { id: "lan_tcp", label: "LAN Thermal (ESC/POS)" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = printerTransport === opt.id;
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        onPress={() => setPrinterTransport(opt.id)}
+                        className={`flex-1 py-2.5 rounded-lg border items-center ${
+                          active ? "bg-saffron-light border-saffron" : "bg-white border-border"
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-sans-semibold ${
+                            active ? "text-saffron-hover" : "text-ink"
+                          }`}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {printerTransport === "lan_tcp" ? (
+                  <View className="flex-row gap-2 pt-1">
+                    <TextInput
+                      value={printerHost}
+                      onChangeText={setPrinterHost}
+                      placeholder="192.168.1.200"
+                      className="flex-1 h-10 px-3 rounded-lg border border-border bg-surface-muted font-mono text-xs text-ink"
+                    />
+                    <TextInput
+                      value={printerPort}
+                      onChangeText={setPrinterPort}
+                      keyboardType="number-pad"
+                      placeholder="9100"
+                      className="w-24 h-10 px-3 rounded-lg border border-border bg-surface-muted font-mono text-xs text-ink"
+                    />
+                  </View>
+                ) : null}
               </View>
 
               <View className="flex-row items-center justify-between pt-2 border-t border-border">

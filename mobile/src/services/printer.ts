@@ -120,7 +120,26 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-export function generateDesktopBillHtml(receipt: PrintableReceipt, paperWidth: 58 | 80 = 80): string {
+export async function generateOfflineQrSvg(value: string): Promise<string> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const QRCode = require("qrcode") as {
+      toString: (
+        text: string,
+        opts: { type: "svg"; margin?: number; width?: number }
+      ) => Promise<string>;
+    };
+    return await QRCode.toString(value, { type: "svg", margin: 0, width: 120 });
+  } catch {
+    return "";
+  }
+}
+
+export function generateDesktopBillHtml(
+  receipt: PrintableReceipt,
+  paperWidth: 58 | 80 = 80,
+  qrSvg?: string
+): string {
   const is58 = paperWidth === 58;
   const effectiveVpa = receipt.upiId || "orderitup@upi";
   const cleanBiz = receipt.businessName.replace(/[^a-zA-Z0-9 ]/g, "").trim() || "Restaurant";
@@ -129,9 +148,6 @@ export function generateDesktopBillHtml(receipt: PrintableReceipt, paperWidth: 5
   )}&am=${receipt.grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(
     `Bill ${receipt.orderNumber}`
   )}&tr=${encodeURIComponent(receipt.orderNumber)}`;
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&margin=0&data=${encodeURIComponent(
-    upiUri
-  )}`;
   const nowStr = new Date().toLocaleString("en-IN", {
     year: "numeric",
     month: "short",
@@ -139,7 +155,7 @@ export function generateDesktopBillHtml(receipt: PrintableReceipt, paperWidth: 5
     hour: "2-digit",
     minute: "2-digit",
   });
-  const showQr = receipt.showUpiQr !== false;
+  const showQr = receipt.showUpiQr !== false && Boolean(qrSvg);
 
   const itemsHtml = is58
     ? `
@@ -286,7 +302,7 @@ export function generateDesktopBillHtml(receipt: PrintableReceipt, paperWidth: 5
       showQr
         ? `<div class="upi-payment-block">
              <div class="upi-title">SCAN TO PAY VIA UPI</div>
-             <div class="upi-qr-frame"><img src="${escapeHtml(qrUrl)}" alt="UPI QR Code" class="upi-qr-img" /></div>
+             <div class="upi-qr-frame">${qrSvg}</div>
              <div class="upi-vpa">${escapeHtml(effectiveVpa)}</div>
            </div>`
         : ""
@@ -305,6 +321,24 @@ export function generateDesktopBillHtml(receipt: PrintableReceipt, paperWidth: 5
 </html>`;
 }
 
+export async function generateDesktopBillHtmlAsync(
+  receipt: PrintableReceipt,
+  paperWidth: 58 | 80 = 80
+): Promise<string> {
+  let qrSvg = "";
+  if (receipt.showUpiQr !== false) {
+    const effectiveVpa = receipt.upiId || "orderitup@upi";
+    const cleanBiz = receipt.businessName.replace(/[^a-zA-Z0-9 ]/g, "").trim() || "Restaurant";
+    const upiUri = `upi://pay?pa=${encodeURIComponent(effectiveVpa)}&pn=${encodeURIComponent(
+      cleanBiz
+    )}&am=${receipt.grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(
+      `Bill ${receipt.orderNumber}`
+    )}&tr=${encodeURIComponent(receipt.orderNumber)}`;
+    qrSvg = await generateOfflineQrSvg(upiUri);
+  }
+  return generateDesktopBillHtml(receipt, paperWidth, qrSvg);
+}
+
 export async function printOrShareReceipt(
   receipt: PrintableReceipt,
   paperWidthOverride?: 58 | 80
@@ -315,9 +349,9 @@ export async function printOrShareReceipt(
 
   if (Platform.OS === "web" && typeof window !== "undefined") {
     try {
+      const html = await generateDesktopBillHtmlAsync(receipt, width);
       const printWin = window.open("", "_blank", "width=420,height=740");
       if (printWin) {
-        const html = generateDesktopBillHtml(receipt, width);
         printWin.document.open();
         printWin.document.write(html);
         printWin.document.close();
