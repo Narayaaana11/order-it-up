@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import * as path from 'node:path';
 import { isAllowedLocalWindowUrl } from '../main/security/url-allowlist';
 import {
   applyTitleBarOverlayTheme,
@@ -18,6 +19,7 @@ import {
   createLocalWindowOpenHandler,
   createMainWindow,
   resolveTitleBarMode,
+  resolveWindowIconPath,
 } from '../main/window-options';
 
 class FakeBrowserWindow {
@@ -318,3 +320,25 @@ assert.equal(
 );
 assert.equal(appendThemeQueryParam('not a url', true), 'not a url');
 console.log('Theme-mode helpers (gh-513) resolve, validate, and rewrite URLs.');
+
+// Window icon resolution and forwarding
+const devDistMainDir = path.join(process.cwd(), 'dist', 'main');
+const winIcon = resolveWindowIconPath(true, 'win32', devDistMainDir);
+const linuxIcon = resolveWindowIconPath(true, 'linux', devDistMainDir);
+assert.equal(winIcon, path.join(process.cwd(), 'assets', 'icon.ico'));
+assert.equal(linuxIcon, path.join(process.cwd(), 'assets', 'icon.png'));
+assert.equal(resolveWindowIconPath(false, 'win32', devDistMainDir, '/nonexistent-resources-path'), undefined);
+
+const iconMainWindow = createMainWindow(FakeBrowserWindow as any, '/tmp/preload.js', 'win32', false, 'native-overlay', winIcon);
+assert.equal(iconMainWindow.options.icon, winIcon);
+const iconKdsWindow = createKdsWindow(FakeBrowserWindow as any, winIcon);
+assert.equal(iconKdsWindow.options.icon, winIcon);
+const iconPopupHandler = createLocalWindowOpenHandler(
+  isAllowedLocalWindowUrl,
+  () => 3001,
+  () => '192.168.1.50',
+  winIcon,
+);
+const iconPopupResult = iconPopupHandler({ url: 'http://localhost:3001/kds' });
+assert.equal(iconPopupResult?.overrideBrowserWindowOptions.icon, winIcon);
+console.log('Window icon path resolution and BrowserWindow icon forwarding verified.');

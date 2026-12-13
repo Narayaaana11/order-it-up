@@ -10,7 +10,7 @@ import { getKdsPort } from './kds-server';
 import { authorizeMasterPin, isMasterPinAvailable, isMasterPinSet } from './services/master-pin';
 import { runHealthCheck, applySafeFixes } from './services/schema-health';
 import { getStatus as getWhatsAppStatus } from './services/whatsapp';
-import { createKdsWindow, applyWindowControlAction } from './window-options';
+import { createKdsWindow, applyWindowControlAction, resolveWindowIconPath } from './window-options';
 import {
   isCurrentRendererFrame,
   markWindowRendererReady,
@@ -427,7 +427,11 @@ export function registerIpcHandlers(
     const localIP = getLocalIP();
     const kdsOrigin = `http://${localIP}:${port}`;
 
-    activeKdsWindow = createKdsWindow(BrowserWindow);
+    const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+    activeKdsWindow = createKdsWindow(
+      BrowserWindow,
+      resolveWindowIconPath(isDev, process.platform, __dirname, process.resourcesPath),
+    );
 
     activeKdsWindow.on('closed', () => {
       activeKdsWindow = null;

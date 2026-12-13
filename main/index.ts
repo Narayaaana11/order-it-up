@@ -36,7 +36,7 @@ import {
 } from './update-state';
 import { createAutoUpdaterErrorHandler, createRestartAndInstallHandler, type UpdateShutdownState } from './updater-shutdown';
 import { clearStaleRenderCachesOnVersionChange } from './startup-cache';
-import { createLocalWindowOpenHandler, createMainWindow, resolveTitleBarMode, type TitleBarMode } from './window-options';
+import { createLocalWindowOpenHandler, createMainWindow, resolveTitleBarMode, resolveWindowIconPath, type TitleBarMode } from './window-options';
 import { applyTitleBarOverlayTheme, resolveTitleBarOverlayColors, resolveInitialIsDark, resolveThemeMode, type ThemeMode } from './title-bar-theme';
 import {
   beginRendererDocument,
@@ -640,12 +640,14 @@ function createWindow(): void {
   }
   const initialIsDark = resolveInitialIsDark(themeMode, nativeTheme.shouldUseDarkColors);
   currentEffectiveIsDark = initialIsDark;
+  const windowIconPath = resolveWindowIconPath(isDev, process.platform, __dirname, process.resourcesPath);
   const createdWindow = createMainWindow(
     BrowserWindow,
     path.join(__dirname, 'preload.js'),
     process.platform,
     initialIsDark,
     resolvedTitleBarMode,
+    windowIconPath,
   );
   mainWindow = createdWindow;
 
@@ -673,7 +675,7 @@ function createWindow(): void {
 
   // Allow target="_blank" links to open new windows for local URLs (e.g. the KDS page)
   // and blank popup windows (e.g. browser print popups). External URLs are sent to the system browser.
-  const localWindowOpenHandler = createLocalWindowOpenHandler(isAllowedLocalWindowUrl, getServerPort, getLocalIP);
+  const localWindowOpenHandler = createLocalWindowOpenHandler(isAllowedLocalWindowUrl, getServerPort, getLocalIP, windowIconPath);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     const localWindowResponse = localWindowOpenHandler({ url });
     if (localWindowResponse) return localWindowResponse;

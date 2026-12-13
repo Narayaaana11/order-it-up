@@ -1,5 +1,21 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
 import { resolveTitleBarOverlayColors, TITLE_BAR_HEIGHT } from './title-bar-theme';
+
+/** Resolves the platform window icon path from assets, returning undefined if missing. */
+export function resolveWindowIconPath(
+  isDev: boolean,
+  platform: NodeJS.Platform = process.platform,
+  baseDir: string = __dirname,
+  resourcesPath: string = process.resourcesPath ?? '',
+): string | undefined {
+  const fileName = platform === 'win32' ? 'icon.ico' : 'icon.png';
+  const candidate = isDev
+    ? path.join(baseDir, '../../assets', fileName)
+    : path.join(resourcesPath, 'assets', fileName);
+  return fs.existsSync(candidate) ? candidate : undefined;
+}
 
 /** How the main window's caption controls are supplied. */
 export type TitleBarMode = 'native-overlay' | 'html-fallback';
@@ -44,6 +60,7 @@ export function createMainWindow(
   platform: NodeJS.Platform = process.platform,
   isDarkOrTitleBarMode: boolean | TitleBarMode = false,
   titleBarMode: TitleBarMode = typeof isDarkOrTitleBarMode === 'string' ? isDarkOrTitleBarMode : 'native-overlay',
+  icon?: string,
 ): BrowserWindow {
   const isDark = typeof isDarkOrTitleBarMode === 'boolean' ? isDarkOrTitleBarMode : false;
   const resolvedTitleBarMode = typeof isDarkOrTitleBarMode === 'string' ? isDarkOrTitleBarMode : titleBarMode;
@@ -53,6 +70,7 @@ export function createMainWindow(
     minWidth: 1024,
     minHeight: 768,
     title: 'Order It Up',
+    ...(icon ? { icon } : {}),
     titleBarStyle: platform === 'darwin' ? 'hiddenInset' : 'hidden',
     ...(resolvedTitleBarMode === 'native-overlay'
       ? {
@@ -114,11 +132,12 @@ export function applyWindowControlAction(
   return { success: true };
 }
 
-export function getPopupWindowOptions(isBlank: boolean): BrowserWindowConstructorOptions {
+export function getPopupWindowOptions(isBlank: boolean, icon?: string): BrowserWindowConstructorOptions {
   return {
     width: isBlank ? 800 : 1280,
     height: isBlank ? 600 : 800,
     title: isBlank ? 'Print Receipt' : 'OIU - Kitchen Display',
+    ...(icon ? { icon } : {}),
     autoHideMenuBar: isBlank,
     webPreferences: {
       contextIsolation: true,
@@ -128,11 +147,12 @@ export function getPopupWindowOptions(isBlank: boolean): BrowserWindowConstructo
   };
 }
 
-export function getKdsWindowOptions(): BrowserWindowConstructorOptions {
+export function getKdsWindowOptions(icon?: string): BrowserWindowConstructorOptions {
   return {
     width: 1200,
     height: 800,
     title: 'OIU - Kitchen Display',
+    ...(icon ? { icon } : {}),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -141,8 +161,8 @@ export function getKdsWindowOptions(): BrowserWindowConstructorOptions {
   };
 }
 
-export function createKdsWindow(BrowserWindowConstructor: BrowserWindowConstructor): BrowserWindow {
-  return new BrowserWindowConstructor(getKdsWindowOptions());
+export function createKdsWindow(BrowserWindowConstructor: BrowserWindowConstructor, icon?: string): BrowserWindow {
+  return new BrowserWindowConstructor(getKdsWindowOptions(icon));
 }
 
 type LocalWindowUrlChecker = (rawUrl: string, port: number, localIp?: string) => boolean;
@@ -151,6 +171,7 @@ export function createLocalWindowOpenHandler(
   isAllowedLocalWindowUrl: LocalWindowUrlChecker,
   getServerPort: () => number,
   getLocalIP: () => string,
+  icon?: string,
 ): (details: { url: string }) => { action: 'allow'; overrideBrowserWindowOptions: BrowserWindowConstructorOptions } | null {
   return ({ url }) => {
     const isBlank = url === 'about:blank' || url === '';
@@ -158,7 +179,7 @@ export function createLocalWindowOpenHandler(
 
     return {
       action: 'allow',
-      overrideBrowserWindowOptions: getPopupWindowOptions(isBlank),
+      overrideBrowserWindowOptions: getPopupWindowOptions(isBlank, icon),
     };
   };
 }
