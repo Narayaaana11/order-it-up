@@ -1112,4 +1112,127 @@ router.post('/setup/seed', (req: Request, res: Response) => {
   res.status(410).json({ error: 'Use /api/auth/setup/initialize with setup_profile and owner details.' });
 });
 
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function isDevRuntime(): boolean {
+  if (process.env.NODE_ENV === 'development') return true;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const electron = require('electron');
+    if (electron?.app && typeof electron.app.isPackaged === 'boolean') {
+      return !electron.app.isPackaged;
+    }
+  } catch {
+    // Standalone Node runtime (dev-server / tests)
+  }
+  return process.env.NODE_ENV !== 'production';
+}
+
+export function isQuickLoginAllowed(req: Pick<Request, 'ip' | 'socket'>): boolean {
+  if (!isDevRuntime()) return false;
+  const remoteIp = req.ip || req.socket?.remoteAddress || '';
+  return LOOPBACK_IPS.has(remoteIp);
+}
+
+// ── GET /api/auth/quick-users ─────────────────────────────────────────────────
+// Dev + loopback only: lists active users with branch & role metadata for instant login.
+router.get('/quick-users', (req: Request, res: Response) => {
+  if (!isQuickLoginAllowed(req)) {
+    return res.status(403).json({ error: 'Quick login is only available in local development mode' });
+  }
+  try {
+    const db = getDatabase();
+    const rows = db.prepare(`
+      SELECT
+        u.id,
+        u.name,
+        u.email,
+        u.role,
+        u.branch_id,
+        b.name AS branch_name,
+        u.category_ids
+      FROM users u
+      LEFT JOIN branches b ON b.id = u.branch_id
+      WHERE u.is_active = 1
+      ORDER BY
+        COALESCE(b.name, ''),
+        CASE u.role
+          WHEN 'owner' THEN 1
+          WHEN 'manager' THEN 2
+          WHEN 'cashier' THEN 3
+          WHEN 'server' THEN 4
+          WHEN 'chef' THEN 5
+          ELSE 6
+        END,
+        u.name
+    `).all() as Array<{
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      branch_id: string | null;
+      branch_name: string | null;
+      category_ids: string | null;
+    }>;
+
+    const users = rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      branch_id: row.branch_id || null,
+      branch_name: row.branch_name || null,
+      category_ids: parseCategoryIds(row.category_ids),
+    }));
+
+    res.json({ users });
+  } catch (error: any) {
+    console.error('[Auth] Quick users error:', error);
+    res.status(500).json({ error: 'Failed to load quick login users' });
+  }
+});
+
+// ── POST /api/auth/quick-login ────────────────────────────────────────────────
+// Dev + loopback only: instant passwordless sign-in for local testing.
+router.post('/quick-login', (req: Request, res: Response) => {
+  if (!isQuickLoginAllowed(req)) {
+    return res.status(403).json({ error: 'Quick login is only available in local development mode' });
+  }
+  try {
+    const userId = typeof req.body?.userId === 'string' ? req.body.userId.trim() : '';
+    if (!userId) {
+      return res.status(400).json({ error: 'userId is required' });
+    }
+    const db = getDatabase();
+    const user = db.prepare('SELECT * FROM users WHERE id = ? AND is_active = 1').get(userId) as any;
+    if (!user) {
+      return res.status(404).json({ error: 'Active user not found' });
+    }
+    const token = jwt.sign(
+      { userId: user.id, email: user.email, role: user.role, jti: randomUUID() },
+      getJWTSecret(),
+      { expiresIn: JWT_EXPIRES_IN },
+    );
+    const tenant = buildLocalTenant(db, user.role);
+    res.json({
+      access_token: token,
+      token_type: 'bearer',
+      expires_in: 86400,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        branch_id: user.branch_id || null,
+        category_ids: parseCategoryIds(user.category_ids),
+      },
+      tenant,
+      tenants: [tenant],
+    });
+  } catch (error: any) {
+    console.error('[Auth] Quick login error:', error);
+    res.status(500).json({ error: 'Quick login failed' });
+  }
+});
+
 export const authRoutes = router;
