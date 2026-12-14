@@ -7,7 +7,7 @@ type Claims = {
   org?: string;
   organizationId?: string;
   organization_id?: string;
-  branch?: string;
+  branch?: string | null;
   email?: string;
   name?: string;
   role?: string;

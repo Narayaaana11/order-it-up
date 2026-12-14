@@ -71,6 +71,12 @@ import { mongoSyncService } from './services/mongodb-sync';
 import { amazonS3Service } from './services/amazon-s3';
 import { licenseHeartbeat } from './services/license-heartbeat';
 
+// Packaged desktop builds must run in production mode so auth rate limits and
+// payment-provider guards stay active even when NODE_ENV is unset by the OS.
+if (app.isPackaged && !process.env.NODE_ENV) {
+  process.env.NODE_ENV = 'production';
+}
+
 // Disable GPU sandbox on Windows to avoid DLL crash fallback
 if (process.platform === 'win32') {
   app.commandLine.appendSwitch('disable-gpu-sandbox');

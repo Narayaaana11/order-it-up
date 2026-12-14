@@ -3,6 +3,7 @@
 import type { Bill, Tenant } from '@/lib/types';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
+import QRCode from 'qrcode';
 import type { PrintWarning } from './warnings';
 import {
   getCountryByCode,
@@ -21,7 +22,6 @@ import {
   printLabelResolver,
   resolveBillPrintLanguages,
 } from './print-document';
-import { RECEIPT_BRANDING } from './branding';
 import { LANGUAGES, type Language } from '@/lib/i18n/languages';
 import {
   getBlock,
@@ -147,7 +147,18 @@ export async function printWebBill(
         upiVpa = res.data.vpa;
       }
     } catch {
-      // Non-blocking fallback to visual generator
+      // Non-blocking fallback to local QR generation if VPA was supplied
+    }
+  }
+  if (opts.showUpiQr !== false && !upiQrDataUrl && upiVpa && isIndianTenant) {
+    try {
+      const grandTotalAmount = Number(bill.total || 0).toFixed(2);
+      const cleanBizName = (opts.businessName || tenant.business_name || 'Restaurant').replace(/[^a-zA-Z0-9 ]/g, '').trim() || 'Restaurant';
+      const billNum = bill.bill_number || `INV-${bill.id}`;
+      const upiUri = `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent(cleanBizName)}&am=${grandTotalAmount}&cu=INR&tn=${encodeURIComponent(`Bill ${billNum}`)}&tr=${encodeURIComponent(billNum)}`;
+      upiQrDataUrl = await QRCode.toDataURL(upiUri, { width: 250, margin: 0 });
+    } catch {
+      // Non-blocking: omit QR if local generation fails
     }
   }
 
@@ -373,7 +384,7 @@ export function generateBillHtml(
     <div class="items-list-58">
       ${items.map(row => `
         <div class="item-row-58">
-          <span class="item-name-58">${fmtQuantity(row.quantity)}x ${escapeHtml(row.name.text)}${row.addons.length > 0 ? ` (${row.addons.map(a => escapeHtml(a.name.text)).join(', ')})` : ''}</span>
+          <span class="item-name-58">${fmtQuantity(row.quantity)}x ${escapeHtml(row.name.text)}${row.addons.length > 0 ? ` (${row.addons.map(a => `${escapeHtml(a.name.text)}${(a.quantity ?? 1) > 1 ? ` ×${escapeHtml(a.quantity)}` : ''}`).join(', ')})` : ''}${row.specialInstructions ? ` — ${escapeHtml(row.specialInstructions.text)}` : ''}</span>
           <span class="num">${fmtAmount(row.amount)}</span>
         </div>
       `).join('')}
@@ -407,7 +418,9 @@ export function generateBillHtml(
     <!-- Totals & Taxes -->
     <div class="totals-section">
       ${totals ? `
+      ${totals.pointsEarned ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsEarned.label.primary)}</span><span class="num">+${escapeHtml(totals.pointsEarned.points)} pts</span></div>` : ''}
       ${totals.pointsRedeemed ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsRedeemed.label.primary)}</span><span class="num">-${escapeHtml(totals.pointsRedeemed.points)} pts</span></div>` : ''}
+      ${totals.pointsBalance ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsBalance.label.primary)}</span><span class="num">${escapeHtml(totals.pointsBalance.points)} pts</span></div>` : ''}
       <div class="total-line"><span class="text-muted">${escapeHtml(totals.subtotal.label.primary)}</span><span class="num">${fmtAmount(totals.subtotal.amount)}</span></div>
       ${totals.discount ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.discount.label.primary)}</span><span class="num">-${fmtAmount(totals.discount.amount)}</span></div>` : ''}
       ${breakdown && breakdown.lines.length > 0 ? breakdown.lines.map((line) => `
@@ -443,21 +456,14 @@ export function generateBillHtml(
 
     ${(() => {
       const isIndianTenant = (tenant.currency || 'INR').toUpperCase() === 'INR' || (tenant.country || 'IN').toUpperCase() === 'IN';
-      const effectiveVpa = upiVpa || 'orderitup@icici';
-      const grandTotalAmount = Number(totals ? totals.grandTotal.amount : bill.total || 0).toFixed(2);
-      const cleanBizName = (businessName || tenant.business_name || 'Restaurant').replace(/[^a-zA-Z0-9 ]/g, '').trim() || 'Restaurant';
-      const billNum = bill.bill_number || `INV-${bill.id}`;
-      const upiUri = `upi://pay?pa=${encodeURIComponent(effectiveVpa)}&pn=${encodeURIComponent(cleanBizName)}&am=${grandTotalAmount}&cu=INR&tn=${encodeURIComponent(`Bill ${billNum}`)}&tr=${encodeURIComponent(billNum)}`;
-      const effectiveQrUrl = upiQrDataUrl || (isIndianTenant && showUpiQr ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&margin=0&data=${encodeURIComponent(upiUri)}` : null);
-
-      if (!showUpiQr || !isIndianTenant || !effectiveQrUrl) return '';
+      if (!showUpiQr || !isIndianTenant || !upiVpa || !upiQrDataUrl) return '';
       return `
       <div class="upi-payment-block">
         <div class="upi-title">SCAN TO PAY VIA UPI</div>
         <div class="upi-qr-frame">
-          <img src="${escapeHtml(effectiveQrUrl)}" alt="UPI QR Code" class="upi-qr-img" />
+          <img src="${escapeHtml(upiQrDataUrl)}" alt="UPI QR Code" class="upi-qr-img" />
         </div>
-        <div class="upi-vpa">${escapeHtml(effectiveVpa)}</div>
+        <div class="upi-vpa">${escapeHtml(upiVpa)}</div>
       </div>
       `;
     })()}
