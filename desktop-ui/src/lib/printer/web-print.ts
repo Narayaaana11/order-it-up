@@ -91,6 +91,8 @@ export interface WebPrintOptions {
   upiVpa?: string;
   /** Base64 Data URL for pre-generated UPI QR code */
   upiQrDataUrl?: string;
+  /** Inline SVG markup for UPI QR code (renders synchronously in print/PDF without image decode race) */
+  upiQrSvg?: string;
   /** Whether to show the dynamic UPI payment QR code (defaults to true for INR) */
   showUpiQr?: boolean;
   /** Cashier / server name printed on the receipt */
@@ -139,35 +141,46 @@ export async function printWebBill(
 
   // Fetch local offline UPI QR Code for Indian currency tenants
   let upiQrDataUrl = opts.upiQrDataUrl;
+  let upiQrSvg = opts.upiQrSvg;
   let upiVpa = opts.upiVpa;
+  let upiUriForQr = '';
   const isIndianTenant = (tenant.currency || 'INR').toUpperCase() === 'INR' || (tenant.country || 'IN').toUpperCase() === 'IN';
-  if (opts.showUpiQr !== false && !upiQrDataUrl && bill.id && isIndianTenant) {
+  if (opts.showUpiQr !== false && !upiQrDataUrl && !upiQrSvg && bill.id && isIndianTenant) {
     try {
       const res = await api.get(`/bills/${bill.id}/upi-qr`);
+      if (res.data?.upi_uri) {
+        upiUriForQr = String(res.data.upi_uri);
+        upiVpa = res.data.vpa || undefined;
+      }
       if (res.data?.qr_data_url) {
         upiQrDataUrl = res.data.qr_data_url;
         upiVpa = res.data.vpa;
-      } else if (res.data?.upi_uri) {
-        upiVpa = res.data.vpa || undefined;
-        upiQrDataUrl = await QRCode.toDataURL(res.data.upi_uri, { width: 250, margin: 0 });
       }
     } catch {
       // Non-blocking fallback to local QR generation if VPA was supplied
     }
   }
-  if (opts.showUpiQr !== false && !upiQrDataUrl && upiVpa && isIndianTenant) {
+  if (opts.showUpiQr !== false && !upiQrSvg && (upiUriForQr || upiVpa) && isIndianTenant) {
     try {
       const grandTotalAmount = Number(bill.total || 0).toFixed(2);
       const cleanBizName = (opts.businessName || tenant.business_name || 'Restaurant').replace(/[^a-zA-Z0-9 ]/g, '').trim() || 'Restaurant';
       const billNum = bill.bill_number || `INV-${bill.id}`;
-      const upiUri = `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent(cleanBizName)}&am=${grandTotalAmount}&cu=INR&tn=${encodeURIComponent(`Bill ${billNum}`)}&tr=${encodeURIComponent(billNum)}`;
-      upiQrDataUrl = await QRCode.toDataURL(upiUri, { width: 250, margin: 0 });
+      const uri = upiUriForQr || `upi://pay?pa=${encodeURIComponent(upiVpa!)}&pn=${encodeURIComponent(cleanBizName)}&am=${grandTotalAmount}&cu=INR&tn=${encodeURIComponent(`Bill ${billNum}`)}&tr=${encodeURIComponent(billNum)}`;
+      upiQrSvg = await QRCode.toString(uri, {
+        type: 'svg',
+        margin: 0,
+        width: 96,
+        color: { dark: '#1b1c1c', light: '#ffffff' },
+      });
+      if (!upiQrDataUrl) {
+        upiQrDataUrl = await QRCode.toDataURL(uri, { width: 250, margin: 0 });
+      }
     } catch {
       // Non-blocking: omit QR if local generation fails
     }
   }
 
-  const html = generateBillHtml(bill, tenant, { ...opts, languages, upiQrDataUrl, upiVpa });
+  const html = generateBillHtml(bill, tenant, { ...opts, languages, upiQrDataUrl, upiQrSvg, upiVpa });
 
   // 3. Write HTML and trigger print
   if (printWindow.closed) {
@@ -196,11 +209,15 @@ export async function printWebBill(
       }
     };
 
-    const triggerPrint = () => {
+    const triggerPrint = async () => {
       try {
         if (printWindow.closed) {
           settle(new Error('Print window was closed before receipt could be printed'));
           return;
+        }
+        const imgs = Array.from(printWindow.document.images || []);
+        if (imgs.length > 0) {
+          await Promise.all(imgs.map((img) => (typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve())));
         }
         printWindow.print();
         settle();
@@ -266,6 +283,7 @@ export function generateBillHtml(
     trimDecimals = false,
     upiVpa,
     upiQrDataUrl,
+    upiQrSvg,
     showUpiQr = true,
     cashierName,
   } = opts;
@@ -448,7 +466,7 @@ export function generateBillHtml(
       ${totals.pointsEarned ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsEarned.label.primary)}</span><span class="num">+${escapeHtml(totals.pointsEarned.points)} pts</span></div>` : ''}
       ${totals.pointsRedeemed ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsRedeemed.label.primary)}</span><span class="num">-${escapeHtml(totals.pointsRedeemed.points)} pts</span></div>` : ''}
       ${totals.pointsBalance ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsBalance.label.primary)}</span><span class="num">${escapeHtml(totals.pointsBalance.points)} pts</span></div>` : ''}
-      <div class="total-line"><span class="text-muted">${escapeHtml(totals.subtotal.label.primary)}${is58 && totalItemQty > 0 ? ` (${escapeHtml(totalItemQty)} items)` : ''}</span><span class="num">${fmtAmount(totals.subtotal.amount)}</span></div>
+      <div class="total-line"><span class="text-muted">${escapeHtml(totals.subtotal.label.primary)}${is58 && totalItemQty > 0 ? ` (${escapeHtml(totalItemQty)} ${totalItemQty === 1 ? 'item' : 'items'})` : ''}</span><span class="num">${fmtAmount(totals.subtotal.amount)}</span></div>
       ${totals.discount ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.discount.label.primary)}</span><span class="num">-${fmtAmount(totals.discount.amount)}</span></div>` : ''}
       ${breakdown && breakdown.lines.length > 0 ? breakdown.lines.map((line) => `
         <div class="total-line"><span class="text-muted">${escapeHtml(line.rate === null ? line.label.primary : `${line.label.primary} (${line.rate}%)`)}</span><span class="num">${fmtAmount(line.amount)}</span></div>
@@ -484,12 +502,12 @@ export function generateBillHtml(
 
     ${(() => {
       const isIndianTenant = (tenant.currency || 'INR').toUpperCase() === 'INR' || (tenant.country || 'IN').toUpperCase() === 'IN';
-      if (!showUpiQr || !isIndianTenant || !upiVpa || !upiQrDataUrl) return '';
+      if (!showUpiQr || !isIndianTenant || !upiVpa || (!upiQrSvg && !upiQrDataUrl)) return '';
       return `
       <div class="upi-payment-block">
         <div class="upi-title">SCAN TO PAY VIA UPI</div>
         <div class="upi-qr-frame">
-          <img src="${escapeHtml(upiQrDataUrl)}" alt="UPI QR Code" class="upi-qr-img" />
+          ${upiQrSvg ? `<div class="upi-qr-svg">${upiQrSvg}</div>` : `<img src="${escapeHtml(upiQrDataUrl!)}" alt="UPI QR Code" class="upi-qr-img" />`}
         </div>
         <div class="upi-vpa">${escapeHtml(upiVpa)}</div>
       </div>
@@ -573,7 +591,7 @@ function getPaperStyles(size: PaperSize): string {
     .online-order-banner { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: 1px; border: 1.5px dashed #334155; padding: 5px; margin-bottom: 8px; border-radius: 4px; }
     .online-order-banner .online-order-detail { font-size: 10.5px; font-weight: normal; letter-spacing: normal; margin-top: 2px; }
     .header { text-align: center; padding-bottom: 10px; border-bottom: 1px dashed #dec1b2; }
-    .header h1 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: #1b1c1c; text-transform: uppercase; margin-bottom: 3px; }
+    .header h1 { font-family: -apple-system, BlinkMacSystemFont, 'Geist', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: #1b1c1c; text-transform: uppercase; margin-bottom: 3px; }
     .header p { font-size: 10.5px; color: #574237; line-height: 1.35; }
     .header .tax-id-line { font-weight: 600; color: #1b1c1c; margin-top: 2px; }
     .bill-details { padding: 8px 0; border-bottom: 1px dashed #dec1b2; font-size: 10.5px; }
@@ -597,7 +615,7 @@ function getPaperStyles(size: PaperSize): string {
     .footer { text-align: center; padding-top: 10px; break-inside: avoid; page-break-inside: avoid; }
     .thank-you { font-size: 11px; font-weight: 600; color: #1b1c1c; margin-bottom: 3px; }
     .tax-note { font-size: 9.5px; color: #574237; margin-top: 2px; }
-    .footer-brand { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #dec1b2; font-size: 16px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #1b1c1c; }
+    .footer-brand { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #dec1b2; font-family: -apple-system, BlinkMacSystemFont, 'Geist', sans-serif; font-size: 16px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #1b1c1c; }
     .barcode-wrap { padding-top: 6px; display: flex; flex-direction: column; align-items: center; }
     .barcode-bars { height: 22px; width: 132px; display: flex; align-items: stretch; justify-content: center; gap: 1.5px; }
     .barcode-bars span { display: block; background: #1b1c1c; }
@@ -610,7 +628,7 @@ function getPaperStyles(size: PaperSize): string {
     .upi-payment-block { text-align: center; padding: 12px 0 4px 0; break-inside: avoid; page-break-inside: avoid; }
     .upi-title { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #574237; text-transform: uppercase; margin-bottom: 6px; }
     .upi-qr-frame { display: inline-block; padding: 6px; border: 1px solid #1b1c1c; background: #ffffff; }
-    .upi-qr-img { width: 96px; height: 96px; display: block; margin: 0 auto; }
+    .upi-qr-img, .upi-qr-svg svg { width: 96px; height: 96px; display: block; margin: 0 auto; }
     .upi-vpa { font-size: 10px; color: #574237; margin-top: 4px; }
     @media print {
       body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -624,7 +642,7 @@ function getPaperStyles(size: PaperSize): string {
         .bill-container { padding: 12px 10px; max-width: 58mm; font-size: 10.5px; }
         .header h1 { font-size: 13px; }
         .grand-total-row { font-size: 12px; border-bottom: 1px dashed #8a7265; }
-        .upi-qr-img { width: 84px; height: 84px; }
+        .upi-qr-img, .upi-qr-svg svg { width: 84px; height: 84px; }
       `;
     case 'thermal80':
       return baseStyles + `

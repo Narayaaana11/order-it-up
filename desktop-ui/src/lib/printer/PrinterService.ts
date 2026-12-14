@@ -323,6 +323,10 @@ class PrinterService {
       ...Array.from(parsed.body.childNodes).map((node) => frameDoc.importNode(node, true)),
     );
 
+    const imgs = Array.from(frameDoc.images || []);
+    if (imgs.length > 0) {
+      await Promise.all(imgs.map((img) => (typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve())));
+    }
     const cleanup = () => {
       setTimeout(() => {
         if (iframe.parentNode) iframe.remove();
