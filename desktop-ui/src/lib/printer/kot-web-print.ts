@@ -108,12 +108,18 @@ export function generateKotHtml(
   const paperWidthCss = paperWidth === 58 ? '58mm' : '80mm';
   const locale = LANGUAGES[lang]?.locale ?? 'en-US';
 
+  const cloudOrder = order as unknown as {
+    ordered_at?: string;
+    order_type?: string;
+    table_number?: string | null;
+    customer_name?: string | null;
+  };
   // Header facts annotated by the direction kernel.
   const orderNumber = directionalText(String(order.order_number ?? ''), base);
-  const createdAt = String(order.created_at ?? '');
+  const createdAt = String(order.created_at || cloudOrder.ordered_at || '');
   const stationName = String(opts.stationName ?? '');
 
-  const orderType = resolveOrderType(order.type, lang, tr);
+  const orderType = resolveOrderType(order.type || cloudOrder.order_type, lang, tr);
 
   const items = (order.items ?? [])
     .filter((item) => isKotItemPending(item.status))
@@ -142,7 +148,9 @@ export function generateKotHtml(
       `).join('')
     : `<div style="margin:${padding} 0;">${escapeHtml(tr('print.kot.noPendingItems'))}</div>`;
 
-  const badgeParts = [orderType, order.table?.name ? `${labelWithoutPlaceholder(tr('pos.tableLabel'))} ${order.table.name}` : ''].filter(Boolean);
+  const tableName = order.table?.name || cloudOrder.table_number || '';
+  const customerName = order.customer?.name || cloudOrder.customer_name || '';
+  const badgeParts = [orderType, tableName ? `${labelWithoutPlaceholder(tr('pos.tableLabel'))} ${tableName}` : ''].filter(Boolean);
 
   return `
     <div class="kot-container" dir="${base}" style="width:100%;max-width:${paperWidthCss};min-width:0;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word;text-align:start;padding:${padding};font-family:'JetBrains Mono','Courier New',monospace;font-size:${fontSize};color:#0f172a;">
@@ -155,7 +163,7 @@ export function generateKotHtml(
         <span style="font-weight:700;color:#0f172a;">${formatOrderNumberLabel(tr('pos.orderNumber'), orderNumber, base)}</span>
         <span>${escapeHtml(formatTime(createdAt, locale, timezone ? { timeZone: timezone } : undefined))}</span>
       </div>
-      ${order.customer?.name ? `<p style="margin:2px 0;font-size:10px;color:#334155;">${escapeHtml(tr('pos.customer'))}: ${directionalValue(directionalText(String(order.customer.name), base), base)}</p>` : ''}
+      ${customerName ? `<p style="margin:2px 0;font-size:10px;color:#334155;">${escapeHtml(tr('pos.customer'))}: ${directionalValue(directionalText(String(customerName), base), base)}</p>` : ''}
       <hr style="border:none;border-top:1px dashed #94a3b8;margin:${padding} 0;">
       ${itemRows}
       <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #dec1b2;text-align:center;">
