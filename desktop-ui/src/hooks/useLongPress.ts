@@ -26,7 +26,7 @@ export function useLongPress(
 
   const clear = useCallback(
     (event: React.MouseEvent | React.TouchEvent, shouldTriggerClick = true) => {
-      timeout.current && clearTimeout(timeout.current);
+      if (timeout.current) clearTimeout(timeout.current);
       if (shouldTriggerClick && !longPressTriggered.current) {
         onClick(event);
       }

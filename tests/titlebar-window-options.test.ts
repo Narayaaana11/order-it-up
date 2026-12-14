@@ -175,6 +175,7 @@ assert.deepEqual(printPopup?.overrideBrowserWindowOptions, {
   webPreferences: {
     contextIsolation: true,
     nodeIntegration: false,
+    sandbox: false,
   },
 });
 assert.equal('titleBarStyle' in (printPopup?.overrideBrowserWindowOptions || {}), false);

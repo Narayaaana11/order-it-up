@@ -36,8 +36,11 @@ const api = {
     return selection.promise;
   },
   isElectronEnvironment: () => true,
+  isCloudApiActive: () => false,
+  cloudApi: null as any,
   default: null as any,
 };
+api.cloudApi = api;
 api.default = api;
 
 Module._load = function (request: string, parent: unknown, isMain: boolean) {

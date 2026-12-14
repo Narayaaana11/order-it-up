@@ -202,10 +202,14 @@ function digitsOf(text: string): string {
  * browser HTML path is split into <tr> rows with tags stripped.
  */
 function contentRows(text: string): string[] {
-  const raw = /<tr[\s>]/i.test(text)
-    ? (text.match(/<tr[\s\S]*?<\/tr>/gi) ?? [])
+  const isHtml = /<(?:tr|div)[\s>]/i.test(text);
+  const raw = isHtml
+    ? [
+        ...(text.match(/<tr[\s\S]*?<\/tr>/gi) ?? []),
+        ...(text.match(/<div class="(?:total-line|grand-total-row|meta-row|item-row-58)"[\s\S]*?<\/div>/gi) ?? []),
+      ]
     : text.split(/\r?\n/);
-  return raw.map((row) => row.replace(/<[^>]+>/g, ' '));
+  return raw.map((row) => row.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
 }
 
 /** Normalize transport/layout markers before comparing semantic fixture content. */
@@ -571,7 +575,7 @@ function run(): void {
       showTableNumber: true,
     });
     expectContent(`html/${paperSize}`, html, { ...baseExpect, subtotal: 1220, truncationMarker: false, items: [LATIN_ITEM, LONG_ITEM, PERSIAN_ITEM] }, warn);
-    warn(html.includes('<table'), `html/${paperSize}: structured markup present`);
+    warn(paperSize === 'thermal58' ? html.includes('class="items-list-58"') : html.includes('<table'), `html/${paperSize}: structured markup present`);
   }
 
   section('Browser HTML reprint banner');
@@ -603,13 +607,12 @@ function run(): void {
       ['print.numberShort', 'Customer No'],
       ['receipt.item', 'Item'],
       ['receipt.qty', 'Qty'],
-      ['receipt.rate', 'Rate'],
       ['receipt.amount', 'Amount'],
       ['pos.subtotal', 'Subtotal'],
       ['pos.discount', 'Discount'],
       ['pos.packaging', 'Packaging'],
-      ['receipt.grandTotal', 'Grand Total'],
-      ['receipt.payments', 'Payments'],
+      ['receipt.grandTotal', 'GRAND TOTAL'],
+      ['receipt.payments', 'PAYMENTS'],
       ['pos.methodCash', 'Cash'],
       ['pos.methodCard', 'Card'],
       ['receipt.thankYou', 'Thank you for your visit!'],
@@ -619,7 +622,7 @@ function run(): void {
     const fallback = fe.webPrint.generateBillHtml(fullBill as any, tenant as any, {
       languages: ['unknown-language'] as any,
     });
-    warn(fallback.includes('<strong>Grand Total</strong>') && !fallback.includes('receipt.grandTotal'),
+    warn(fallback.includes('<span>GRAND TOTAL</span>') && !fallback.includes('receipt.grandTotal'),
       'browser unknown language uses English catalog fallback without leaking a key');
   }
 

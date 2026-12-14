@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import { Clock, Coffee, LogIn, LogOut } from 'lucide-react';
 
 export function StaffTimeclockPanel() {
-  const [entries, setEntries] = useState<any[]>([]);
+  const [entries, setEntries] = useState<Array<{ id: string; staff_name: string; clock_in_at: string; status: string }>>([]);
   const [loading, setLoading] = useState(false);
 
   const loadEntries = async () => {
@@ -18,7 +18,13 @@ export function StaffTimeclockPanel() {
   };
 
   useEffect(() => {
-    void loadEntries();
+    let active = true;
+    api.get('/staff/time-entries')
+      .then(({ data }) => {
+        if (active) setEntries(data.time_entries || []);
+      })
+      .catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const act = async (endpoint: string, msg: string) => {

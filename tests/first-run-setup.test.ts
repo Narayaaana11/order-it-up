@@ -278,7 +278,7 @@ assert.equal(getCurrentSchemaVersion(), MIGRATIONS[MIGRATIONS.length - 1].versio
     // '1', not 'true' — cloud-sync.ts reads this key with a strict '1' check
     // everywhere, matching FloAdmin's own `stores` table.
     assert.equal(setting('cloud_sync_enabled'), '1', 'cloud coordination is enabled automatically on v2 setup');
-    assert.equal(setting('cloud_server_url'), 'http://127.0.0.1:8080', 'cloud server URL keeps the default');
+    assert.equal(setting('cloud_server_url'), 'https://orderitup-cloud-api.narayaaana11.workers.dev', 'cloud server URL keeps the default');
     console.log('   ✓ setup endpoint enables cloud coordination automatically');
   } finally {
     cloudSync.refreshRegistrationProfile = originalRefreshRegistrationProfile;
@@ -347,7 +347,7 @@ assert.equal(getCurrentSchemaVersion(), MIGRATIONS[MIGRATIONS.length - 1].versio
   getDatabase().pragma('user_version = 88');
   closeDatabase();
   initDatabase();
-  assert.equal(setting('cloud_server_url'), 'http://127.0.0.1:8080', 'upgrade replaces the retired first-party API default');
+  assert.equal(setting('cloud_server_url'), 'https://orderitup-cloud-api.narayaaana11.workers.dev', 'upgrade replaces the retired first-party API default');
 
   getDatabase().prepare("UPDATE settings SET value = 'https://cloud.example.test/relay' WHERE key = 'cloud_server_url'").run();
   getDatabase().pragma('user_version = 88');

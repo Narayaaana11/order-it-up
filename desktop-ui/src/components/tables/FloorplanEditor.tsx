@@ -12,7 +12,6 @@ import { useTranslations } from 'use-intl';
 import { TABLE_STATUS_LABEL_KEYS } from '@/lib/i18n';
 import { TableTurnoverBadge } from '@/components/tables/TableTurnoverBadge';
 import { Ltr } from '@/components/layout/Ltr';
-import { useLongPress } from '@/hooks/useLongPress';
 
 type XY = { x: number; y: number } | null;
 

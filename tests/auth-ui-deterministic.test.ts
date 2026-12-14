@@ -38,7 +38,7 @@ async function run() {
   assert.equal(parseLoginFailure({ response: { status: 500, data: { error: 'Internal server error' } } }).status, 500, '500 status parsed');
 
   // ── 2. Storage-write failure surfaces StorageUnavailableError and leaves state logged out ──
-  const serverApi = {
+  const serverApi: any = {
     post: async (url: string) => {
       if (url === '/auth/login') {
         return {
@@ -51,7 +51,11 @@ async function run() {
       }
       throw new Error(`unexpected POST ${url}`);
     },
+    isElectronEnvironment: () => true,
+    isCloudApiActive: () => false,
   };
+  serverApi.default = serverApi;
+  serverApi.cloudApi = serverApi;
   const posSettingsMock = { getState: () => ({ setLanguage: () => {} }) };
 
   Module._load = function (request: string, parent: unknown, isMain: boolean) {

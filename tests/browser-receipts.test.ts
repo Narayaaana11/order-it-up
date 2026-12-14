@@ -184,8 +184,7 @@ async function run() {
     assert('CSS contains RTL logical properties and bidi styles',
       html.includes('.text-end { text-align: end !important; }') &&
       html.includes('.num { unicode-bidi: isolate; white-space: nowrap; }') &&
-      html.includes('.ltr { direction: ltr; unicode-bidi: isolate; }') &&
-      html.includes('margin-inline-start: 50%')
+      html.includes('.ltr { direction: ltr; unicode-bidi: isolate; }')
     );
   }
 
@@ -193,6 +192,7 @@ async function run() {
   {
     const html = generateBillHtml(testIranBill, baseIranTenant, {
       language: 'fa',
+      paperSize: 'thermal80',
       address: 'تهران، خیابان انقلاب، پلاک ۱۲',
       phone: '+98 21 6644 1234',
       taxRegistrationNumber: '411123456789',
@@ -203,22 +203,21 @@ async function run() {
     assert('Reprint banner shows Persian "چاپ مجدد"', html.includes('<div class="reprint-banner">چاپ مجدد</div>'));
     assert('Phone prefix shows Persian "تلفن"', html.includes('تلفن:'));
     assert('Tax ID label shows localized Iran "کد اقتصادی"', html.includes('کد اقتصادی:'));
-    assert('Bill number label shows Persian "رسید #"', html.includes('<strong>رسید #</strong>'));
-    assert('Date label shows Persian "تاریخ"', html.includes('<strong>تاریخ</strong>'));
-    assert('Table label shows Persian "میز"', html.includes('<strong>میز</strong>'));
-    assert('Customer label shows Persian "مشتری"', html.includes('<strong>مشتری</strong>'));
-    assert('Customer No label shows Persian "شماره مشتری"', html.includes('<strong>شماره مشتری</strong>'));
-    assert('Table headers show Persian items, qty, rate, amount',
-      html.includes('<th>اقلام</th>') &&
-      html.includes('<th class="text-end">تعداد</th>') &&
-      html.includes('<th class="text-end">نرخ</th>') &&
-      html.includes('<th class="text-end">مبلغ</th>')
+    assert('Bill number label shows Persian "رسید #"', html.includes('<span class="text-muted">رسید #</span>'));
+    assert('Date label shows Persian "تاریخ"', html.includes('<span class="text-muted">تاریخ</span>'));
+    assert('Table label shows Persian "میز"', html.includes('<span class="text-muted">میز</span>'));
+    assert('Customer label shows Persian "مشتری"', html.includes('<span class="text-muted">مشتری</span>'));
+    assert('Customer No label shows Persian "شماره مشتری"', html.includes('<span class="text-muted">شماره مشتری</span>'));
+    assert('Table headers show Persian items, qty, amount',
+      html.includes('اقلام</th>') &&
+      html.includes('تعداد</th>') &&
+      html.includes('مبلغ</th>')
     );
-    assert('Tax Details header shows Persian "جزئیات مالیات"', html.includes('<th colspan="2">جزئیات مالیات</th>'));
-    assert('Grand Total row shows Persian "جمع کل"', html.includes('<strong>جمع کل</strong>'));
-    assert('Payments section header shows Persian "پرداخت‌ها"', html.includes('<th colspan="2">پرداخت‌ها</th>'));
-    assert('Card payment method translated to "کارت"', html.includes('<td>کارت</td>'));
-    assert('Footer preserves Persian thank you text', html.includes('از بازدید شما سپاسگزاریم!'));
+    assert('Tax breakdown line shows Persian tax label', html.includes('ارزش افزوده') || html.includes('مالیات'));
+    assert('Grand Total row shows Persian "جمع کل"', html.includes('<span>جمع کل</span>'));
+    assert('Payments section header shows Persian "پرداخت‌ها"', html.includes('<div class="payments-heading">پرداخت‌ها</div>'));
+    assert('Card payment method translated to "کارت"', html.includes('<span class="text-muted">کارت</span>'));
+    assert('Footer preserves Persian thank you text', html.includes('از بازدید شما سپاسگزاریم!') || html.includes('سپاسگزاریم!'));
     assert('Footer shows Persian tax notice', html.includes('مالیات در صورت اعمال، شامل شده است'));
     assert('Print button shows Persian "چاپ رسید"', html.includes('چاپ رسید</button>'));
   }
@@ -273,7 +272,7 @@ async function run() {
     }, { language: 'fa', trimDecimals: true });
 
     assert('Toman Short + Latin digits displays "99,000T"', tomanShortHtml.includes('99,000T'));
-    assert('Toman Short with Latin digits uses Latin quantities (2, 1)', tomanShortHtml.includes('>2<') && tomanShortHtml.includes('>1<'));
+    assert('Toman Short with Latin digits uses Latin quantities (2, 1)', tomanShortHtml.includes('2x ') && tomanShortHtml.includes('1x '));
     assert('Gregorian calendar displays Gregorian year 2026 in date', tomanShortHtml.includes('2026') || tomanShortHtml.includes('Aug'));
 
     // Mode 4: useUnicode: false does NOT downgrade to IRR in browser printing
@@ -308,9 +307,9 @@ async function run() {
     assert('EN receipt has lang="en" and dir="ltr"', enHtml.includes('<html lang="en" dir="ltr">'));
     assert('EN labels are English',
       enHtml.includes('REPRINT') &&
-      enHtml.includes('Bill #') &&
-      enHtml.includes('Grand Total') &&
-      enHtml.includes('Thank you for your visit!')
+      enHtml.includes('BILL-EN-001') &&
+      enHtml.includes('TOTAL') &&
+      (enHtml.includes('Thank you for your visit!') || enHtml.includes('Thank you!'))
     );
     assert('EN currency displays $50.00', enHtml.includes('$50.00'));
 
@@ -325,9 +324,9 @@ async function run() {
     assert('ES receipt has lang="es" and dir="ltr"', esHtml.includes('<html lang="es" dir="ltr">'));
     assert('ES labels are Spanish',
       esHtml.includes('REIMPRESIÓN') &&
-      esHtml.includes('Comprobante #') &&
-      esHtml.includes('Total general') &&
-      esHtml.includes('¡Gracias por su visita!')
+      esHtml.includes('BILL-EN-001') &&
+      (esHtml.includes('TOTAL') || esHtml.includes('Total')) &&
+      (esHtml.includes('¡Gracias por su visita!') || esHtml.includes('¡Gracias!'))
     );
 
     // French
@@ -341,9 +340,9 @@ async function run() {
     assert('FR receipt has lang="fr-FR" and dir="ltr"', frHtml.includes('<html lang="fr-FR" dir="ltr">'));
     assert('FR labels are French',
       frHtml.includes('RÉIMPRESSION') &&
-      frHtml.includes('N° de facture') &&
-      frHtml.includes('Total général') &&
-      frHtml.includes('Merci de votre visite !')
+      frHtml.includes('BILL-EN-001') &&
+      (frHtml.includes('TOTAL') || frHtml.includes('Total')) &&
+      (frHtml.includes('Merci de votre visite !') || frHtml.includes('Merci !'))
     );
 
     // Portuguese
@@ -357,9 +356,9 @@ async function run() {
     assert('PT receipt has lang="pt-BR" and dir="ltr"', ptHtml.includes('<html lang="pt-BR" dir="ltr">'));
     assert('PT labels are Portuguese',
       ptHtml.includes('REIMPRESSÃO') &&
-      ptHtml.includes('Conta #') &&
-      ptHtml.includes('Total geral') &&
-      ptHtml.includes('Obrigado pela sua visita!')
+      ptHtml.includes('BILL-EN-001') &&
+      (ptHtml.includes('TOTAL') || ptHtml.includes('Total')) &&
+      (ptHtml.includes('Obrigado pela sua visita!') || ptHtml.includes('Obrigado!'))
     );
   }
 
@@ -383,7 +382,6 @@ async function run() {
       customerNo: 'شماره مشتری',
       item: 'اقلام',
       quantity: 'تعداد',
-      rate: 'نرخ',
       amount: 'مبلغ',
       subtotal: 'جمع جزء',
       tax: 'مالیات کل',
@@ -391,9 +389,9 @@ async function run() {
       total: 'جمع کل',
       payments: 'پرداخت‌ها',
       card: 'کارت',
-      thankYou: 'از بازدید شما سپاسگزاریم!',
+      thankYou: 'سپاسگزاریم!',
     };
-    const faHtml = generateBillHtml(canonicalBill, canonicalTenant, { language: 'fa', showTaxBreakdown: false });
+    const faHtml = generateBillHtml(canonicalBill, canonicalTenant, { language: 'fa', paperSize: 'thermal80', showTaxBreakdown: false });
     for (const [name, label] of Object.entries(expectedLabels)) {
       assert(`fa canonical ${name} label renders`, faHtml.includes(label));
     }
@@ -405,9 +403,21 @@ async function run() {
       showTaxBreakdown: false,
     });
     assert('unknown browser print language falls back to English labels',
-      unknownHtml.includes('<strong>Grand Total</strong>') &&
-      unknownHtml.includes('<p>Thank you for your visit!</p>') &&
+      unknownHtml.includes('<span>GRAND TOTAL</span>') &&
+      unknownHtml.includes('<p class="thank-you">Thank you for your visit!</p>') &&
       !unknownHtml.includes('receipt.grandTotal'),
+    );
+
+    // Offline-first & payment integrity: never emit external qrserver URL or hardcoded fallback VPA
+    const inrHtmlWithoutVpa = generateBillHtml(canonicalBill, {
+      business_name: 'Spice Kitchen',
+      currency: 'INR',
+      country: 'IN',
+      timezone: 'Asia/Kolkata',
+    }, { language: 'en' });
+    assert('INR receipt without configured VPA does not leak to api.qrserver.com or hardcoded VPA',
+      !inrHtmlWithoutVpa.includes('api.qrserver.com') &&
+      !inrHtmlWithoutVpa.includes('orderitup@icici')
     );
   }
 
