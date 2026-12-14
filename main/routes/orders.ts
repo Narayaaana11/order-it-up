@@ -86,16 +86,30 @@ export function checkPinRateLimit(key: string): boolean {
   return true;
 }
 
-function syncCustomerTagCounts(db: any, customerId: string, items: { product_id: string; quantity: number }[]) {
-  const row = db.prepare('SELECT tag_counts FROM customers WHERE id = ?').get(customerId) as any;
-  if (!row) return;
+function syncCustomerTagCounts(db: ReturnType<typeof getDatabase>, customerId: string, items: { product_id: string; quantity: number }[]) {
+  const row = db.prepare('SELECT tag_counts FROM customers WHERE id = ?').get(customerId) as { tag_counts: string | null } | undefined;
+  if (!row || items.length === 0) return;
   let counts: Record<string, number> = {};
   try { counts = row.tag_counts ? JSON.parse(row.tag_counts) : {}; } catch { counts = {}; }
+
+  const uniqueIds = [...new Set(items.map((item) => item.product_id).filter(Boolean))];
+  if (uniqueIds.length === 0) return;
+  const placeholders = uniqueIds.map(() => '?').join(', ');
+  const productRows = db.prepare(`SELECT id, tags FROM products WHERE id IN (${placeholders})`).all(...uniqueIds) as { id: string; tags: string | null }[];
+  const tagsByProduct = new Map<string, string[]>();
+  for (const product of productRows) {
+    if (!product.tags) continue;
+    try {
+      const parsed = JSON.parse(product.tags);
+      if (Array.isArray(parsed)) tagsByProduct.set(product.id, parsed);
+    } catch {
+      // Ignore malformed product tags JSON
+    }
+  }
+
   for (const item of items) {
-    const product = db.prepare('SELECT tags FROM products WHERE id = ?').get(item.product_id) as any;
-    if (!product?.tags) continue;
-    let tags: string[] = [];
-    try { tags = JSON.parse(product.tags); } catch { continue; }
+    const tags = tagsByProduct.get(item.product_id);
+    if (!tags) continue;
     for (const tag of tags) {
       if (tag && typeof tag === 'string') counts[tag] = (counts[tag] || 0) + (item.quantity || 1);
     }

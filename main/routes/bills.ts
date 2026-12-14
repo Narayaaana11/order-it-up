@@ -51,28 +51,30 @@ type BillLoyaltyRow = {
 export function addBillLoyaltyFields(db: ReturnType<typeof getDatabase>, bill: BillLoyaltyRow | null | undefined) {
   if (!bill?.customer_id) return bill;
 
-  const earned = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM loyalty_ledger WHERE bill_id = ? AND type = 'credit'`,
-  ).get(bill.id) as { total: number };
-  const redeemed = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM loyalty_ledger WHERE bill_id = ? AND type = 'debit'`,
-  ).get(bill.id) as { total: number };
+  const billTotals = db.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END), 0) AS earned,
+      COALESCE(SUM(CASE WHEN type = 'debit' THEN amount ELSE 0 END), 0) AS redeemed
+    FROM loyalty_ledger
+    WHERE bill_id = ?
+  `).get(bill.id) as { earned: number; redeemed: number };
   const loyaltyEnabled = ['true', '1'].includes(getSettingValue('loyalty_enabled') || '');
   let pointsBalance: number | null = null;
   if (loyaltyEnabled) {
-    const credits = db.prepare(
-      `SELECT COALESCE(SUM(amount), 0) as total FROM loyalty_ledger WHERE customer_id = ? AND type = 'credit'`,
-    ).get(bill.customer_id) as { total: number };
-    const debits = db.prepare(
-      `SELECT COALESCE(SUM(amount), 0) as total FROM loyalty_ledger WHERE customer_id = ? AND type = 'debit'`,
-    ).get(bill.customer_id) as { total: number };
-    pointsBalance = Math.max(0, Number(credits.total) - Number(debits.total));
+    const customerTotals = db.prepare(`
+      SELECT
+        COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END), 0) AS credits,
+        COALESCE(SUM(CASE WHEN type = 'debit' THEN amount ELSE 0 END), 0) AS debits
+      FROM loyalty_ledger
+      WHERE customer_id = ?
+    `).get(bill.customer_id) as { credits: number; debits: number };
+    pointsBalance = Math.max(0, Number(customerTotals.credits) - Number(customerTotals.debits));
   }
 
   return {
     ...bill,
-    points_earned: Number(earned.total) || 0,
-    points_redeemed: Number(redeemed.total) || 0,
+    points_earned: Number(billTotals.earned) || 0,
+    points_redeemed: Number(billTotals.redeemed) || 0,
     points_balance: pointsBalance,
   };
 }
