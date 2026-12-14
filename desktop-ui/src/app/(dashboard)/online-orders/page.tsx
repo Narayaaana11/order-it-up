@@ -93,11 +93,24 @@ interface OnlineStats {
   platform_breakdown?: Record<string, { count: number; revenue: number }>;
 }
 
+interface WebhookLogEntry {
+  id: string;
+  platform: string;
+  external_order_id?: string;
+  order_number?: string;
+  items_count?: number;
+  total?: number;
+  status: string;
+  timestamp: string;
+  error?: string;
+}
+
 interface WebhookConfig {
   webhook_url: string;
   org_id: string;
   secret: string;
   platforms: string[];
+  logs?: WebhookLogEntry[];
 }
 
 export default function OnlineOrdersPage() {
@@ -130,6 +143,8 @@ export default function OnlineOrdersPage() {
   const [showWebhookModal, setShowWebhookModal] = useState(false);
   const [webhookConfig, setWebhookConfig] = useState<WebhookConfig | null>(null);
   const [loadingWebhook, setLoadingWebhook] = useState(false);
+  const [webhookTestPlatform, setWebhookTestPlatform] = useState<AggregatorPlatform>('ownly');
+  const [sendingWebhook, setSendingWebhook] = useState(false);
 
   const fetchOnlineOrders = useCallback(async (showIndicator = false) => {
     if (showIndicator) setRefreshing(true);
@@ -181,6 +196,41 @@ export default function OnlineOrdersPage() {
       toast.error('Failed to regenerate webhook secret');
     } finally {
       setLoadingWebhook(false);
+    }
+  };
+
+  const sendLiveWebhookTest = async () => {
+    if (!webhookConfig) return;
+    setSendingWebhook(true);
+    try {
+      const refId = `${webhookTestPlatform.toUpperCase()}-WH-${Date.now().toString().slice(-5)}`;
+      const res = await fetch(`${webhookConfig.webhook_url}/${webhookTestPlatform}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-org-id': webhookConfig.org_id,
+          'x-webhook-secret': webhookConfig.secret,
+        },
+        body: JSON.stringify({
+          external_order_id: refId,
+          customer_name: `${PLATFORM_BY_ID[webhookTestPlatform]?.label || webhookTestPlatform} Customer`,
+          customer_phone: '+91 98765 43210',
+          delivery_address: 'Verified Webhook Delivery',
+          items: [
+            { external_item_id: 'OWN-BURGER-1', name: 'Aussie Classic Burger', quantity: 1, unit_price: 249 },
+          ],
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload?.error || `HTTP ${res.status}`);
+      toast.success(`Live webhook delivered: #${payload?.order?.order_number || refId}`);
+      const { data: refreshedConfig } = await api.get('/aggregators/webhook-config');
+      setWebhookConfig(refreshedConfig);
+      await fetchOnlineOrders();
+    } catch (err: any) {
+      toast.error(err?.message || 'Webhook delivery failed');
+    } finally {
+      setSendingWebhook(false);
     }
   };
 
@@ -792,9 +842,45 @@ export default function OnlineOrdersPage() {
                     </div>
                   </div>
                   <div className="p-3 rounded-lg bg-muted/60 border border-border text-xs text-muted-foreground space-y-1">
-                    <p className="font-semibold text-foreground">Supported Platforms</p>
-                    <p>zomato, swiggy, ownly, toing, magicpin, ondc, eatsure, ubereats</p>
+                    <p className="font-semibold text-foreground">Accepted Auth Headers & Platforms</p>
+                    <p>Headers: <span className="font-mono">x-webhook-secret</span>, <span className="font-mono">x-api-key</span>, or <span className="font-mono">Authorization: Bearer</span></p>
+                    <p>Platforms: zomato, swiggy, ownly, toing, magicpin, ondc (Beckn), eatsure, ubereats</p>
                   </div>
+                  <div className="p-3 rounded-lg border border-border space-y-2">
+                    <p className="text-xs font-semibold text-foreground">Send Verified Live Webhook</p>
+                    <div className="flex items-center gap-2">
+                      <select
+                        aria-label="Webhook platform"
+                        value={webhookTestPlatform}
+                        onChange={(e) => setWebhookTestPlatform(e.target.value as AggregatorPlatform)}
+                        className="flex-1 px-2.5 py-1.5 border border-border rounded-lg bg-background text-xs"
+                      >
+                        {AGGREGATOR_PLATFORMS.map((p) => (
+                          <option key={p.id} value={p.id}>{p.label}</option>
+                        ))}
+                      </select>
+                      <Button
+                        size="sm"
+                        onClick={() => void sendLiveWebhookTest()}
+                        disabled={sendingWebhook}
+                      >
+                        {sendingWebhook ? 'Sending...' : 'Send Live Webhook'}
+                      </Button>
+                    </div>
+                  </div>
+                  {webhookConfig.logs && webhookConfig.logs.length > 0 && (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      <p className="text-xs font-semibold text-muted-foreground uppercase">Recent Webhook Deliveries</p>
+                      {webhookConfig.logs.slice(0, 6).map((log) => (
+                        <div key={log.id} className="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-border text-xs">
+                          <span className="font-mono font-semibold uppercase">{log.platform} · {log.external_order_id || log.order_number || '—'}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${log.status.includes('201') || log.status.includes('200') ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
+                            {log.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </>
               ) : null}
             </div>

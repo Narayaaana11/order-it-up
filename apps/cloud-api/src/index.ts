@@ -87,6 +87,9 @@ function corsHeaders(request?: Request, env?: Env): Record<string, string> {
     'idempotency-key',
     'x-razorpay-signature',
     'x-razorpay-event-id',
+    'x-org-id',
+    'x-webhook-secret',
+    'x-api-key',
   ]);
   const requestedHeaders = (request?.headers.get('Access-Control-Request-Headers') || '')
     .split(',')
@@ -99,12 +102,15 @@ function corsHeaders(request?: Request, env?: Env): Record<string, string> {
     'idempotency-key': 'Idempotency-Key',
     'x-razorpay-signature': 'X-Razorpay-Signature',
     'x-razorpay-event-id': 'X-Razorpay-Event-Id',
+    'x-org-id': 'X-Org-Id',
+    'x-webhook-secret': 'X-Webhook-Secret',
+    'x-api-key': 'X-Api-Key',
   };
   const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': requestedHeaders.length
       ? [...new Set(requestedHeaders)].map((header) => headerNames[header]).join(', ')
-      : 'Content-Type, Authorization, X-Requested-With, Idempotency-Key, X-Razorpay-Signature, X-Razorpay-Event-Id',
+      : 'Content-Type, Authorization, X-Requested-With, Idempotency-Key, X-Razorpay-Signature, X-Razorpay-Event-Id, X-Org-Id, X-Webhook-Secret, X-Api-Key',
     'Access-Control-Max-Age': '86400',
     'Vary': 'Origin, Access-Control-Request-Headers',
   };

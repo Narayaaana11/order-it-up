@@ -1078,11 +1078,13 @@ export async function handlePosParityRequest(
       secret = `whsec_${crypto.randomUUID().replace(/-/g, '')}`;
       await setSetting(env, orgId, 'aggregator_webhook_secret', secret, '');
     }
+    const logs = await getJsonSetting<any[]>(env, orgId, 'aggregator_webhook_logs', []);
     return Response.json({
       webhook_url: `${url.origin}/api/aggregators/webhook`,
       org_id: orgId,
       secret,
       platforms: ['zomato', 'swiggy', 'ownly', 'toing', 'magicpin', 'ondc', 'eatsure', 'ubereats'],
+      logs,
     });
   }
 
@@ -1404,12 +1406,20 @@ export async function handlePosParityRequest(
   return null;
 }
 
-/** Public webhook receiver for live food-delivery aggregator orders (Swiggy, Zomato, Ownly, Toing, Magicpin, ONDC, EatSure, Uber Eats). */
+/** Public webhook receiver for live food-delivery aggregator orders (Swiggy, Zomato, Ownly, Toing, Magicpin, ONDC Beckn, EatSure, Uber Eats). */
 export async function handleAggregatorWebhook(
   request: Request,
   env: Env,
   path: string
 ): Promise<Response> {
+  const appendWebhookLog = async (orgId: string, entry: Record<string, any>) => {
+    if (!orgId) return;
+    try {
+      const existing = await getJsonSetting<any[]>(env, orgId, 'aggregator_webhook_logs', []);
+      await setSetting(env, orgId, 'aggregator_webhook_logs', [entry, ...existing].slice(0, 20), '');
+    } catch {}
+  };
+
   try {
     const url = new URL(request.url);
     const body = await readJson(request);
@@ -1419,19 +1429,61 @@ export async function handleAggregatorWebhook(
     const platform = ALLOWED.has(rawPlatform) ? rawPlatform : 'direct';
 
     const orgId = String(request.headers.get('x-org-id') || url.searchParams.get('org_id') || body?.organization_id || '').trim();
-    const providedSecret = String(request.headers.get('x-webhook-secret') || url.searchParams.get('secret') || body?.secret || '').trim();
+    const authHeader = request.headers.get('authorization') || '';
+    const bearerSecret = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const providedSecret = String(
+      request.headers.get('x-webhook-secret')
+      || request.headers.get('x-api-key')
+      || bearerSecret
+      || url.searchParams.get('secret')
+      || body?.secret
+      || ''
+    ).trim();
+
     if (!orgId || !providedSecret) {
-      return Response.json({ error: 'x-org-id and x-webhook-secret are required' }, { status: 401 });
+      return Response.json({ error: 'x-org-id and x-webhook-secret (or x-api-key / Bearer) are required' }, { status: 401 });
     }
 
     const expectedSecret = await getSetting(env, orgId, 'aggregator_webhook_secret', '');
     if (!expectedSecret || providedSecret !== expectedSecret) {
+      await appendWebhookLog(orgId, { id: crypto.randomUUID(), platform, status: 'rejected_401', timestamp: new Date().toISOString(), error: 'Invalid webhook secret' });
       return Response.json({ error: 'Invalid webhook secret' }, { status: 401 });
     }
 
-    const rawItems = Array.isArray(body?.items) ? body.items : [];
+    // Normalize ONDC Beckn (message.order) OR standard/aggregator payloads (order / flat)
+    const becknOrder = body?.message?.order;
+    const nestedOrder = body?.order && typeof body.order === 'object' ? body.order : null;
+    const rawItems: any[] = Array.isArray(becknOrder?.items)
+      ? becknOrder.items
+      : (Array.isArray(body?.items)
+        ? body.items
+        : (Array.isArray(body?.order_items)
+          ? body.order_items
+          : (Array.isArray(nestedOrder?.items) ? nestedOrder.items : [])));
+
     if (rawItems.length === 0) {
+      await appendWebhookLog(orgId, { id: crypto.randomUUID(), platform, status: 'rejected_400', timestamp: new Date().toISOString(), error: 'items array is required' });
       return Response.json({ error: 'items array is required' }, { status: 400 });
+    }
+
+    const externalOrderIdRaw = becknOrder?.id
+      ?? body?.external_order_id
+      ?? body?.order_id
+      ?? nestedOrder?.id
+      ?? '';
+    const metaMap = await getJsonSetting<Record<string, any>>(env, orgId, 'aggregator_order_meta', {});
+
+    if (externalOrderIdRaw) {
+      const extStr = String(externalOrderIdRaw).trim();
+      const duplicateEntry = Object.entries(metaMap).find(([, m]) => m?.online_platform === platform && m?.external_order_id === extStr);
+      if (duplicateEntry) {
+        const [existingOrderId] = duplicateEntry;
+        const existingOrd = await env.DB.prepare(`SELECT * FROM synced_orders WHERE id = ? AND organization_id = ?`).bind(existingOrderId, orgId).first<any>();
+        if (existingOrd) {
+          await appendWebhookLog(orgId, { id: crypto.randomUUID(), platform, external_order_id: extStr, order_number: existingOrd.order_number, status: 'deduplicated_200', timestamp: new Date().toISOString() });
+          return Response.json({ ok: true, deduplicated: true, order: existingOrd });
+        }
+      }
     }
 
     const targetBranch = await env.DB.prepare(
@@ -1446,31 +1498,45 @@ export async function handleAggregatorWebhook(
     const mappings = await getJsonSetting<any[]>(env, orgId, 'aggregator_mappings', []);
     const resolvedItems: Array<{ product_id: string | null; product_name: string; quantity: number; unit_price: number; special_instructions: string | null }> = [];
     for (const raw of rawItems) {
-      const extId = raw?.external_item_id ? String(raw.external_item_id).trim() : '';
+      const extId = String(raw?.external_item_id ?? raw?.item_id ?? raw?.id ?? '').trim();
       const mapped = extId ? mappings.find((m) => m.platform === platform && m.external_item_id === extId) : null;
       const prodId = mapped?.product_id || (raw?.product_id ? String(raw.product_id) : null);
       const prod = prodId
         ? await env.DB.prepare(`SELECT id, name, base_price FROM master_products WHERE id = ? AND organization_id = ?`).bind(prodId, orgId).first<{ id: string; name: string; base_price: number }>()
         : null;
-      const qty = Math.max(1, Number(raw?.quantity || 1));
-      const unitPrice = Number(raw?.unit_price ?? prod?.base_price ?? 0);
+      const qty = Math.max(1, Number(raw?.quantity?.count ?? raw?.quantity ?? raw?.qty ?? 1));
+      const unitPrice = Number(raw?.unit_price ?? raw?.price?.value ?? raw?.price ?? raw?.rate ?? prod?.base_price ?? 0);
       resolvedItems.push({
         product_id: prod?.id || null,
-        product_name: prod?.name || String(raw?.name || raw?.product_name || 'Online Item'),
+        product_name: prod?.name || String(raw?.descriptor?.name || raw?.name || raw?.product_name || raw?.item_name || raw?.title || 'Online Item'),
         quantity: qty,
         unit_price: unitPrice,
-        special_instructions: raw?.special_instructions ? String(raw.special_instructions) : null,
+        special_instructions: (raw?.special_instructions || raw?.notes || raw?.instructions)
+          ? String(raw?.special_instructions || raw?.notes || raw?.instructions)
+          : null,
       });
     }
 
     const subtotal = resolvedItems.reduce((s, it) => s + it.unit_price * it.quantity, 0);
-    const taxTotal = Number(body?.tax_amount || 0);
-    const discountTotal = Number(body?.discount_amount || 0);
-    const grandTotal = Number(body?.total ?? Math.max(0, subtotal + taxTotal - discountTotal));
+    const taxTotal = Number(body?.tax_amount ?? body?.tax ?? 0);
+    const discountTotal = Number(body?.discount_amount ?? body?.discount ?? 0);
+    const becknTotal = becknOrder?.quote?.price?.value ? Number(becknOrder.quote.price.value) : undefined;
+    const grandTotal = Number(body?.total ?? becknTotal ?? Math.max(0, subtotal + taxTotal - discountTotal));
     const now = new Date().toISOString();
     const orderId = crypto.randomUUID();
     const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
-    const externalOrderId = String(body?.external_order_id || orderNumber);
+    const externalOrderId = externalOrderIdRaw ? String(externalOrderIdRaw).trim() : orderNumber;
+
+    const becknFulfillment = Array.isArray(becknOrder?.fulfillments) ? becknOrder.fulfillments[0] : null;
+    const customerName = body?.customer_name || body?.customer?.name || becknOrder?.billing?.name || becknFulfillment?.end?.person?.name || null;
+    const customerPhone = body?.customer_phone || body?.customer?.phone || becknOrder?.billing?.phone || becknFulfillment?.end?.contact?.phone || null;
+    const deliveryAddrObj = becknFulfillment?.end?.location?.address;
+    const becknAddr = deliveryAddrObj
+      ? [deliveryAddrObj.door, deliveryAddrObj.building, deliveryAddrObj.street, deliveryAddrObj.locality, deliveryAddrObj.city].filter(Boolean).join(', ')
+      : '';
+    const deliveryAddress = body?.delivery_address || body?.customer?.address || becknAddr || '';
+    const riderName = body?.rider_name || body?.rider?.name || becknFulfillment?.agent?.name || '';
+    const riderPhone = body?.rider_phone || body?.rider?.phone || becknFulfillment?.agent?.phone || '';
 
     const stmts: any[] = [
       env.DB.prepare(
@@ -1491,8 +1557,8 @@ export async function handleAggregatorWebhook(
         discountTotal,
         grandTotal,
         String(body?.payment_method || 'upi'),
-        body?.customer_name ? String(body.customer_name) : null,
-        body?.customer_phone ? String(body.customer_phone) : null,
+        customerName ? String(customerName) : null,
+        customerPhone ? String(customerPhone) : null,
         platform.toUpperCase(),
         now,
         now,
@@ -1523,19 +1589,57 @@ export async function handleAggregatorWebhook(
         )
       );
     }
+
+    const ticketId = crypto.randomUUID();
+    const ticketItems = resolvedItems.map((it) => ({
+      product_name: it.product_name,
+      quantity: it.quantity,
+      special_instructions: it.special_instructions,
+    }));
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO kitchen_tickets (
+          id, organization_id, restaurant_id, branch_id, order_id, ticket_number,
+          station, status, items_json, notes, prep_time_minutes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'main_kitchen', 'pending', ?, ?, ?, ?, ?)`
+      ).bind(
+        ticketId,
+        orgId,
+        targetBranch.restaurant_id ?? null,
+        targetBranch.id,
+        orderId,
+        `KOT-${orderNumber.replace(/^ORD-/, '')}`,
+        JSON.stringify(ticketItems),
+        `${platform.toUpperCase()} #${externalOrderId}`,
+        Number(body?.prep_time_minutes || 15),
+        now,
+        now
+      )
+    );
+
     await env.DB.batch(stmts);
 
-    const metaMap = await getJsonSetting<Record<string, any>>(env, orgId, 'aggregator_order_meta', {});
     metaMap[orderId] = {
       online_platform: platform,
       external_order_id: externalOrderId,
-      delivery_address: body?.delivery_address ? String(body.delivery_address) : '',
-      rider_name: body?.rider_name ? String(body.rider_name) : '',
-      rider_phone: body?.rider_phone ? String(body.rider_phone) : '',
-      rider_status: body?.rider_name ? 'assigned' : undefined,
+      delivery_address: deliveryAddress ? String(deliveryAddress) : '',
+      rider_name: riderName ? String(riderName) : '',
+      rider_phone: riderPhone ? String(riderPhone) : '',
+      rider_status: riderName ? 'assigned' : undefined,
       prep_time_minutes: Number(body?.prep_time_minutes || 15),
     };
     await setSetting(env, orgId, 'aggregator_order_meta', metaMap);
+
+    await appendWebhookLog(orgId, {
+      id: crypto.randomUUID(),
+      platform,
+      external_order_id: externalOrderId,
+      order_number: orderNumber,
+      items_count: resolvedItems.length,
+      total: grandTotal,
+      status: 'accepted_201',
+      timestamp: now,
+    });
 
     return Response.json(
       {
