@@ -42,7 +42,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   Future<void> _lookupCustomerByPhone(String phone) async {
     final trimmed = phone.trim();
     if (trimmed.length < 4) return;
-    final matches = await ref.read(posProvider.notifier).searchCustomers(trimmed);
+    final matches =
+        await ref.read(posProvider.notifier).searchCustomers(trimmed);
     if (!mounted) return;
     if (matches.isNotEmpty) {
       final first = matches.first;
@@ -76,14 +77,16 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     final notifier = ref.read(posProvider.notifier);
     final auth = ref.watch(authProvider);
     final currency = auth.currentTenant?.currency ?? 'INR';
-    final isRestaurant = (auth.currentTenant?.businessType ?? 'restaurant') == 'restaurant';
+    final isRestaurant =
+        (auth.currentTenant?.businessType ?? 'restaurant') == 'restaurant';
     final c = context.colors;
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 860;
 
     final filtered = pos.products.where((p) {
       if (!p.isActive) return false;
-      if (_selectedCatId != 'all' && p.categoryId != _selectedCatId) return false;
+      if (_selectedCatId != 'all' && p.categoryId != _selectedCatId)
+        return false;
       if (_search.isNotEmpty) {
         final q = _search.toLowerCase();
         final matchName = p.name.toLowerCase().contains(q);
@@ -227,8 +230,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     padding: const EdgeInsets.all(10),
                     children: [
                       _verticalCatButton('all', 'All', c),
-                      ...pos.categories
-                          .map((cat) => _verticalCatButton(cat.id, cat.name, c)),
+                      ...pos.categories.map(
+                          (cat) => _verticalCatButton(cat.id, cat.name, c)),
                     ],
                   ),
                 ),
@@ -796,6 +799,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       initialMethod: posBefore.paymentMethod,
       orderType: posBefore.orderType,
       currency: currency,
+      capabilities: posBefore.paymentCapabilities,
     );
     if (payment == null || !mounted) return;
 
@@ -1030,8 +1034,8 @@ class _CartPanel extends ConsumerWidget {
                         size: 16, color: c.mutedForeground),
                     const SizedBox(width: 6),
                     Text('Pax',
-                        style:
-                            TextStyle(fontSize: 12.5, color: c.mutedForeground)),
+                        style: TextStyle(
+                            fontSize: 12.5, color: c.mutedForeground)),
                     const Spacer(),
                     InkWell(
                       borderRadius: BorderRadius.circular(999),
@@ -1080,8 +1084,8 @@ class _CartPanel extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(10),
                   onTap: onShowTablePicker,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 9),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
@@ -1130,7 +1134,8 @@ class _CartPanel extends ConsumerWidget {
                         onAppendItems: () {},
                         onSettled: () {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Table bill settled!')),
+                            const SnackBar(
+                                content: Text('Table bill settled!')),
                           );
                         },
                       ),

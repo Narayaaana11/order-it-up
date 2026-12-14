@@ -1,7 +1,7 @@
 # Mobile ↔ Cloud surface matrix
 
-**Source of truth:** `mobile/lib/services/api_service.dart`, checked by `npm run check:mobile-cloud`.
-**Last check:** 36 mobile endpoints — 30 Cloud, 5 local-only, 1 partner-gated, 0 unclassified.
+**Source of truth:** `mobile/lib/` (`ApiClient` and feature screens), checked by `npm run check:mobile-cloud`.
+**Last check:** 49 mobile endpoints — 34 Cloud, 13 local-only, 2 partner-gated, 0 unclassified.
 
 The Flutter app runs in two modes: a Cloud session (bearer token present) and a LAN session (desktop server). This matrix records which endpoints each mode can use and what the UI must show when a surface is unavailable.
 

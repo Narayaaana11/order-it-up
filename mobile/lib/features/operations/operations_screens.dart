@@ -35,16 +35,22 @@ class _WhatsAppScreenState extends ConsumerState<WhatsAppScreen> {
   }
 
   Future<void> _load() async {
+    if (ref.read(serverConfigProvider).mode == ServerMode.cloud) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     setState(() => _loading = true);
     try {
       final res = await ref.read(apiClientProvider).get('/whatsapp/status');
       if (res is Map<String, dynamic> && mounted) {
         setState(() {
           _connected = res['connected'] == true || res['status'] == 'connected';
-          _statusText = res['status']?.toString() ?? (_connected ? 'Connected' : 'Disconnected');
+          _statusText = res['status']?.toString() ??
+              (_connected ? 'Connected' : 'Disconnected');
         });
       }
-    } catch (_) {} finally {
+    } catch (_) {
+    } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -58,8 +64,8 @@ class _WhatsAppScreenState extends ConsumerState<WhatsAppScreen> {
       });
       _msgCtrl.clear();
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('WhatsApp message queued!')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('WhatsApp message queued!')));
       }
     } catch (e) {
       if (mounted) {
@@ -72,6 +78,19 @@ class _WhatsAppScreenState extends ConsumerState<WhatsAppScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final isCloud = ref.watch(serverConfigProvider).mode == ServerMode.cloud;
+    if (isCloud) {
+      return const AppShell(
+        currentRoute: '/settings',
+        title: 'WhatsApp',
+        child: EmptyState(
+          icon: Icons.chat_bubble_outline,
+          title: 'WhatsApp unavailable in Cloud mode',
+          subtitle:
+              'WhatsApp Business Bridge is configured and executed on the local restaurant server.',
+        ),
+      );
+    }
     return AppShell(
       currentRoute: '/settings',
       title: 'WhatsApp',
@@ -92,8 +111,8 @@ class _WhatsAppScreenState extends ConsumerState<WhatsAppScreen> {
               trailing: OiuBadge(
                 label: _connected ? 'Connected' : 'Offline',
                 color: _connected ? c.success : c.warning,
-                backgroundColor:
-                    (_connected ? c.success : c.warning).withValues(alpha: 0.14),
+                backgroundColor: (_connected ? c.success : c.warning)
+                    .withValues(alpha: 0.14),
               ),
             ),
           ),
@@ -105,7 +124,8 @@ class _WhatsAppScreenState extends ConsumerState<WhatsAppScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text('Send Test / Customer Notification',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _phoneCtrl,
@@ -161,18 +181,17 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      if (ref.read(serverConfigProvider).mode != ServerMode.cloud) {
-        if (mounted) setState(() => _logs = const []);
-        return;
-      }
-      final res = await ref.read(apiClientProvider).get('/audit-logs', query: {'limit': '100'});
+      final res = await ref
+          .read(apiClientProvider)
+          .get('/audit-logs', query: {'limit': '100'});
       final list = res is List
           ? res.whereType<Map<String, dynamic>>().toList()
           : (res is Map && res['logs'] is List
               ? (res['logs'] as List).whereType<Map<String, dynamic>>().toList()
               : <Map<String, dynamic>>[]);
       if (mounted) setState(() => _logs = list);
-    } catch (_) {} finally {
+    } catch (_) {
+    } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -183,8 +202,14 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
     final filtered = _logs.where((l) {
       if (_search.isEmpty) return true;
       final q = _search.toLowerCase();
-      return (l['action'] ?? l['event_type'] ?? '').toString().toLowerCase().contains(q) ||
-          (l['actor_email'] ?? l['user_id'] ?? '').toString().toLowerCase().contains(q);
+      return (l['action'] ?? l['event_type'] ?? '')
+              .toString()
+              .toLowerCase()
+              .contains(q) ||
+          (l['actor_email'] ?? l['user_id'] ?? '')
+              .toString()
+              .toLowerCase()
+              .contains(q);
     }).toList();
 
     return AppShell(
@@ -208,7 +233,8 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
           Expanded(
             child: filtered.isEmpty
                 ? const EmptyState(
-                    icon: Icons.history_outlined, title: 'No audit events recorded')
+                    icon: Icons.history_outlined,
+                    title: 'No audit events recorded')
                 : RefreshIndicator(
                     onRefresh: _load,
                     child: ListView.separated(
@@ -220,21 +246,30 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen> {
                         return Card(
                           child: ExpansionTile(
                             title: Text(
-                              (l['action'] ?? l['event_type'] ?? 'Event').toString(),
-                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                              (l['action'] ?? l['event_type'] ?? 'Event')
+                                  .toString(),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600, fontSize: 13.5),
                             ),
                             subtitle: Text(
                               '${l['actor_email'] ?? l['user_id'] ?? 'System'} • ${formatCompactDate(l['created_at']?.toString())}',
-                              style: TextStyle(fontSize: 12, color: c.mutedForeground),
+                              style: TextStyle(
+                                  fontSize: 12, color: c.mutedForeground),
                             ),
                             children: [
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 0, 16, 12),
                                 child: Align(
                                   alignment: Alignment.centerLeft,
                                   child: Text(
-                                    (l['details'] ?? l['metadata'] ?? l.toString()).toString(),
-                                    style: TextStyle(fontSize: 11.5, color: c.mutedForeground),
+                                    (l['details'] ??
+                                            l['metadata'] ??
+                                            l.toString())
+                                        .toString(),
+                                    style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: c.mutedForeground),
                                   ),
                                 ),
                               ),
@@ -269,20 +304,23 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
   }
 
   Future<void> _load() async {
+    if (ref.read(serverConfigProvider).mode == ServerMode.cloud) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     setState(() => _loading = true);
     try {
-      if (ref.read(serverConfigProvider).mode != ServerMode.cloud) {
-        if (mounted) setState(() => _tickets = const []);
-        return;
-      }
       final res = await ref.read(apiClientProvider).get('/support/tickets');
       final list = res is List
           ? res.whereType<Map<String, dynamic>>().toList()
           : (res is Map && res['tickets'] is List
-              ? (res['tickets'] as List).whereType<Map<String, dynamic>>().toList()
+              ? (res['tickets'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .toList()
               : <Map<String, dynamic>>[]);
       if (mounted) setState(() => _tickets = list);
-    } catch (_) {} finally {
+    } catch (_) {
+    } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -307,7 +345,8 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: priority,
-                decoration: const InputDecoration(labelText: 'Priority', isDense: true),
+                decoration:
+                    const InputDecoration(labelText: 'Priority', isDense: true),
                 items: const [
                   DropdownMenuItem(value: 'low', child: Text('Low')),
                   DropdownMenuItem(value: 'normal', child: Text('Normal')),
@@ -338,7 +377,9 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
       ),
     );
 
-    if (ok == true && subjectCtrl.text.trim().isNotEmpty && msgCtrl.text.trim().isNotEmpty) {
+    if (ok == true &&
+        subjectCtrl.text.trim().isNotEmpty &&
+        msgCtrl.text.trim().isNotEmpty) {
       try {
         await ref.read(apiClientProvider).post('/support/tickets', data: {
           'subject': subjectCtrl.text.trim(),
@@ -360,6 +401,19 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final isCloud = ref.watch(serverConfigProvider).mode == ServerMode.cloud;
+    if (isCloud) {
+      return const AppShell(
+        currentRoute: '/settings',
+        title: 'Support',
+        child: EmptyState(
+          icon: Icons.support_agent_outlined,
+          title: 'Local Support unavailable in Cloud mode',
+          subtitle:
+              'Desktop support diagnostics run on the local restaurant server.',
+        ),
+      );
+    }
     return AppShell(
       currentRoute: '/settings',
       title: 'Support',
@@ -388,13 +442,17 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                         return Card(
                           child: ListTile(
                             title: Text(t['subject']?.toString() ?? 'Ticket',
-                                style: const TextStyle(fontWeight: FontWeight.w600)),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600)),
                             subtitle: Text(
                               formatCompactDate(t['created_at']?.toString()),
-                              style: TextStyle(fontSize: 12, color: c.mutedForeground),
+                              style: TextStyle(
+                                  fontSize: 12, color: c.mutedForeground),
                             ),
                             trailing: OiuBadge(
-                              label: (t['status'] ?? 'open').toString().toUpperCase(),
+                              label: (t['status'] ?? 'open')
+                                  .toString()
+                                  .toUpperCase(),
                               color: c.brand,
                               backgroundColor: c.sidebarAccent,
                             ),

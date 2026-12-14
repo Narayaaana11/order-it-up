@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
+import '../pos_provider.dart';
 
 class PaymentResult {
   final String method;
@@ -24,6 +25,7 @@ Future<PaymentResult?> showPaymentModal({
   required String initialMethod,
   required String orderType,
   required String currency,
+  PaymentCapabilities capabilities = const PaymentCapabilities.all(),
 }) {
   return showDialog<PaymentResult>(
     context: context,
@@ -37,6 +39,7 @@ Future<PaymentResult?> showPaymentModal({
           initialMethod: initialMethod,
           orderType: orderType,
           currency: currency,
+          capabilities: capabilities,
         ),
       ),
     ),
@@ -50,6 +53,7 @@ class _PaymentDialogBody extends StatefulWidget {
   final String initialMethod;
   final String orderType;
   final String currency;
+  final PaymentCapabilities capabilities;
 
   const _PaymentDialogBody({
     required this.subtotal,
@@ -58,6 +62,7 @@ class _PaymentDialogBody extends StatefulWidget {
     required this.initialMethod,
     required this.orderType,
     required this.currency,
+    required this.capabilities,
   });
 
   @override
@@ -75,7 +80,9 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
   @override
   void initState() {
     super.initState();
-    _method = widget.initialMethod;
+    _method = widget.capabilities.allows(widget.initialMethod)
+        ? widget.initialMethod
+        : 'cash';
     _discountCtrl = TextEditingController(
       text: widget.initialDiscount > 0 ? '${widget.initialDiscount}' : '',
     );
@@ -147,34 +154,39 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
           const SizedBox(height: 6),
           Row(
             children: methods.map((m) {
+              final allowed = widget.capabilities.allows(m.$1);
               final active = _method == m.$1;
               return Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => setState(() => _method = m.$1),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: active ? c.brand : c.muted,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Column(
-                        children: [
-                          Icon(m.$3,
-                              size: 18,
-                              color: active ? Colors.white : c.foreground),
-                          const SizedBox(height: 4),
-                          Text(
-                            m.$2,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: active ? Colors.white : c.foreground,
+                  child: Opacity(
+                    opacity: allowed ? 1.0 : 0.45,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap:
+                          allowed ? () => setState(() => _method = m.$1) : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: active ? c.brand : c.muted,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          children: [
+                            Icon(m.$3,
+                                size: 18,
+                                color: active ? Colors.white : c.foreground),
+                            const SizedBox(height: 4),
+                            Text(
+                              m.$2,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: active ? Colors.white : c.foreground,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -182,6 +194,30 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
               );
             }).toList(),
           ),
+          if (!widget.capabilities.card || !widget.capabilities.upi) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.warning.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 16, color: c.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.capabilities.reason ??
+                          'Card/UPI unavailable; only cash can be recorded.',
+                      style: TextStyle(fontSize: 12, color: c.foreground),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Row(
             children: [
@@ -239,7 +275,8 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
                   ActionChip(
                     label: Text('+$amt'),
                     onPressed: () {
-                      final next = (_tendered == _grandTotal ? 0 : _tendered) + amt;
+                      final next =
+                          (_tendered == _grandTotal ? 0 : _tendered) + amt;
                       _tenderedCtrl.text = next.toStringAsFixed(2);
                       setState(() {});
                     },
@@ -256,7 +293,20 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
               childAspectRatio: 2.5,
               physics: const NeverScrollableScrollPhysics(),
               children: [
-                for (final key in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'])
+                for (final key in [
+                  '1',
+                  '2',
+                  '3',
+                  '4',
+                  '5',
+                  '6',
+                  '7',
+                  '8',
+                  '9',
+                  '.',
+                  '0',
+                  '⌫'
+                ])
                   OutlinedButton(
                     onPressed: () {
                       final cur = _tenderedCtrl.text;
@@ -423,7 +473,8 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
       children: [
         Text(label, style: const TextStyle(fontSize: 12.5)),
         Text(value,
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+            style:
+                const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
       ],
     );
   }

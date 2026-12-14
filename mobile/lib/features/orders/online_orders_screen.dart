@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/server_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../features/auth/auth_provider.dart';
@@ -25,16 +26,23 @@ class _OnlineOrdersScreenState extends ConsumerState<OnlineOrdersScreen> {
   }
 
   Future<void> _load() async {
+    if (ref.read(serverConfigProvider).mode == ServerMode.cloud) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     setState(() => _loading = true);
     try {
       final res = await ref.read(apiClientProvider).get('/online-orders');
       final list = res is List
           ? res.whereType<Map<String, dynamic>>().toList()
           : (res is Map && res['orders'] is List
-              ? (res['orders'] as List).whereType<Map<String, dynamic>>().toList()
+              ? (res['orders'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .toList()
               : <Map<String, dynamic>>[]);
       if (mounted) setState(() => _orders = list);
-    } catch (_) {} finally {
+    } catch (_) {
+    } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -54,7 +62,21 @@ class _OnlineOrdersScreenState extends ConsumerState<OnlineOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final currency = ref.watch(authProvider).currentTenant?.currency ?? 'INR';
+    final isCloud = ref.watch(serverConfigProvider).mode == ServerMode.cloud;
     final c = context.colors;
+
+    if (isCloud) {
+      return const AppShell(
+        currentRoute: '/online-orders',
+        title: 'Online Orders',
+        child: EmptyState(
+          icon: Icons.cloud_off_outlined,
+          title: 'Partner integration unavailable in Cloud mode',
+          subtitle:
+              'Swiggy/Zomato ingestion requires partner certification and live credentials on a Local POS server.',
+        ),
+      );
+    }
 
     return AppShell(
       currentRoute: '/online-orders',
@@ -68,7 +90,8 @@ class _OnlineOrdersScreenState extends ConsumerState<OnlineOrdersScreen> {
                 ? const EmptyState(
                     icon: Icons.delivery_dining_outlined,
                     title: 'No online aggregator orders',
-                    subtitle: 'Swiggy, Zomato, and QR delivery orders appear here.',
+                    subtitle:
+                        'Swiggy, Zomato, and QR delivery orders appear here.',
                   )
                 : RefreshIndicator(
                     onRefresh: _load,
@@ -91,7 +114,8 @@ class _OnlineOrdersScreenState extends ConsumerState<OnlineOrdersScreen> {
                                     Text(
                                       '${o['platform'] ?? 'Online'} #${o['external_order_id'] ?? id}',
                                       style: const TextStyle(
-                                          fontWeight: FontWeight.w700, fontSize: 14),
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14),
                                     ),
                                     const Spacer(),
                                     OiuBadge(label: status),

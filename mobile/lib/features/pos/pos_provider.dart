@@ -150,6 +150,65 @@ class CartItem {
       );
 }
 
+class PaymentCapabilities {
+  final bool cash;
+  final bool card;
+  final bool upi;
+  final String? provider;
+  final String? reason;
+
+  const PaymentCapabilities({
+    this.cash = true,
+    this.card = true,
+    this.upi = true,
+    this.provider,
+    this.reason,
+  });
+
+  const PaymentCapabilities.all()
+      : cash = true,
+        card = true,
+        upi = true,
+        provider = null,
+        reason = null;
+
+  const PaymentCapabilities.cashOnly({
+    this.reason =
+        'Payment provider credentials are not configured; only cash can be recorded.',
+  })  : cash = true,
+        card = false,
+        upi = false,
+        provider = null;
+
+  factory PaymentCapabilities.fromJson(Map<String, dynamic> j) {
+    final configured = j['configured'] == true;
+    final card = j['card'] == true || (configured && j['card'] != false);
+    final upi = j['upi'] == true || (configured && j['upi'] != false);
+    return PaymentCapabilities(
+      cash: j['cash'] != false,
+      card: card,
+      upi: upi,
+      provider: j['provider']?.toString(),
+      reason: j['reason']?.toString(),
+    );
+  }
+
+  bool allows(String method) {
+    switch (method) {
+      case 'cash':
+        return cash;
+      case 'card':
+        return card;
+      case 'upi':
+        return upi;
+      case 'split':
+        return card || upi;
+      default:
+        return true;
+    }
+  }
+}
+
 class PosState {
   final bool loading;
   final List<PosCategory> categories;
@@ -169,6 +228,7 @@ class PosState {
   final num discountAmount;
   final List<HeldOrder> heldOrders;
   final bool submitting;
+  final PaymentCapabilities paymentCapabilities;
 
   const PosState({
     this.loading = false,
@@ -189,6 +249,7 @@ class PosState {
     this.discountAmount = 0,
     this.heldOrders = const [],
     this.submitting = false,
+    this.paymentCapabilities = const PaymentCapabilities.all(),
   });
 
   num get subtotal => cart.fold<num>(0, (s, item) => s + item.lineTotal);
@@ -235,6 +296,7 @@ class PosState {
     num? discountAmount,
     List<HeldOrder>? heldOrders,
     bool? submitting,
+    PaymentCapabilities? paymentCapabilities,
   }) {
     return PosState(
       loading: loading ?? this.loading,
@@ -244,18 +306,21 @@ class PosState {
       tables: tables ?? this.tables,
       cart: cart ?? this.cart,
       orderType: orderType ?? this.orderType,
-      selectedTableId: clearTable ? null : (selectedTableId ?? this.selectedTableId),
+      selectedTableId:
+          clearTable ? null : (selectedTableId ?? this.selectedTableId),
       selectedTableLabel:
           clearTable ? null : (selectedTableLabel ?? this.selectedTableLabel),
       customerId: clearCustomer ? null : (customerId ?? this.customerId),
       customerName: clearCustomer ? null : (customerName ?? this.customerName),
-      customerPhone: clearCustomer ? null : (customerPhone ?? this.customerPhone),
+      customerPhone:
+          clearCustomer ? null : (customerPhone ?? this.customerPhone),
       pax: pax ?? this.pax,
       orderNotes: orderNotes ?? this.orderNotes,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       discountAmount: discountAmount ?? this.discountAmount,
       heldOrders: heldOrders ?? this.heldOrders,
       submitting: submitting ?? this.submitting,
+      paymentCapabilities: paymentCapabilities ?? this.paymentCapabilities,
     );
   }
 }
@@ -300,11 +365,20 @@ class PosNotifier extends StateNotifier<PosState> {
         _api.get('/products'),
         _api.get('/addon-groups').catchError((_) => const []),
         _api.get('/tables').catchError((_) => const []),
+        if (_isCloudMode)
+          _api.get('/payments/capabilities').catchError((_) => null),
       ]);
       final catsRaw = _extractList(results[0], 'categories');
       final prodsRaw = _extractList(results[1], 'products');
       final groupsRaw = _extractList(results[2], 'addon_groups');
       final tablesRaw = _extractList(results[3], 'tables');
+      PaymentCapabilities capabilities = const PaymentCapabilities.all();
+      if (_isCloudMode) {
+        final capRaw = results.length > 4 ? results[4] : null;
+        capabilities = capRaw is Map<String, dynamic>
+            ? PaymentCapabilities.fromJson(capRaw)
+            : const PaymentCapabilities.cashOnly();
+      }
 
       await OfflineDb.setCache('pos_catalog', {
         'categories': catsRaw,
@@ -319,6 +393,7 @@ class PosNotifier extends StateNotifier<PosState> {
         products: prodsRaw.map(PosProduct.fromJson).toList(),
         addonGroups: groupsRaw,
         tables: tablesRaw,
+        paymentCapabilities: capabilities,
       );
     } catch (_) {
       final cached = await OfflineDb.getCache('pos_catalog');
@@ -481,7 +556,8 @@ class PosNotifier extends StateNotifier<PosState> {
 
   void holdCurrentOrder() {
     if (state.cart.isEmpty) return;
-    final tableId = state.selectedTableId ?? 'walkin-${DateTime.now().millisecondsSinceEpoch}';
+    final tableId = state.selectedTableId ??
+        'walkin-${DateTime.now().millisecondsSinceEpoch}';
     final tableName = state.selectedTableLabel ?? 'Walk-in';
     final held = HeldOrder(
       id: 'held-${DateTime.now().millisecondsSinceEpoch}',
@@ -505,8 +581,10 @@ class PosNotifier extends StateNotifier<PosState> {
     if (match == null) return;
     state = state.copyWith(
       cart: List<CartItem>.from(match.items),
-      selectedTableId: match.tableId.startsWith('walkin-') ? null : match.tableId,
-      selectedTableLabel: match.tableId.startsWith('walkin-') ? null : match.tableName,
+      selectedTableId:
+          match.tableId.startsWith('walkin-') ? null : match.tableId,
+      selectedTableLabel:
+          match.tableId.startsWith('walkin-') ? null : match.tableName,
       customerId: match.customerId,
       customerName: match.customerName,
       pax: match.pax,
@@ -538,8 +616,12 @@ class PosNotifier extends StateNotifier<PosState> {
     );
   }
 
-  Future<({bool queuedOffline, Map<String, dynamic>? order, Map<String, dynamic>? bill})>
-      placeOrder({
+  Future<
+      ({
+        bool queuedOffline,
+        Map<String, dynamic>? order,
+        Map<String, dynamic>? bill
+      })> placeOrder({
     String paymentStatus = 'paid',
     List<Map<String, dynamic>>? splitPayments,
   }) async {
@@ -572,7 +654,8 @@ class PosNotifier extends StateNotifier<PosState> {
                 if (c.notes.isNotEmpty) 'notes': c.notes,
                 if (c.addons.isNotEmpty)
                   'addons': c.addons
-                      .map((a) => {'id': a.id, 'name': a.name, 'price': a.price})
+                      .map(
+                          (a) => {'id': a.id, 'name': a.name, 'price': a.price})
                       .toList(),
               })
           .toList(),
@@ -591,7 +674,8 @@ class PosNotifier extends StateNotifier<PosState> {
         try {
           final billRes = await _api.post('/bills/generate', data: {
             'order_id': orderId,
-            if (state.discountAmount > 0) 'discount_amount': state.discountAmount,
+            if (state.discountAmount > 0)
+              'discount_amount': state.discountAmount,
           });
           if (billRes is Map<String, dynamic>) {
             billMap = billRes['bill'] is Map<String, dynamic>
@@ -625,7 +709,9 @@ class PosNotifier extends StateNotifier<PosState> {
       if (status != null && status >= 400 && status < 500) {
         state = state.copyWith(submitting: false);
         final msg = e.response?.data is Map
-            ? (e.response?.data['error']?.toString() ?? e.message ?? 'Order rejected')
+            ? (e.response?.data['error']?.toString() ??
+                e.message ??
+                'Order rejected')
             : (e.message ?? 'Order rejected ($status)');
         throw Exception(msg);
       }

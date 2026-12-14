@@ -39,20 +39,25 @@ class SyncNotifier extends StateNotifier<SyncState> {
   StreamSubscription? _sub;
   Timer? _periodicSyncTimer;
 
-  SyncNotifier(this._api, this._ref) : super(const SyncState()) {
-    _init();
+  SyncNotifier(this._api, this._ref, {bool autoInit = true})
+      : super(const SyncState()) {
+    if (autoInit) _init();
   }
 
   Future<void> _init() async {
     await refreshPendingCount();
+    if (!mounted) return;
     try {
       final results = await Connectivity().checkConnectivity();
+      if (!mounted) return;
       final online = !results.contains(ConnectivityResult.none);
       state = state.copyWith(isOnline: online);
       if (online) {
         await flushQueue();
       }
+      if (!mounted) return;
       _sub = Connectivity().onConnectivityChanged.listen((results) {
+        if (!mounted) return;
         final nowOnline = !results.contains(ConnectivityResult.none);
         state = state.copyWith(isOnline: nowOnline);
         if (nowOnline) {
@@ -71,6 +76,7 @@ class SyncNotifier extends StateNotifier<SyncState> {
 
   Future<void> refreshPendingCount() async {
     final items = await OfflineDb.getPendingMutations();
+    if (!mounted) return;
     state = state.copyWith(pendingCount: items.length);
   }
 
@@ -110,11 +116,13 @@ class SyncNotifier extends StateNotifier<SyncState> {
       }
     } finally {
       final remaining = await OfflineDb.getPendingMutations();
-      state = state.copyWith(
-        isSyncing: false,
-        pendingCount: remaining.length,
-        lastSyncedAt: DateTime.now(),
-      );
+      if (mounted) {
+        state = state.copyWith(
+          isSyncing: false,
+          pendingCount: remaining.length,
+          lastSyncedAt: DateTime.now(),
+        );
+      }
     }
     return flushed;
   }

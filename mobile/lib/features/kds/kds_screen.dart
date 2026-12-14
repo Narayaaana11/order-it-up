@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/server_config.dart';
 import '../../core/network/ws_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -42,24 +43,36 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
   }
 
   Future<void> _load() async {
+    final isCloud = ref.read(serverConfigProvider).mode == ServerMode.cloud;
     try {
-      final res = await ref.read(apiClientProvider).get('/orders', query: {'limit': 50});
+      final res = isCloud
+          ? await ref.read(apiClientProvider).get('/kitchen/tickets')
+          : await ref
+              .read(apiClientProvider)
+              .get('/orders', query: {'limit': 50});
       final list = res is List
           ? res.whereType<Map<String, dynamic>>().toList()
-          : (res is Map && res['orders'] is List
-              ? (res['orders'] as List).whereType<Map<String, dynamic>>().toList()
+          : (res is Map && (res['tickets'] is List || res['orders'] is List)
+              ? ((res['tickets'] ?? res['orders']) as List)
+                  .whereType<Map<String, dynamic>>()
+                  .toList()
               : <Map<String, dynamic>>[]);
       if (mounted) setState(() => _tickets = list);
-    } catch (_) {} finally {
+    } catch (_) {
+    } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _updateStatus(String orderId, String nextStatus) async {
+    final isCloud = ref.read(serverConfigProvider).mode == ServerMode.cloud;
     try {
+      final path = isCloud
+          ? '/kitchen/tickets/$orderId/status'
+          : '/orders/$orderId/status';
       await ref
           .read(apiClientProvider)
-          .patch('/orders/$orderId/status', data: {'status': nextStatus});
+          .patch(path, data: {'status': nextStatus});
       await _load();
     } catch (e) {
       if (mounted) {
@@ -76,7 +89,9 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     final cols = width >= 1100 ? 4 : (width >= 768 ? 3 : 1);
 
     final filtered = _tickets.where((t) {
-      final s = (t['status'] ?? 'pending').toString().toLowerCase();
+      final raw = (t['status'] ?? 'pending').toString().toLowerCase();
+      final s =
+          raw == 'waiting' ? 'pending' : (raw == 'served' ? 'completed' : raw);
       if (_statusFilter == 'active') {
         return s == 'pending' || s == 'confirmed' || s == 'preparing';
       }
@@ -113,7 +128,8 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                         label: Text(tab.$2),
                         selected: _statusFilter == tab.$1,
                         selectedColor: c.sidebarAccent,
-                        onSelected: (_) => setState(() => _statusFilter = tab.$1),
+                        onSelected: (_) =>
+                            setState(() => _statusFilter = tab.$1),
                       ),
                     ),
                 ],
@@ -126,7 +142,8 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                 ? const EmptyState(
                     icon: Icons.soup_kitchen_outlined,
                     title: 'Kitchen queue is clear',
-                    subtitle: 'New orders from POS, Tables, or QR will appear here automatically.',
+                    subtitle:
+                        'New orders from POS, Tables, or QR will appear here automatically.',
                   )
                 : RefreshIndicator(
                     onRefresh: _load,
@@ -143,8 +160,12 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                         final ticket = filtered[idx];
                         final id = ticket['id']?.toString() ?? '';
                         final numId = ticket['order_number'] ?? id;
-                        final status =
-                            (ticket['status'] ?? 'pending').toString().toLowerCase();
+                        final rawStatus = (ticket['status'] ?? 'pending')
+                            .toString()
+                            .toLowerCase();
+                        final status = rawStatus == 'waiting'
+                            ? 'pending'
+                            : (rawStatus == 'served' ? 'completed' : rawStatus);
                         final items = (ticket['items'] as List? ?? const [])
                             .whereType<Map<String, dynamic>>()
                             .toList();
@@ -152,7 +173,9 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                             status == 'preparing' ? 'ready' : 'preparing';
                         final nextLabel = status == 'preparing'
                             ? 'Mark Ready'
-                            : (status == 'ready' ? 'Complete' : 'Start Preparing');
+                            : (status == 'ready'
+                                ? 'Complete'
+                                : 'Start Preparing');
 
                         return Card(
                           child: Padding(

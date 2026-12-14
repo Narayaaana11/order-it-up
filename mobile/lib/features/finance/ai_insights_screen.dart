@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/server_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_shell.dart';
 import '../../shared/widgets/ui_primitives.dart';
@@ -32,7 +33,10 @@ class _AiInsightsScreenState extends ConsumerState<AiInsightsScreen> {
           .read(apiClientProvider)
           .post('/ai/copilot', data: {'prompt': q});
       setState(() {
-        _answer = (res is Map ? (res['reply'] ?? res['answer'] ?? res.toString()) : res.toString()).toString();
+        _answer = (res is Map
+                ? (res['reply'] ?? res['answer'] ?? res.toString())
+                : res.toString())
+            .toString();
       });
     } catch (e) {
       setState(() => _answer = 'Copilot unavailable: $e');
@@ -44,6 +48,19 @@ class _AiInsightsScreenState extends ConsumerState<AiInsightsScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final isCloud = ref.watch(serverConfigProvider).mode == ServerMode.cloud;
+    if (isCloud) {
+      return const AppShell(
+        currentRoute: '/ai-insights',
+        title: 'AI Insights',
+        child: EmptyState(
+          icon: Icons.auto_awesome_outlined,
+          title: 'AI Copilot unavailable in Cloud mode',
+          subtitle:
+              'Desktop/local AI assistant runs on the local restaurant server; Cloud has no model service.',
+        ),
+      );
+    }
     return AppShell(
       currentRoute: '/ai-insights',
       title: 'AI Insights',
@@ -61,7 +78,8 @@ class _AiInsightsScreenState extends ConsumerState<AiInsightsScreen> {
                       Icon(Icons.auto_awesome, color: c.brand, size: 20),
                       const SizedBox(width: 8),
                       const Text('Order It Up AI Copilot',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                          style: TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w700)),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -69,7 +87,8 @@ class _AiInsightsScreenState extends ConsumerState<AiInsightsScreen> {
                     controller: _promptCtrl,
                     maxLines: 3,
                     decoration: const InputDecoration(
-                      hintText: 'Ask about top-selling items, peak hours, or stock alerts...',
+                      hintText:
+                          'Ask about top-selling items, peak hours, or stock alerts...',
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -87,14 +106,16 @@ class _AiInsightsScreenState extends ConsumerState<AiInsightsScreen> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Text(_answer!, style: const TextStyle(fontSize: 14, height: 1.45)),
+                child: Text(_answer!,
+                    style: const TextStyle(fontSize: 14, height: 1.45)),
               ),
             )
           else
             const EmptyState(
               icon: Icons.auto_awesome_outlined,
               title: 'Ask a business question',
-              subtitle: 'Analyze sales trends, menu performance, and operations.',
+              subtitle:
+                  'Analyze sales trends, menu performance, and operations.',
             ),
         ],
       ),

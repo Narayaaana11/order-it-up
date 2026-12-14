@@ -128,7 +128,8 @@ class AuthState {
     this.initialized = false,
   });
 
-  bool get isAuthenticated => user != null && token != null && currentTenant != null;
+  bool get isAuthenticated =>
+      user != null && token != null && currentTenant != null;
 
   AuthState copyWith({
     AuthUser? user,
@@ -204,10 +205,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final tenantRaw = await _readSecret(_kTenantKey);
       if (token != null && token.isNotEmpty && userRaw != null) {
         _api.setToken(token);
-        final user = AuthUser.fromJson(jsonDecode(userRaw) as Map<String, dynamic>);
+        final user =
+            AuthUser.fromJson(jsonDecode(userRaw) as Map<String, dynamic>);
         final tenant = tenantRaw != null
             ? TenantInfo.fromJson(jsonDecode(tenantRaw) as Map<String, dynamic>)
-            : TenantInfo(id: 'local', businessName: 'Order It Up', role: user.role);
+            : TenantInfo(
+                id: 'local', businessName: 'Order It Up', role: user.role);
         state = AuthState(
           user: user,
           token: token,
@@ -218,20 +221,38 @@ class AuthNotifier extends StateNotifier<AuthState> {
         // Validate in background
         try {
           final me = await _api.get('/auth/me');
-          if (me is Map<String, dynamic> && me['user'] is Map<String, dynamic>) {
-            final freshUser = AuthUser.fromJson(me['user'] as Map<String, dynamic>);
+          if (me is Map<String, dynamic> &&
+              me['user'] is Map<String, dynamic>) {
+            final freshUser =
+                AuthUser.fromJson(me['user'] as Map<String, dynamic>);
             await _writeSecret(_kUserKey, jsonEncode(freshUser.toJson()));
             state = state.copyWith(user: freshUser);
           }
         } on ApiException catch (e) {
           if (e.statusCode == 401) {
-            await logout(notifyServer: false);
+            final refreshed = await refreshSession();
+            if (!refreshed) {
+              await logout(notifyServer: false);
+            }
           }
         } catch (_) {}
         return;
       }
     } catch (_) {}
     state = state.copyWith(initialized: true);
+  }
+
+  Future<bool> refreshSession() async {
+    try {
+      final res = await _api.post('/auth/refresh');
+      if (res is Map<String, dynamic> &&
+          (res['access_token'] ?? res['token']) != null &&
+          res['user'] is Map<String, dynamic>) {
+        await _applyAuthPayload(res);
+        return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   Future<void> _applyAuthPayload(Map<String, dynamic> data) async {
@@ -246,7 +267,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
         : [
             data['tenant'] is Map<String, dynamic>
                 ? TenantInfo.fromJson(data['tenant'] as Map<String, dynamic>)
-                : TenantInfo(id: 'local', businessName: 'Order It Up', role: user.role)
+                : TenantInfo(
+                    id: 'local', businessName: 'Order It Up', role: user.role)
           ];
     final current = tenants.length == 1
         ? tenants.first
@@ -269,7 +291,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     );
   }
 
-  Future<void> login(String email, String password, {bool rememberMe = false}) async {
+  Future<void> login(String email, String password,
+      {bool rememberMe = false}) async {
     state = state.copyWith(loading: true);
     try {
       final res = await _api.post('/auth/login', data: {
@@ -298,7 +321,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> quickLogin(String userId) async {
     state = state.copyWith(loading: true);
     try {
-      final res = await _api.post('/auth/quick-login', data: {'userId': userId});
+      final res =
+          await _api.post('/auth/quick-login', data: {'userId': userId});
       await _applyAuthPayload(res as Map<String, dynamic>);
     } catch (e) {
       state = state.copyWith(loading: false);

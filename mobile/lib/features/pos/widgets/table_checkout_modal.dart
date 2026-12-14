@@ -70,15 +70,22 @@ class _TableCheckoutBodyState extends State<_TableCheckoutBody> {
     try {
       final res = await widget.ref.read(apiClientProvider).get(
         '/orders',
-        query: {'table_id': widget.tableId, 'payment_status': 'unpaid', 'limit': '20'},
+        query: {
+          'table_id': widget.tableId,
+          'payment_status': 'unpaid',
+          'limit': '20'
+        },
       );
       final list = res is List
           ? res.whereType<Map<String, dynamic>>().toList()
           : (res is Map && res['orders'] is List
-              ? (res['orders'] as List).whereType<Map<String, dynamic>>().toList()
+              ? (res['orders'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .toList()
               : <Map<String, dynamic>>[]);
       if (mounted) setState(() => _orders = list);
-    } catch (_) {} finally {
+    } catch (_) {
+    } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -95,6 +102,7 @@ class _TableCheckoutBodyState extends State<_TableCheckoutBody> {
       initialMethod: 'cash',
       orderType: 'dine_in',
       currency: widget.currency,
+      capabilities: widget.ref.read(posProvider).paymentCapabilities,
     );
     if (payment == null || !mounted) return;
 
@@ -159,7 +167,8 @@ class _TableCheckoutBodyState extends State<_TableCheckoutBody> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('No unpaid orders on Table ${widget.tableLabel}.',
+                            Text(
+                                'No unpaid orders on Table ${widget.tableLabel}.',
                                 style: TextStyle(color: c.mutedForeground)),
                             const SizedBox(height: 12),
                             ElevatedButton.icon(
@@ -194,7 +203,8 @@ class _TableCheckoutBodyState extends State<_TableCheckoutBody> {
                                   fontSize: 12, color: c.mutedForeground),
                             ),
                             trailing: ElevatedButton(
-                              onPressed: _settling ? null : () => _settleOrder(o),
+                              onPressed:
+                                  _settling ? null : () => _settleOrder(o),
                               child: Text(
                                 'Settle ${formatMoney(total, currency: widget.currency)}',
                               ),
