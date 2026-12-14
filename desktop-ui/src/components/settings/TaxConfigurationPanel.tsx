@@ -409,7 +409,8 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
         setPluginRequested(Boolean(requestId));
         setCountryPackUnavailable(Boolean(requestId));
         void api.get('/settings/taxes_enabled').then((settingResponse) => {
-          setTaxesEnabled(settingResponse.data.setting?.value === 'true');
+          const val = settingResponse.data?.setting?.value ?? settingResponse.data?.value;
+          setTaxesEnabled(val === 'true' || val === '1');
         }).catch(() => {});
         setSelectedPackId(
           nextPacks.find((pack) => pack.active_for_store)?.id || nextPacks[0]?.id || '',

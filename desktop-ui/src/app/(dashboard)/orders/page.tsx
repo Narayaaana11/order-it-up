@@ -457,11 +457,12 @@ export default function OrdersPage() {
     // 10-second backup polling interval (WebSocket handles real-time updates)
     const interval = setInterval(fetchOrders, 10000);
 
-    // Live WebSocket connection to trigger immediate updates
+    // Live WebSocket connection to trigger immediate updates (desktop local server only)
     let ws: globalThis.WebSocket | null = null;
     let reconnectTimeout: NodeJS.Timeout | null = null;
 
     const connectWS = () => {
+      if (!isElectronEnvironment()) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${protocol}//${window.location.host}/kds`;
       
@@ -1393,7 +1394,11 @@ export default function OrdersPage() {
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-medium text-foreground text-xs">
-                          {tOrders(ORDER_TYPE_KEYS[order.type])}
+                          {(() => {
+                            const orderType = order.type || (order as unknown as { order_type?: string }).order_type || 'dine_in';
+                            const key = ORDER_TYPE_KEYS[orderType as keyof typeof ORDER_TYPE_KEYS];
+                            return key ? tOrders(key) : orderType;
+                          })()}
                         </div>
                         {order.table && (
                           <div className="text-xs text-brand font-semibold mt-0.5">
@@ -1578,7 +1583,13 @@ export default function OrdersPage() {
                     {(() => { const badge = orderStatusBadge[order.status]; return badge ? (
                       <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badge.bg} ${badge.text} ${badge.border}`}>{tOrders(badge.labelKey)}</span>
                     ) : null; })()}
-                    <span className="text-sm text-muted-foreground font-medium">{tOrders(ORDER_TYPE_KEYS[order.type])}</span>
+                    <span className="text-sm text-muted-foreground font-medium">
+                      {(() => {
+                        const orderType = order.type || (order as unknown as { order_type?: string }).order_type || 'dine_in';
+                        const key = ORDER_TYPE_KEYS[orderType as keyof typeof ORDER_TYPE_KEYS];
+                        return key ? tOrders(key) : orderType;
+                      })()}
+                    </span>
                     {order.table && (
                       <span className="text-sm text-brand font-semibold bg-brand/10 px-2 py-0.5 rounded-full">{order.table.name}</span>
                     )}

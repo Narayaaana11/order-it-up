@@ -250,13 +250,20 @@ export async function handlePosParityRequest(
     const key = decodeURIComponent(path.slice('/api/settings/'.length));
     if (method === 'GET') {
       const value = await getSetting(env, orgId, key, branchId);
-      return Response.json({ key, value });
+      return Response.json({ key, value, setting: { key, value } });
     }
     if (method === 'PUT' || method === 'POST') {
       const body = await readJson(request);
       const val = body.value !== undefined ? body.value : body[key] ?? '';
+      if (key === 'taxes_enabled') {
+        await env.DB.prepare(
+          `DELETE FROM cloud_settings WHERE organization_id = ? AND key = 'taxes_enabled' AND branch_id != ''`
+        )
+          .bind(orgId)
+          .run();
+      }
       const stored = await setSetting(env, orgId, key, val, '');
-      return Response.json({ ok: true, key, value: stored });
+      return Response.json({ ok: true, key, value: stored, setting: { key, value: stored } });
     }
   }
 

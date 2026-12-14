@@ -712,6 +712,7 @@ export default function POSPage() {
       cart.clearCart();
       setMobileCartOpen(false);
       await refreshTables();
+      setSubmitting(false);
 
       const { placeOrderPrintMode, kotPrintingEnabled: ktEnabled } = usePosSettingsStore.getState();
       const shouldPrintKotOnOrder = ktEnabled && (placeOrderPrintMode === 'kot_only' || placeOrderPrintMode === 'both');
