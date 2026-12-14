@@ -62,7 +62,7 @@ import { handleGuestPaymentsRequest, handleGuestPaymentWebhook } from './routes/
 import { handleListInvoices, handleGetInvoice } from './routes/invoices';
 import { handleStorageRequest } from './routes/storage';
 import { handleArchiveRequest } from './routes/archive';
-import { handlePosParityRequest } from './routes/pos-parity';
+import { handlePosParityRequest, handleAggregatorWebhook } from './routes/pos-parity';
 import { runScheduledTiering } from './services/archive-tiering';
 import { RealtimeHub } from './durable-objects/realtime-hub';
 import { seedDemoUsersAndWorkspace } from './demo-seed';
@@ -483,6 +483,10 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     const orderId = path.slice('/api/qr/order/'.length);
     if (!orderId || orderId.includes('/')) return Response.json({ error: 'Order not found' }, { status: 404 });
     return handleGetPublicQrOrder(env, request, orderId);
+  }
+
+  if ((path === '/api/aggregators/webhook' || /^\/api\/aggregators\/webhook\/[^/]+$/.test(path)) && method === 'POST') {
+    return handleAggregatorWebhook(request, env, path);
   }
 
   // Terminal-authenticated Cloud QR inbox, isolated from Cloud Portal user JWTs.

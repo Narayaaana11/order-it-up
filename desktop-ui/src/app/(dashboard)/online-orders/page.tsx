@@ -89,6 +89,15 @@ interface OnlineStats {
   swiggy_orders: number;
   swiggy_revenue: number;
   active_orders: number;
+  dispatched_orders?: number;
+  platform_breakdown?: Record<string, { count: number; revenue: number }>;
+}
+
+interface WebhookConfig {
+  webhook_url: string;
+  org_id: string;
+  secret: string;
+  platforms: string[];
 }
 
 export default function OnlineOrdersPage() {
@@ -116,9 +125,11 @@ export default function OnlineOrdersPage() {
     const today = new Date();
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   });
-  const [simulating, setSimulating] = useState<AggregatorPlatform | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [showMappings, setShowMappings] = useState(false);
+  const [showWebhookModal, setShowWebhookModal] = useState(false);
+  const [webhookConfig, setWebhookConfig] = useState<WebhookConfig | null>(null);
+  const [loadingWebhook, setLoadingWebhook] = useState(false);
 
   const fetchOnlineOrders = useCallback(async (showIndicator = false) => {
     if (showIndicator) setRefreshing(true);
@@ -147,19 +158,29 @@ export default function OnlineOrdersPage() {
     return () => clearInterval(interval);
   }, [fetchOnlineOrders]);
 
-  const handleSimulateOrder = async (platform: AggregatorPlatform) => {
-    setSimulating(platform);
+  const openWebhookModal = async () => {
+    setShowWebhookModal(true);
+    setLoadingWebhook(true);
     try {
-      const { data } = await api.post('/aggregators/test-order', { platform });
-      toast.success(
-        `Incoming ${platform.toUpperCase()} Order #${data.external_order_id} simulated!`,
-        { icon: platform === 'zomato' ? '🔴' : platform === 'swiggy' ? '🟠' : '🟣' }
-      );
-      await fetchOnlineOrders();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || `Failed to simulate ${platform} order`);
+      const { data } = await api.get('/aggregators/webhook-config');
+      setWebhookConfig(data);
+    } catch {
+      toast.error('Failed to load webhook configuration');
     } finally {
-      setSimulating(null);
+      setLoadingWebhook(false);
+    }
+  };
+
+  const regenerateWebhookSecret = async () => {
+    setLoadingWebhook(true);
+    try {
+      const { data } = await api.post('/aggregators/webhook-config');
+      setWebhookConfig(data);
+      toast.success('Webhook secret regenerated');
+    } catch {
+      toast.error('Failed to regenerate webhook secret');
+    } finally {
+      setLoadingWebhook(false);
     }
   };
 
@@ -290,7 +311,7 @@ export default function OnlineOrdersPage() {
           </div>
         </div>
 
-        {/* Quick Simulation Actions for Owners */}
+        {/* Actions: Item Mappings, Webhook Setup & Refresh */}
         <div className="flex items-center gap-2 flex-wrap">
           <Button
             variant="outline"
@@ -304,6 +325,15 @@ export default function OnlineOrdersPage() {
           <Button
             variant="outline"
             size="sm"
+            onClick={() => void openWebhookModal()}
+            className="border-border text-muted-foreground hover:bg-muted"
+          >
+            <ExternalLink className="size-3.5 me-1.5" />
+            Webhook & API
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => fetchOnlineOrders(true)}
             disabled={refreshing}
             className="border-border text-muted-foreground hover:bg-muted"
@@ -311,66 +341,6 @@ export default function OnlineOrdersPage() {
             <RefreshCw className={`size-3.5 me-1.5 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-
-          <Button
-            size="sm"
-            onClick={() => handleSimulateOrder('zomato')}
-            disabled={simulating !== null}
-            className="bg-[#cb202d] hover:bg-[#b01c27] text-white shadow-sm font-semibold"
-          >
-            <Flame className="size-3.5 me-1.5" />
-            {simulating === 'zomato' ? 'Simulating...' : '+ Test Zomato'}
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={() => handleSimulateOrder('swiggy')}
-            disabled={simulating !== null}
-            className="bg-[#fc8019] hover:bg-[#e07115] text-white shadow-sm font-semibold"
-          >
-            <ShoppingBag className="size-3.5 me-1.5" />
-            {simulating === 'swiggy' ? 'Simulating...' : '+ Test Swiggy'}
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={() => handleSimulateOrder('ownly')}
-            disabled={simulating !== null}
-            className="bg-[#7c3aed] hover:bg-[#6d28d9] text-white shadow-sm font-semibold"
-          >
-            <PlusCircle className="size-3.5 me-1.5" />
-            {simulating === 'ownly' ? 'Simulating...' : '+ Test Ownly'}
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={() => handleSimulateOrder('toing')}
-            disabled={simulating !== null}
-            className="bg-[#e11d48] hover:bg-[#be123c] text-white shadow-sm font-semibold"
-          >
-            <PlusCircle className="size-3.5 me-1.5" />
-            {simulating === 'toing' ? 'Simulating...' : '+ Test Toing'}
-          </Button>
-
-          <select
-            aria-label="Test other delivery apps"
-            defaultValue=""
-            disabled={simulating !== null}
-            onChange={(e) => {
-              const val = e.target.value as AggregatorPlatform;
-              if (val) {
-                void handleSimulateOrder(val);
-                e.target.value = '';
-              }
-            }}
-            className="h-8 px-2.5 bg-background border border-border rounded-md text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30"
-          >
-            <option value="">+ Test More Apps...</option>
-            <option value="magicpin">+ Test Magicpin</option>
-            <option value="ondc">+ Test ONDC</option>
-            <option value="eatsure">+ Test EatSure</option>
-            <option value="ubereats">+ Test Uber Eats</option>
-          </select>
         </div>
       </div>
 
@@ -399,28 +369,26 @@ export default function OnlineOrdersPage() {
           </span>
         </div>
 
-        <div className="p-4 rounded-xl border border-red-100 dark:border-red-950/40 bg-red-50/40 dark:bg-red-950/10 shadow-sm">
+        <div className="p-4 rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/10 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#cb202d]">Zomato Orders</span>
-            <span className="w-2.5 h-2.5 rounded-full bg-[#cb202d]" />
+            <span className="text-xs font-bold text-amber-700 dark:text-amber-300">Active / In Kitchen</span>
+            <ChefHat className="size-4 text-amber-600" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-foreground">{stats.zomato_orders}</span>
-            <span className="text-xs font-bold text-[#cb202d]">{fmt(stats.zomato_revenue)}</span>
+          <div className="mt-2">
+            <span className="text-2xl font-black text-foreground">{stats.active_orders}</span>
           </div>
-          <span className="text-[11px] text-muted-foreground mt-1 block">Zomato Food Delivery</span>
+          <span className="text-[11px] text-muted-foreground mt-1 block">Pending, Prep & Ready</span>
         </div>
 
-        <div className="p-4 rounded-xl border border-orange-100 dark:border-orange-950/40 bg-orange-50/40 dark:bg-orange-950/10 shadow-sm">
+        <div className="p-4 rounded-xl border border-emerald-200/70 dark:border-emerald-900/40 bg-emerald-50/40 dark:bg-emerald-950/10 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#fc8019]">Swiggy Orders</span>
-            <span className="w-2.5 h-2.5 rounded-full bg-[#fc8019]" />
+            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">Dispatched / Done</span>
+            <PackageCheck className="size-4 text-emerald-600" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-foreground">{stats.swiggy_orders}</span>
-            <span className="text-xs font-bold text-[#fc8019]">{fmt(stats.swiggy_revenue)}</span>
+          <div className="mt-2">
+            <span className="text-2xl font-black text-foreground">{stats.dispatched_orders ?? 0}</span>
           </div>
-          <span className="text-[11px] text-muted-foreground mt-1 block">Swiggy Cloud Kitchen</span>
+          <span className="text-[11px] text-muted-foreground mt-1 block">Handed over to Riders</span>
         </div>
 
         <div className="p-4 rounded-xl border border-border bg-card shadow-sm col-span-2 md:col-span-4 lg:col-span-1">
@@ -526,25 +494,13 @@ export default function OnlineOrdersPage() {
             <Bike className="size-8" />
           </div>
           <h3 className="text-lg font-bold text-foreground">No online orders for this filter</h3>
-          <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-5">
-            Incoming orders from Swiggy and Zomato will trigger automatically with live sound and popups.
+          <p className="text-xs text-muted-foreground max-w-md mt-1 mb-4">
+            Orders placed via POS Online mode or incoming aggregator webhooks (Swiggy, Zomato, Ownly, Toing, Magicpin, ONDC, EatSure, Uber Eats) will appear here automatically.
           </p>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              onClick={() => handleSimulateOrder('zomato')}
-              className="bg-[#cb202d] hover:bg-[#b01c27] text-white"
-            >
-              Simulate Zomato Order
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => handleSimulateOrder('swiggy')}
-              className="bg-[#fc8019] hover:bg-[#e07115] text-white"
-            >
-              Simulate Swiggy Order
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" onClick={() => void openWebhookModal()}>
+            <ExternalLink className="size-3.5 me-1.5" />
+            Configure Webhook & API
+          </Button>
         </div>
       ) : (
         <div className="border border-border rounded-2xl bg-card overflow-hidden shadow-sm">
@@ -769,6 +725,79 @@ export default function OnlineOrdersPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {showWebhookModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-xl shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+              <div className="flex items-center gap-2">
+                <ExternalLink className="size-4 text-brand" />
+                <h2 className="font-bold text-lg text-foreground">Aggregator Webhook & API Setup</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWebhookModal(false)}
+                className="text-muted-foreground hover:text-foreground"
+                aria-label="Close webhook modal"
+              >
+                <XCircle className="size-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-sm">
+              {loadingWebhook && !webhookConfig ? (
+                <p className="text-muted-foreground">Loading webhook configuration...</p>
+              ) : webhookConfig ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">Webhook Endpoint (POST)</label>
+                    <div className="flex gap-2">
+                      <input
+                        readOnly
+                        value={`${webhookConfig.webhook_url}/<platform>`}
+                        className="flex-1 px-3 py-2 border border-border rounded-lg bg-muted font-mono text-xs"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(`${webhookConfig.webhook_url}/ownly`);
+                          toast.success('Webhook URL copied');
+                        }}
+                      >
+                        Copy
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">Header: x-org-id</label>
+                      <input readOnly value={webhookConfig.org_id} className="w-full px-3 py-2 border border-border rounded-lg bg-muted font-mono text-xs" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">Header: x-webhook-secret</label>
+                      <div className="flex gap-1.5">
+                        <input readOnly value={webhookConfig.secret} className="flex-1 px-3 py-2 border border-border rounded-lg bg-muted font-mono text-xs" />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void regenerateWebhookSecret()}
+                          disabled={loadingWebhook}
+                        >
+                          Rotate
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-muted/60 border border-border text-xs text-muted-foreground space-y-1">
+                    <p className="font-semibold text-foreground">Supported Platforms</p>
+                    <p>zomato, swiggy, ownly, toing, magicpin, ondc, eatsure, ubereats</p>
+                  </div>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
       )}

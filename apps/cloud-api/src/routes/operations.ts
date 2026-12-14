@@ -824,6 +824,37 @@ export async function handleCreateOrder(
 
   await env.DB.batch(batchStatements);
 
+  if (orderType === 'online') {
+    try {
+      const metaRow = await env.DB.prepare(
+        `SELECT value FROM cloud_settings WHERE organization_id = ? AND branch_id = '' AND key = 'aggregator_order_meta'`
+      )
+        .bind(orgId)
+        .first<{ value?: string }>();
+      const metaMap: Record<string, any> = metaRow?.value ? JSON.parse(metaRow.value) : {};
+      metaMap[orderId] = {
+        ...(metaMap[orderId] || {}),
+        online_platform: typeof body?.online_platform === 'string' && body.online_platform.trim()
+          ? body.online_platform.trim().toLowerCase()
+          : 'direct',
+        external_order_id: typeof body?.external_order_id === 'string' && body.external_order_id.trim()
+          ? body.external_order_id.trim()
+          : orderNumber,
+        delivery_address: deliveryAddress || '',
+      };
+      await env.DB.prepare(
+        `INSERT INTO cloud_settings (organization_id, branch_id, key, value, updated_at)
+         VALUES (?, '', 'aggregator_order_meta', ?, datetime('now'))
+         ON CONFLICT(organization_id, branch_id, key)
+         DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
+      )
+        .bind(orgId, JSON.stringify(metaMap))
+        .run();
+    } catch {
+      // Non-blocking: order already persisted
+    }
+  }
+
   await broadcastBranchEvent(env, {
     type: 'order.created',
     orgId,

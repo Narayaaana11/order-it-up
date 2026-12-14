@@ -129,13 +129,22 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
               <Globe size={14} className="text-gray-400 shrink-0" />
-              <input
-                type="text"
+              <select
+                aria-label={t('onlinePlatformPlaceholder')}
                 value={cart.onlinePlatform}
                 onChange={(e) => cart.setOnlinePlatform(e.target.value)}
-                placeholder={t('onlinePlatformPlaceholder')}
                 className="flex-1 h-9 px-2.5 py-1.5 text-xs border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
-              />
+              >
+                <option value="">{t('onlinePlatformPlaceholder')}</option>
+                <option value="swiggy">Swiggy</option>
+                <option value="zomato">Zomato</option>
+                <option value="ownly">Ownly</option>
+                <option value="toing">Toing</option>
+                <option value="magicpin">Magicpin</option>
+                <option value="ondc">ONDC</option>
+                <option value="eatsure">EatSure</option>
+                <option value="ubereats">Uber Eats</option>
+              </select>
             </div>
             <input
               type="text"

@@ -969,7 +969,7 @@ export async function handlePosParityRequest(
         )
           .bind(ord.id)
           .all<any>();
-        const platform = (meta.online_platform || ord.online_platform || 'swiggy').toLowerCase();
+        const platform = (meta.online_platform || ord.online_platform || 'direct').toLowerCase();
         return {
           id: ord.id,
           tenant_id: orgId,
@@ -977,7 +977,7 @@ export async function handlePosParityRequest(
           external_order_id: meta.external_order_id || ord.external_order_id || ord.order_number,
           online_platform: platform,
           type: 'online',
-          status: ord.status || 'pending',
+          status: ord.status === 'active' ? 'pending' : (ord.status || 'pending'),
           subtotal: Number(ord.subtotal || 0),
           tax_amount: Number(ord.tax_total || 0),
           discount_amount: Number(ord.discount_total || 0),
@@ -1017,14 +1017,24 @@ export async function handlePosParityRequest(
       ? allOrders.filter((o) => formatLocalDate(o.created_at) === filterDate)
       : allOrders;
 
+    const platformBreakdown: Record<string, { count: number; revenue: number }> = {};
+    for (const o of dateFiltered) {
+      const p = o.online_platform || 'direct';
+      if (!platformBreakdown[p]) platformBreakdown[p] = { count: 0, revenue: 0 };
+      platformBreakdown[p].count += 1;
+      if (o.status !== 'cancelled') platformBreakdown[p].revenue += o.total;
+    }
+
     const stats = {
       total_orders: dateFiltered.length,
       total_revenue: dateFiltered.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0),
-      zomato_orders: dateFiltered.filter((o) => o.online_platform === 'zomato').length,
-      zomato_revenue: dateFiltered.filter((o) => o.online_platform === 'zomato' && o.status !== 'cancelled').reduce((s, o) => s + o.total, 0),
-      swiggy_orders: dateFiltered.filter((o) => o.online_platform === 'swiggy').length,
-      swiggy_revenue: dateFiltered.filter((o) => o.online_platform === 'swiggy' && o.status !== 'cancelled').reduce((s, o) => s + o.total, 0),
+      zomato_orders: platformBreakdown.zomato?.count || 0,
+      zomato_revenue: platformBreakdown.zomato?.revenue || 0,
+      swiggy_orders: platformBreakdown.swiggy?.count || 0,
+      swiggy_revenue: platformBreakdown.swiggy?.revenue || 0,
       active_orders: dateFiltered.filter((o) => ['pending', 'preparing', 'ready'].includes(o.status)).length,
+      dispatched_orders: dateFiltered.filter((o) => o.status === 'completed' || o.rider_status === 'dispatched' || o.rider_status === 'delivered').length,
+      platform_breakdown: platformBreakdown,
     };
 
     const filtered = dateFiltered.filter((o) => {
@@ -1061,118 +1071,19 @@ export async function handlePosParityRequest(
     return Response.json({ ok: true, id: orderId, rider_status: riderStatus });
   }
 
-  if (path === '/api/aggregators/test-order' && method === 'POST') {
-    try {
-      const body = await readJson(request);
-      const ALLOWED_PLATFORMS: Record<string, { prefix: string; label: string; rider: string }> = {
-        zomato: { prefix: 'ZMT', label: 'Zomato', rider: 'Rohan (Zomato)' },
-        swiggy: { prefix: 'SWG', label: 'Swiggy', rider: 'Kiran (Swiggy)' },
-        ownly: { prefix: 'OWN', label: 'Ownly', rider: 'Vikram (Ownly)' },
-        toing: { prefix: 'TOI', label: 'Toing', rider: 'Arjun (Toing)' },
-        magicpin: { prefix: 'MGP', label: 'Magicpin', rider: 'Rahul (Magicpin)' },
-        ondc: { prefix: 'ONDC', label: 'ONDC', rider: 'Suresh (ONDC)' },
-        eatsure: { prefix: 'EAT', label: 'EatSure', rider: 'Amit (EatSure)' },
-        ubereats: { prefix: 'UBER', label: 'Uber Eats', rider: 'Sam (Uber Eats)' },
-      };
-      const rawPlatform = String(body?.platform || 'swiggy').toLowerCase().trim();
-      const platform = ALLOWED_PLATFORMS[rawPlatform] ? rawPlatform : 'swiggy';
-      const platformMeta = ALLOWED_PLATFORMS[platform];
-      const targetBranch = await env.DB.prepare(
-        `SELECT id, restaurant_id FROM branches WHERE organization_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1`
-      )
-        .bind(orgId)
-        .first<{ id: string; restaurant_id: string | null }>();
-      const resolvedBranchId = branchId || targetBranch?.id || '';
-      const resolvedRestaurantId = targetBranch?.restaurant_id ?? null;
-      if (!resolvedBranchId) {
-        return Response.json({ error: 'No branch found for organization' }, { status: 400 });
-      }
-
-      const prods = await env.DB.prepare(
-        `SELECT id, name, base_price AS price FROM master_products WHERE organization_id = ? AND is_active = 1 LIMIT 2`
-      )
-        .bind(orgId)
-        .all<{ id: string; name: string; price: number }>();
-      const sampleItems = (prods.results && prods.results.length > 0)
-        ? prods.results.map((p) => ({ product_id: p.id, product_name: p.name, quantity: 1, unit_price: Number(p.price || 199) }))
-        : [{ product_id: null, product_name: 'Signature Veg Bowl', quantity: 1, unit_price: 249 }];
-
-      const subtotal = sampleItems.reduce((s, it) => s + it.unit_price * it.quantity, 0);
-      const now = new Date().toISOString();
-      const suffix = Math.floor(100000 + Math.random() * 900000);
-      const orderId = crypto.randomUUID();
-      const orderNumber = `ORD-${suffix}`;
-      const externalOrderId = `${platformMeta.prefix}-${suffix}`;
-
-      const stmts: any[] = [
-        env.DB.prepare(
-          `INSERT INTO synced_orders (
-            id, organization_id, restaurant_id, branch_id, order_number, order_type,
-            status, kitchen_status, payment_status, subtotal, tax_total, discount_total, grand_total,
-            payment_method, customer_name, customer_phone, created_by_user_id, created_by_name,
-            version, ordered_at, synced_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, 'online', 'pending', 'pending', 'paid', ?, 0, 0, ?, 'upi', ?, '+91 98765 43210', ?, ?, 1, ?, ?, ?)`
-        ).bind(
-          orderId,
-          orgId,
-          resolvedRestaurantId,
-          resolvedBranchId,
-          orderNumber,
-          subtotal,
-          subtotal,
-          `${platformMeta.label} Guest`,
-          userId || null,
-          claims.name || 'Aggregator',
-          now,
-          now,
-          now
-        ),
-      ];
-
-      for (const it of sampleItems) {
-        stmts.push(
-          env.DB.prepare(
-            `INSERT INTO synced_order_items (
-              id, order_id, branch_id, restaurant_id, product_id, product_name,
-              quantity, unit_price, subtotal, tax_amount, discount_amount, kitchen_status, version, ordered_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'pending', 1, ?, ?)`
-          ).bind(
-            crypto.randomUUID(),
-            orderId,
-            resolvedBranchId,
-            resolvedRestaurantId,
-            it.product_id,
-            it.product_name,
-            it.quantity,
-            it.unit_price,
-            it.unit_price * it.quantity,
-            now,
-            now
-          )
-        );
-      }
-      await env.DB.batch(stmts);
-
-      const metaMap = await getJsonSetting<Record<string, any>>(env, orgId, 'aggregator_order_meta', {});
-      metaMap[orderId] = {
-        online_platform: platform,
-        external_order_id: externalOrderId,
-        delivery_address: '42 MG Road, Indiranagar',
-        rider_name: platformMeta.rider,
-        rider_phone: '+91 98765 00001',
-        rider_status: 'assigned',
-        prep_time_minutes: 15,
-      };
-      await setSetting(env, orgId, 'aggregator_order_meta', metaMap);
-
-      return Response.json({
-        ok: true,
-        external_order_id: externalOrderId,
-        order: { id: orderId, order_number: orderNumber, external_order_id: externalOrderId, online_platform: platform, total: subtotal },
-      });
-    } catch (err: any) {
-      return Response.json({ error: err?.message || String(err) }, { status: 500 });
+  if (path === '/api/aggregators/webhook-config') {
+    const url = new URL(request.url);
+    let secret = await getSetting(env, orgId, 'aggregator_webhook_secret', '');
+    if (method === 'POST' || !secret) {
+      secret = `whsec_${crypto.randomUUID().replace(/-/g, '')}`;
+      await setSetting(env, orgId, 'aggregator_webhook_secret', secret, '');
     }
+    return Response.json({
+      webhook_url: `${url.origin}/api/aggregators/webhook`,
+      org_id: orgId,
+      secret,
+      platforms: ['zomato', 'swiggy', 'ownly', 'toing', 'magicpin', 'ondc', 'eatsure', 'ubereats'],
+    });
   }
 
   if (path === '/api/aggregators/mappings') {
@@ -1491,4 +1402,156 @@ export async function handlePosParityRequest(
   }
 
   return null;
+}
+
+/** Public webhook receiver for live food-delivery aggregator orders (Swiggy, Zomato, Ownly, Toing, Magicpin, ONDC, EatSure, Uber Eats). */
+export async function handleAggregatorWebhook(
+  request: Request,
+  env: Env,
+  path: string
+): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const body = await readJson(request);
+    const pathMatch = path.match(/^\/api\/aggregators\/webhook\/([^/]+)$/);
+    const rawPlatform = String(pathMatch ? decodeURIComponent(pathMatch[1]) : (body?.platform || 'direct')).toLowerCase().trim();
+    const ALLOWED = new Set(['zomato', 'swiggy', 'ownly', 'toing', 'magicpin', 'ondc', 'eatsure', 'ubereats', 'direct']);
+    const platform = ALLOWED.has(rawPlatform) ? rawPlatform : 'direct';
+
+    const orgId = String(request.headers.get('x-org-id') || url.searchParams.get('org_id') || body?.organization_id || '').trim();
+    const providedSecret = String(request.headers.get('x-webhook-secret') || url.searchParams.get('secret') || body?.secret || '').trim();
+    if (!orgId || !providedSecret) {
+      return Response.json({ error: 'x-org-id and x-webhook-secret are required' }, { status: 401 });
+    }
+
+    const expectedSecret = await getSetting(env, orgId, 'aggregator_webhook_secret', '');
+    if (!expectedSecret || providedSecret !== expectedSecret) {
+      return Response.json({ error: 'Invalid webhook secret' }, { status: 401 });
+    }
+
+    const rawItems = Array.isArray(body?.items) ? body.items : [];
+    if (rawItems.length === 0) {
+      return Response.json({ error: 'items array is required' }, { status: 400 });
+    }
+
+    const targetBranch = await env.DB.prepare(
+      `SELECT id, restaurant_id FROM branches WHERE organization_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1`
+    )
+      .bind(orgId)
+      .first<{ id: string; restaurant_id: string | null }>();
+    if (!targetBranch?.id) {
+      return Response.json({ error: 'No active branch found for organization' }, { status: 400 });
+    }
+
+    const mappings = await getJsonSetting<any[]>(env, orgId, 'aggregator_mappings', []);
+    const resolvedItems: Array<{ product_id: string | null; product_name: string; quantity: number; unit_price: number; special_instructions: string | null }> = [];
+    for (const raw of rawItems) {
+      const extId = raw?.external_item_id ? String(raw.external_item_id).trim() : '';
+      const mapped = extId ? mappings.find((m) => m.platform === platform && m.external_item_id === extId) : null;
+      const prodId = mapped?.product_id || (raw?.product_id ? String(raw.product_id) : null);
+      const prod = prodId
+        ? await env.DB.prepare(`SELECT id, name, base_price FROM master_products WHERE id = ? AND organization_id = ?`).bind(prodId, orgId).first<{ id: string; name: string; base_price: number }>()
+        : null;
+      const qty = Math.max(1, Number(raw?.quantity || 1));
+      const unitPrice = Number(raw?.unit_price ?? prod?.base_price ?? 0);
+      resolvedItems.push({
+        product_id: prod?.id || null,
+        product_name: prod?.name || String(raw?.name || raw?.product_name || 'Online Item'),
+        quantity: qty,
+        unit_price: unitPrice,
+        special_instructions: raw?.special_instructions ? String(raw.special_instructions) : null,
+      });
+    }
+
+    const subtotal = resolvedItems.reduce((s, it) => s + it.unit_price * it.quantity, 0);
+    const taxTotal = Number(body?.tax_amount || 0);
+    const discountTotal = Number(body?.discount_amount || 0);
+    const grandTotal = Number(body?.total ?? Math.max(0, subtotal + taxTotal - discountTotal));
+    const now = new Date().toISOString();
+    const orderId = crypto.randomUUID();
+    const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
+    const externalOrderId = String(body?.external_order_id || orderNumber);
+
+    const stmts: any[] = [
+      env.DB.prepare(
+        `INSERT INTO synced_orders (
+          id, organization_id, restaurant_id, branch_id, order_number, order_type,
+          status, kitchen_status, payment_status, subtotal, tax_total, discount_total, grand_total,
+          payment_method, customer_name, customer_phone, created_by_name,
+          version, ordered_at, synced_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 'online', 'pending', 'pending', 'paid', ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+      ).bind(
+        orderId,
+        orgId,
+        targetBranch.restaurant_id ?? null,
+        targetBranch.id,
+        orderNumber,
+        subtotal,
+        taxTotal,
+        discountTotal,
+        grandTotal,
+        String(body?.payment_method || 'upi'),
+        body?.customer_name ? String(body.customer_name) : null,
+        body?.customer_phone ? String(body.customer_phone) : null,
+        platform.toUpperCase(),
+        now,
+        now,
+        now
+      ),
+    ];
+
+    for (const it of resolvedItems) {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO synced_order_items (
+            id, order_id, branch_id, restaurant_id, product_id, product_name,
+            quantity, unit_price, subtotal, tax_amount, discount_amount, special_instructions, kitchen_status, version, ordered_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 'pending', 1, ?, ?)`
+        ).bind(
+          crypto.randomUUID(),
+          orderId,
+          targetBranch.id,
+          targetBranch.restaurant_id ?? null,
+          it.product_id,
+          it.product_name,
+          it.quantity,
+          it.unit_price,
+          it.unit_price * it.quantity,
+          it.special_instructions,
+          now,
+          now
+        )
+      );
+    }
+    await env.DB.batch(stmts);
+
+    const metaMap = await getJsonSetting<Record<string, any>>(env, orgId, 'aggregator_order_meta', {});
+    metaMap[orderId] = {
+      online_platform: platform,
+      external_order_id: externalOrderId,
+      delivery_address: body?.delivery_address ? String(body.delivery_address) : '',
+      rider_name: body?.rider_name ? String(body.rider_name) : '',
+      rider_phone: body?.rider_phone ? String(body.rider_phone) : '',
+      rider_status: body?.rider_name ? 'assigned' : undefined,
+      prep_time_minutes: Number(body?.prep_time_minutes || 15),
+    };
+    await setSetting(env, orgId, 'aggregator_order_meta', metaMap);
+
+    return Response.json(
+      {
+        ok: true,
+        order: {
+          id: orderId,
+          order_number: orderNumber,
+          external_order_id: externalOrderId,
+          online_platform: platform,
+          total: grandTotal,
+          status: 'pending',
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err: any) {
+    return Response.json({ error: err?.message || String(err) }, { status: 500 });
+  }
 }
