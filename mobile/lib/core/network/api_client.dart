@@ -16,9 +16,16 @@ class ApiException implements Exception {
 class ApiClient {
   final Dio _dio;
   String? _token;
+  String _cloudApiKey;
+  bool _isCloudMode;
 
-  ApiClient(String baseUrl)
-      : _dio = Dio(BaseOptions(
+  ApiClient(
+    String baseUrl, {
+    String cloudApiKey = '',
+    bool isCloudMode = true,
+  })  : _cloudApiKey = cloudApiKey,
+        _isCloudMode = isCloudMode,
+        _dio = Dio(BaseOptions(
           baseUrl: baseUrl,
           connectTimeout: const Duration(seconds: 8),
           receiveTimeout: const Duration(seconds: 15),
@@ -29,9 +36,18 @@ class ApiClient {
         if (_token != null && _token!.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $_token';
         }
+        if (_isCloudMode && _cloudApiKey.isNotEmpty) {
+          options.headers['X-API-Key'] = _cloudApiKey;
+        }
         handler.next(options);
       },
     ));
+  }
+
+  void updateConfig(ServerConfig config) {
+    _dio.options.baseUrl = config.apiBaseUrl;
+    _cloudApiKey = config.cloudApiKey;
+    _isCloudMode = config.mode == ServerMode.cloud;
   }
 
   void updateBaseUrl(String baseUrl) {
@@ -106,9 +122,13 @@ class ApiClient {
 
 final apiClientProvider = Provider<ApiClient>((ref) {
   final initialConfig = ref.read(serverConfigProvider);
-  final client = ApiClient(initialConfig.apiBaseUrl);
+  final client = ApiClient(
+    initialConfig.apiBaseUrl,
+    cloudApiKey: initialConfig.cloudApiKey,
+    isCloudMode: initialConfig.mode == ServerMode.cloud,
+  );
   ref.listen<ServerConfig>(serverConfigProvider, (_, next) {
-    client.updateBaseUrl(next.apiBaseUrl);
+    client.updateConfig(next);
   });
   return client;
 });

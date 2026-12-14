@@ -20,18 +20,17 @@ Because Order It Up is a commercial POS and SaaS product, every entry is tagged 
 
 ## 1. Core Cloud, Edge & Compute
 
-Order It Up already targets **Cloudflare** (`apps/cloud-api`, Pages) and **Oracle Cloud** (`backend/`). These free tiers cover edge APIs, static web hosting, and always-on backend compute.
+Order It Up targets **Cloudflare** (`apps/cloud-api/` Hono Worker + Durable Object `RealtimeHub` + D1 + `EDGE_KV` + Cron) and **Cloudflare Pages** (`landing/`, `desktop-ui/` web export, and `orderitup-team/`). These free tiers cover edge APIs, real-time WebSockets, and static web hosting.
 
 | Service | Free Tier Limits | Eligibility | Fit in Order It Up |
 | --- | --- | --- | --- |
-| [Cloudflare Workers](https://developers.cloudflare.com/workers/) | 100k requests/day | Commercial-allowed | Powers `apps/cloud-api` (Hono edge API). |
-| [Cloudflare Pages](https://developers.cloudflare.com/pages/) | 500 builds/mo, 100 custom domains, unlimited seats/previews, SSL | Commercial-allowed | Hosts static Next.js web export & landing (`deploy-pages.yml`). |
-| [Cloudflare Application Services](https://www.cloudflare.com/plans/) | Unlimited domains DNS, DDoS, CDN, SSL, WAF, 1 rate-limit rule/domain | Commercial-allowed | Protects Cloud API, QR ordering domain, and Pages. |
-| [Cloudflare Zero Trust](https://www.cloudflare.com/plans/zero-trust-services/) | Up to 50 users, 3 network locations | Commercial-allowed | Secures internal admin/staging dashboards without VPN overhead. |
-| [Oracle Cloud Always Free](https://www.oracle.com/cloud/free/) | 2 AMD VMs (1/8 OCPU, 1 GB RAM) + Ampere A1 (up to 2 cores, 12 GB RAM), 200 GB block volume, 10 TB egress/mo, 10 Mbps LB | Commercial-allowed | Hosts `backend/` unified Node.js 22 + SQLite WAL + WebSocket server (`deploy-oracle-backend.yml`). *Note: idle instances may be reclaimed.* |
-| [Google Cloud Run](https://cloud.google.com/run) | 2M requests/mo, 360k GB-sec, 180k vCPU-sec, 1 GB egress/mo | Commercial-allowed | Optional containerized microservice (e.g., PDF/receipt rendering or heavy webhooks). |
+| [Cloudflare Workers](https://developers.cloudflare.com/workers/) | 100k requests/day | Commercial-allowed | Powers [apps/cloud-api](../apps/cloud-api/wrangler.toml) (Hono edge API, `17 3 * * *` cron, Durable Object `RealtimeHub`). |
+| [Cloudflare Pages](https://developers.cloudflare.com/pages/) | 500 builds/mo, 100 custom domains, unlimited seats/previews, SSL | Commercial-allowed | Hosts `landing/`, `desktop-ui/out`, and `orderitup-team/out` ([deploy-pages.yml](../.github/workflows/deploy-pages.yml)). |
+| [Cloudflare Application Services](https://www.cloudflare.com/plans/) | Unlimited domains DNS, DDoS, CDN, SSL, WAF, 1 rate-limit rule/domain | Commercial-allowed | Protects Cloud API, `/api/webhooks/razorpay-payments`, `/qr/` ordering, and Pages. |
+| [Cloudflare Zero Trust](https://www.cloudflare.com/plans/zero-trust-services/) | Up to 50 users, 3 network locations | Commercial-allowed | Secures `orderitup-team` (`orderitup-team.pages.dev`) and staging dashboards behind SSO. |
+| [Google Cloud Run](https://cloud.google.com/run) | 2M requests/mo, 360k GB-sec, 180k vCPU-sec, 1 GB egress/mo | Commercial-allowed | Optional containerized microservice (e.g., heavy PDF/e-invoice/raster rendering). |
 | [Vercel](https://vercel.com/) | Free SSL, global CDN, preview URLs on `git push` | Verify ToS (Hobby is non-commercial) | Good for personal/OSS previews; use Cloudflare Pages for commercial Next.js static hosting. |
-| [Render](https://render.com) / [Koyeb](https://www.koyeb.com/) | Free web services & Postgres (550 hrs/mo on Koyeb; Render sleeps on idle) | Verify ToS | Staging environments for `backend/` or webhook workers. |
+| [Render](https://render.com) / [Koyeb](https://www.koyeb.com/) | Free web services & Postgres (550 hrs/mo on Koyeb; Render sleeps on idle) | Verify ToS | Optional staging environments for auxiliary webhook workers. |
 
 ---
 
@@ -41,14 +40,14 @@ Addresses **D1**, **SQLite backups**, **MongoDB sync** (`main/services/mongodb-s
 
 | Service | Free Tier Limits | Eligibility | Fit in Order It Up |
 | --- | --- | --- | --- |
-| [Cloudflare D1](https://developers.cloudflare.com/d1/) | 5M rows read/day, 100k rows written/day, 1 GB storage | Commercial-allowed | Primary relational DB for `apps/cloud-api` (`0001`–`0025` migrations). |
-| [Cloudflare R2](https://developers.cloudflare.com/r2/) | 10 GB/mo, 1M Class A ops, 10M Class B ops, zero egress fees | Commercial-allowed | S3-compatible storage for `amazon-s3.ts`, merchant assets, and offsite DB backups. |
+| [Cloudflare D1](https://developers.cloudflare.com/d1/) | 5M rows read/day, 100k rows written/day, 1 GB storage | Commercial-allowed | Primary relational DB for `apps/cloud-api` (`0001`–`0027`+ migrations). |
+| [Cloudflare R2](https://developers.cloudflare.com/r2/) | 10 GB/mo, 1M Class A ops, 10M Class B ops, zero egress fees | Commercial-allowed | S3-compatible storage for `amazon-s3.ts`, `MEDIA_BUCKET` in `wrangler.toml`, offsite DB backups, and `electron-updater` `latest*.yml`/installer hosting. |
 | [Backblaze B2](https://www.backblaze.com/b2/) | 10 GB S3-compatible object storage forever | Commercial-allowed | Secondary offsite backup target for SQLite WAL snapshots and D1 exports. |
 | [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) | 512 MB shared cluster | Commercial-allowed | Cloud target for `main/services/mongodb-sync.ts` testing and small-tier sync. |
 | [Turso (libSQL)](https://turso.tech/) | 9 GB storage, 500 DBs, 3 locations, 1B row reads/mo, local SQLite support | Commercial-allowed | Edge SQLite replication if per-tenant branch DBs are needed beyond D1. |
-| [Upstash](https://upstash.com/) | Serverless Redis: 500K commands/mo, 256 MB, 20 concurrent connections | Commercial-allowed | Distributed rate limiting, OTP/pairing codes, or session revocation cache. |
+| [Upstash](https://upstash.com/) | Serverless Redis: 500K commands/mo, 256 MB, 20 concurrent connections | Commercial-allowed | Distributed rate limiting, OTP/pairing codes, or session revocation cache beyond `EDGE_KV`. |
 | [Neon](https://neon.com) / [Prisma Postgres](https://prisma.io/postgres) | 0.5–1.01 GB Postgres, branching (Neon includes 5 GB S3 storage) | Commercial-allowed | Relational staging/analytics DB if moving beyond SQLite/D1. |
-| [BorgBase](https://www.borgbase.com/) | 10 GB backup space, 2 repos | Commercial-allowed | Encrypted offsite Borg backups for Oracle Cloud `backend/` SQLite files. |
+| [BorgBase](https://www.borgbase.com/) | 10 GB backup space, 2 repos | Commercial-allowed | Encrypted offsite Borg backups for scheduled SQLite WAL snapshots. |
 | [BackupDrill](https://backupdrill.com) | Weekly backups + scheduled restore drills to your own S3/R2/B2 bucket (1 project) | Commercial-allowed | Automates backup restore verification (addresses D1/SQLite restore testing). |
 
 ---
@@ -64,13 +63,13 @@ Critical for testing **QR ordering**, **Razorpay webhooks**, and **LAN POS/KDS/W
 | [UseWebhook.com](https://usewebhook.com) / [Webhook.site](https://webhook.site) | Free browser webhook capture, localhost forwarding (UseWebhook) | Commercial-allowed | Quick inspection of outbound POS/Cloud webhook payloads during dev. |
 | [ngrok](https://ngrok.com/) / [Pinggy](https://pinggy.io) | Public HTTPS/TCP tunnels to localhost (Pinggy: 60-min sessions, no install) | Verify ToS | Ad-hoc local Express API exposure for mobile device testing. |
 | [ZeroTier](https://www.zerotier.com) | Encrypted virtual Ethernet for up to 25 clients | Commercial-allowed (up to 25) | Connect remote test POS terminals, KDS, and tablets on a virtual LAN. |
-| [Tailscale](https://tailscale.com/) | 100 devices, 3 users (Personal plan) | OSS / Non-commercial only | Personal/dev team mesh VPN for accessing Oracle Cloud or test POS machines. |
+| [Tailscale](https://tailscale.com/) | 100 devices, 3 users (Personal plan) | OSS / Non-commercial only | Personal/dev team mesh VPN for accessing test POS machines. |
 
 ---
 
 ## 4. CI/CD, Code Quality & Release Automation
 
-Directly supports `.github/workflows/` (`ci.yml`, `desktop-release.yml`, `mobile-release.yml`, `deploy-cloud-api.yml`, `deploy-oracle-backend.yml`).
+Directly supports `.github/workflows/` (`ci.yml`, `desktop-release.yml`, `mobile-release.yml`, `deploy-cloud-api.yml`, `deploy-pages.yml`, `security.yml`).
 
 | Service | Free Tier Limits | Eligibility | Fit in Order It Up |
 | --- | --- | --- | --- |
@@ -144,11 +143,11 @@ Complements `main/services/telemetry.ts` and provides production visibility acro
 | --- | --- | --- | --- |
 | [Sentry](https://sentry.io/) | 5K errors/mo, 1 user; unlimited if self-hosted | Commercial-allowed | Unified crash/exception tracking for Electron, Next.js, Hono Worker, and Flutter. |
 | [GlitchTip](https://glitchtip.com/) | 1K events/mo hosted, or unlimited self-hosted (Sentry-SDK compatible) | Commercial-allowed | Lightweight open-source Sentry alternative (self-hostable on Oracle Cloud). |
-| [Bugsink](https://www.bugsink.com/) | 5K errors/mo hosted, unlimited self-hosted (Sentry-SDK compatible) | Commercial-allowed | Low-overhead error tracking for `backend/` and Electron. |
-| [Embrace](https://embrace.io/) / [Measure.sh](https://measure.sh/) | 1M sessions/yr (Embrace); 5 GB/mo or unlimited self-hosted (Measure.sh) | Commercial-allowed | Mobile-specific crash, ANR, and performance monitoring for Android/Flutter. |
-| [Better Stack](https://betterstack.com/better-uptime) | 10 monitors (3-min interval), status page + 3 GB ClickHouse logs (3d) | Commercial-allowed | Monitor Cloud API `/ready`, Oracle backend, and publish a merchant status page. |
+| [Bugsink](https://www.bugsink.com/) | 5K errors/mo hosted, unlimited self-hosted (Sentry-SDK compatible) | Commercial-allowed | Low-overhead error tracking for `apps/cloud-api/` and Electron. |
+| [Embrace](https://embrace.io/) / [Measure.sh](https://measure.sh/) | 1M sessions/yr (Embrace); 5 GB/mo or unlimited self-hosted (Measure.sh) | Commercial-allowed | Mobile crash, ANR, and WebView performance monitoring for `mobile/` and `tablet-android/`. |
+| [Better Stack](https://betterstack.com/better-uptime) | 10 monitors (3-min interval), status page + 3 GB ClickHouse logs (3d) | Commercial-allowed | Monitor Cloud API `/ready`, Pages, and publish a merchant status page. |
 | [Pulsetic](https://pulsetic.com) / [RealUptime](https://realuptime.io) | 10 monitors, custom domain status pages (RealUptime explicitly allows commercial) | Commercial-allowed | Public status page + multi-region uptime alerts for POS cloud services. |
-| [Grafana Cloud](https://grafana.com/products/cloud/) | 3 users, 10 dashboards, 10K Prometheus series, 50 GB Loki logs (14d) | Commercial-allowed | Centralized metrics & logs for Oracle Cloud `backend/` and POS telemetry. |
+| [Grafana Cloud](https://grafana.com/products/cloud/) | 3 users, 10 dashboards, 10K Prometheus series, 50 GB Loki logs (14d) | Commercial-allowed | Centralized metrics & logs for Cloud API and POS `telemetry.ts`. |
 | [OpenObserve](https://openobserve.ai/) / [Axiom](https://axiom.co/) | 200 GB logs/mo (OpenObserve, 15d) / 500 GB/mo (Axiom, 30d) | Commercial-allowed | High-volume structured log ingestion for Cloud Workers & `telemetry.ts`. |
 | [Healthchecks.io](https://healthchecks.io) / [Watchgoose](https://watchgoose.com) | 20 checks (Healthchecks) / 10 checks (Watchgoose) | Commercial-allowed | Dead-man's switch alerts if scheduled SQLite/D1 backups or sync jobs fail. |
 
@@ -168,6 +167,7 @@ Supports `main/services/email-provider.ts`, customer/kitchen notifications, and 
 | [Novu](https://novu.co) | 30,000 notifications/mo (Email, SMS, Push, In-App), open-source | Commercial-allowed | Unified notification orchestration across email, push, and in-app alerts. |
 | [Pusher Beams](https://pusher.com/beams) | Unlimited push for 2,000 MAU (iOS & Android) | Commercial-allowed | Dedicated mobile push delivery for Flutter/Capacitor apps. |
 | [httpSMS](https://httpsms.com) / [SMSGate](https://sms-gate.app) | 200 SMS/mo (httpSMS) or free cloud routing via your own Android phone | Verify ToS | Low-cost local SMS OTP/order-ready fallback in regions without WhatsApp. |
+| [veriphone](https://veriphone.io/) / [numverify](https://numverify.com/) | 1,000 req/mo (veriphone); 100 req/mo (numverify) | Commercial-allowed | Optional carrier/line-type verification alongside `libphonenumber-js` for pilot onboarding. |
 | [Lingo.dev](https://lingo.dev) | Open-source AI localization CLI, 10,000 free words/mo | Commercial-allowed | Automate new language JSON generation for `npm run i18n:add`. |
 | [Localazy](https://localazy.com) / [Loco](https://localise.biz/) | 1,000 strings (Localazy) / 2,000 translations (Loco) | Commercial-allowed | Manage `desktop-ui` & mobile translation keys with contributors. |
 | [Crowdin](https://crowdin.com/) | Unlimited projects & strings for Open Source | OSS / Non-commercial only | Only if localization files are managed as an open-source project. |
@@ -199,6 +199,8 @@ Covers post-launch operations, merchant onboarding, and product feedback.
 | [GrowthBook](https://growthbook.io) / [Flagsmith](https://flagsmith.com) | Unlimited flags, up to 3 users (GrowthBook); open-source & self-hostable | Commercial-allowed | Safely gate beta features (e.g., aggregators, new print templates) per restaurant tenant. |
 | [Statsig](https://www.statsig.com) | Unlimited seats/flags, 1M metered events/mo | Commercial-allowed | Feature flags + A/B testing for SaaS pricing & onboarding flows. |
 | [Zoho Desk](https://zoho.com/desk) + [Zoho Assist](https://www.zoho.com/assist) | 3 support agents, KB, tickets + 1 remote support tech & 5 unattended PCs | Commercial-allowed | Merchant helpdesk + remote desktop troubleshooting on restaurant Windows POS terminals. |
+| [RustDesk](https://rustdesk.com/) / [DeviceView](https://deviceview.ai) | Open-source self-hostable (RustDesk); up to 5 unattended devices (DeviceView) | Commercial-allowed | Cross-platform remote POS/KDS terminal support (Windows, macOS, Linux, Android). |
+| [Cookiefirst](https://cookiefirst.com/) / [Iubenda](https://www.iubenda.com/) | Free single banner / limited policy | Commercial-allowed | Cookie consent & privacy policy compliance on `landing/` (`/legal`) and `/qr/`. |
 | [UserJot](https://userjot.com) | Unlimited posts/users, 2 feedback boards, roadmap, changelog, live chat | Commercial-allowed | Public merchant feature-request board and release changelog. |
 | [GhostChat](https://ghostchat.dev) / [Knocket](https://trtc.io/solutions/knocket) | Cookie-free live chat widget (1 site, unlimited messages) | Commercial-allowed | Lightweight support widget for the landing site and web portal. |
 | [Tally.so](https://tally.so/) / [Web3Forms](https://web3forms.com) | Unlimited forms/submissions (Tally); 250/mo static endpoint (Web3Forms) | Commercial-allowed | Pilot restaurant onboarding, demo requests, and feedback forms on static Pages. |

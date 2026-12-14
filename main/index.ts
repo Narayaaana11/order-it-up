@@ -10,6 +10,7 @@ import { computeTaxPackUpdates, fetchRemoteTaxPackCatalog } from './tax-packs/ca
 import { startServer, stopServer, getLocalIP, isServerRunning, getServerPort } from './server';
 import { cloudSync } from './services/cloud-sync';
 import { telemetry, sendEvent as sendTelemetryEvent } from './services/telemetry';
+import { captureSentryException } from './services/free-tier-observability';
 import { googleDrive } from './services/google-drive';
 import { startKdsServer, stopKdsServer, getKdsPort, isKdsServerRunning } from './kds-server';
 import { startServerApp, stopServerApp, getServerAppPort, isServerAppRunning } from './server-app';
@@ -1494,6 +1495,10 @@ process.on('uncaughtException', (error) => {
     message: error?.message?.slice(0, 500),
     stack: error?.stack?.slice(0, 4000),
   });
+  void captureSentryException(error, {
+    release: app.getVersion(),
+    tags: { handler: 'uncaughtException' },
+  });
 });
 
 process.on('unhandledRejection', (reason) => {
@@ -1504,5 +1509,9 @@ process.on('unhandledRejection', (reason) => {
   void sendTelemetryEvent('main_unhandled_rejection', {
     message: message?.slice(0, 500),
     stack: stack?.slice(0, 4000),
+  });
+  void captureSentryException(reason instanceof Error ? reason : new Error(message), {
+    release: app.getVersion(),
+    tags: { handler: 'unhandledRejection' },
   });
 });

@@ -77,6 +77,82 @@ Future<void> showCreateCustomerModal({
   emailCtrl.dispose();
 }
 
+Future<void> showEditCustomerModal({
+  required BuildContext context,
+  required WidgetRef ref,
+  required String customerId,
+  required String initialName,
+  required String initialPhone,
+  String initialEmail = '',
+}) async {
+  final nameCtrl = TextEditingController(text: initialName);
+  final phoneCtrl = TextEditingController(text: initialPhone);
+  final emailCtrl = TextEditingController(text: initialEmail);
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Edit Customer'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: nameCtrl,
+            decoration: const InputDecoration(labelText: 'Customer Name *'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: phoneCtrl,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Phone Number *'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: emailCtrl,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email (optional)'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            if (nameCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty) {
+              return;
+            }
+            try {
+              await ref.read(apiClientProvider).put('/customers/$customerId', data: {
+                'name': nameCtrl.text.trim(),
+                'phone': phoneCtrl.text.trim(),
+                if (emailCtrl.text.trim().isNotEmpty) 'email': emailCtrl.text.trim(),
+              });
+              ref.read(posProvider.notifier).setCustomer(
+                    customerId,
+                    nameCtrl.text.trim(),
+                    phone: phoneCtrl.text.trim(),
+                  );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            } catch (e) {
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx)
+                    .showSnackBar(SnackBar(content: Text(e.toString())));
+              }
+            }
+          },
+          child: const Text('Save Changes'),
+        ),
+      ],
+    ),
+  );
+  nameCtrl.dispose();
+  phoneCtrl.dispose();
+  emailCtrl.dispose();
+}
+
 Future<void> showPinSwitchModal({
   required BuildContext context,
   required WidgetRef ref,
@@ -204,6 +280,42 @@ Future<void> showCashDrawerShiftModal({
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Close'),
             ),
+            if (!loading && isOpen) ...[
+              TextButton(
+                onPressed: () async {
+                  final amt = num.tryParse(amountCtrl.text.trim()) ?? 0;
+                  if (amt <= 0) return;
+                  try {
+                    await api.post('/cash-drawer/movement',
+                        data: {'type': 'cash_in', 'amount': amt, 'reason': 'Cash In'});
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  } catch (e) {
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx)
+                          .showSnackBar(SnackBar(content: Text(e.toString())));
+                    }
+                  }
+                },
+                child: const Text('Cash In'),
+              ),
+              TextButton(
+                onPressed: () async {
+                  final amt = num.tryParse(amountCtrl.text.trim()) ?? 0;
+                  if (amt <= 0) return;
+                  try {
+                    await api.post('/cash-drawer/movement',
+                        data: {'type': 'cash_out', 'amount': amt, 'reason': 'Cash Out'});
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  } catch (e) {
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx)
+                          .showSnackBar(SnackBar(content: Text(e.toString())));
+                    }
+                  }
+                },
+                child: const Text('Cash Out'),
+              ),
+            ],
             if (!loading)
               ElevatedButton(
                 onPressed: () async {

@@ -3,9 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:order_it_up_mobile/core/auth/role_permissions.dart';
+import 'package:order_it_up_mobile/core/network/api_client.dart';
 import 'package:order_it_up_mobile/core/network/server_config.dart';
+import 'package:order_it_up_mobile/core/storage/sync_service.dart';
 import 'package:order_it_up_mobile/core/theme/app_theme.dart';
+import 'package:order_it_up_mobile/core/utils/formatters.dart';
 import 'package:order_it_up_mobile/features/pos/pos_provider.dart';
+import 'package:order_it_up_mobile/features/pos/pos_screen.dart';
 import 'package:order_it_up_mobile/shared/widgets/app_shell.dart';
 
 void main() {
@@ -38,6 +42,27 @@ void main() {
     expect(chefRoutes.contains('/kds'), isTrue);
     expect(chefRoutes.contains('/dashboard'), isFalse);
     expect(chefRoutes.contains('/staff'), isFalse);
+
+    final ownerNavRoutes = navForRole(UserRole.owner).map((d) => d.route).toList();
+    expect(ownerNavRoutes, [
+      '/pos',
+      '/tables',
+      '/orders',
+      '/online-orders',
+      '/kds',
+      '/dashboard',
+      '/reports',
+      '/products',
+      '/settings',
+    ]);
+    expect(
+      primaryMobileTabsForRole(UserRole.owner).map((d) => d.route).toList(),
+      ['/pos', '/tables', '/orders', '/dashboard'],
+    );
+    expect(
+      primaryMobileTabsForRole(UserRole.cashier).map((d) => d.route).toList(),
+      ['/pos', '/tables', '/orders', '/online-orders'],
+    );
   });
 
   test('PosState calculates subtotal, tax, discount, and grandTotal', () {
@@ -105,6 +130,41 @@ void main() {
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text('Order It Up'), findsOneWidget);
 
+    addTearDown(tester.view.resetPhysicalSize);
+  });
+
+  test('formatMoney formats INR with Rupee symbol', () {
+    expect(formatMoney(249, currency: 'INR'), '₹249.00');
+    expect(formatMoney(1250.5, currency: 'INR'), '₹1,250.50');
+  });
+
+  testWidgets('PosScreen renders Desktop POS topbar, category sidebar, and cart panel on wide viewports',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          posProvider.overrideWith(
+            (ref) => PosNotifier(
+              ref.watch(apiClientProvider),
+              ref.watch(syncProvider.notifier),
+              autoLoad: false,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const PosScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Dine in'), findsOneWidget);
+    expect(find.text('Takeaway'), findsOneWidget);
+    expect(find.text('Place Order'), findsOneWidget);
+    expect(find.text('Pax'), findsOneWidget);
+    expect(find.text('All'), findsOneWidget);
     addTearDown(tester.view.resetPhysicalSize);
   });
 }

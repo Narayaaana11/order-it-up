@@ -12,13 +12,11 @@ This runbook explains how to activate the zero-dependency free-tier integrations
   3. Set `RESEND_API_KEY` (or `BREVO_API_KEY`) and `OIU_EMAIL_FROM` in `.env` and Cloudflare Worker secrets (`npx wrangler secret put RESEND_API_KEY`).
 
 ## 2. Offsite Backups (Cloudflare R2 / Backblaze B2 + Healthchecks.io)
-- **Code:** [amazon-s3.ts](file:///d:/narayana/order-it-up/main/services/amazon-s3.ts), [backup-service.ts](file:///d:/narayana/order-it-up/backend/src/services/backup-service.ts), [index.ts](file:///d:/narayana/order-it-up/apps/cloud-api/src/index.ts)
+- **Code:** [amazon-s3.ts](file:///d:/narayana/order-it-up/main/services/amazon-s3.ts), [wrangler.toml](file:///d:/narayana/order-it-up/apps/cloud-api/wrangler.toml), [index.ts](file:///d:/narayana/order-it-up/apps/cloud-api/src/index.ts)
 - **Setup:**
-  1. Create a bucket in **Cloudflare R2** (10 GB/mo free, zero egress) or **Backblaze B2** (10 GB free).
+  1. Create a bucket in **Cloudflare R2** (10 GB/mo free, zero egress; uncomment `MEDIA_BUCKET` in `apps/cloud-api/wrangler.toml`) or **Backblaze B2** (10 GB free).
   2. Configure S3 credentials + custom endpoint in POS backup settings or `.env`.
-  3. Create two checks in [Healthchecks.io](https://healthchecks.io) (20 checks free):
-     - Set `HEALTHCHECKS_BACKUP_URL` in Oracle Cloud `backend/` `.env`.
-     - Set `HEALTHCHECKS_CRON_URL` via `npx wrangler secret put HEALTHCHECKS_CRON_URL` for the Cloud Worker daily cron (`17 3 * * *`).
+  3. Create a check in [Healthchecks.io](https://healthchecks.io) (20 checks free) and set `HEALTHCHECKS_CRON_URL` via `npx wrangler secret put HEALTHCHECKS_CRON_URL` for the Cloud Worker daily cron (`17 3 * * *`).
 
 ## 3. Error Tracking & Crash Reporting (Sentry / GlitchTip / Bugsink)
 - **Code:** [free-tier-observability.ts](file:///d:/narayana/order-it-up/main/services/free-tier-observability.ts)
@@ -43,6 +41,7 @@ This runbook explains how to activate the zero-dependency free-tier integrations
 - **Command:** `npm run tunnel:dev`
 - Exposes `http://localhost:3001` via a temporary `trycloudflare.com` HTTPS URL with zero account setup for testing mobile QR ordering and Razorpay webhooks.
 
-## 7. Security & Mobile CI/CD
-- **Security CI:** [.github/workflows/security.yml](file:///d:/narayana/order-it-up/.github/workflows/security.yml) runs Gitleaks, Semgrep, and `npm audit`. Optionally add `SEMGREP_APP_TOKEN` to GitHub Repository Secrets.
-- **Mobile CI:** Connect the repo in [Codemagic](https://codemagic.io/) using [codemagic.yaml](file:///d:/narayana/order-it-up/mobile/codemagic.yaml) for Android APK/AAB and unsigned iOS IPA builds.
+## 7. Security, Uptime & Mobile CI/CD
+- **Security CI:** [.github/workflows/security.yml](file:///d:/narayana/order-it-up/.github/workflows/security.yml) runs Gitleaks, Semgrep, and `npm audit`. Optionally add `SEMGREP_APP_TOKEN` to GitHub Repository Secrets, and enable **Socket** / **GitGuardian** GitHub Apps for supply-chain and secret protection.
+- **Uptime & Zero Trust:** Configure **Better Stack** or **RealUptime** to monitor Cloud API `/ready` and Pages endpoints (`landing/`, `desktop-ui/`, `orderitup-team/`), and protect `orderitup-team.pages.dev` with **Cloudflare Zero Trust**.
+- **Mobile CI & Play Gate:** Use [.github/workflows/mobile-release.yml](file:///d:/narayana/order-it-up/.github/workflows/mobile-release.yml) for signed Android APKs, or connect [mobile/](file:///d:/narayana/order-it-up/mobile/pubspec.yaml) in [Codemagic](https://codemagic.io/) for cloud Android AAB and unsigned iOS IPA builds; use [BetaLobby](https://betalobby.com) to track Google Play's 12-tester / 14-day closed-testing requirement.

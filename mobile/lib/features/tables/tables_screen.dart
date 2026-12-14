@@ -96,6 +96,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> {
     if (ok == true && numCtrl.text.trim().isNotEmpty) {
       try {
         await ref.read(apiClientProvider).post('/tables', data: {
+          'number': numCtrl.text.trim(),
           'table_number': numCtrl.text.trim(),
           'capacity': int.tryParse(capCtrl.text) ?? 4,
           'section': sectionCtrl.text.trim(),

@@ -227,6 +227,32 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                   },
                   child: const Text('Complete'),
                 ),
+                if (o['payment_status'] != 'paid')
+                  ElevatedButton(
+                    onPressed: () async {
+                      Navigator.of(ctx).pop();
+                      try {
+                        await ref.read(apiClientProvider).patch('/orders/$id/status',
+                            data: {'payment_status': 'paid', 'status': 'completed'});
+                        await _load();
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(SnackBar(content: Text(e.toString())));
+                        }
+                      }
+                    },
+                    child: const Text('Mark Paid'),
+                  ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    _updateStatus(id, 'cancelled');
+                  },
+                  style: TextButton.styleFrom(
+                      foregroundColor: context.colors.destructive),
+                  child: const Text('Void / Cancel'),
+                ),
               ],
             ),
           ],

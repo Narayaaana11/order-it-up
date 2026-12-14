@@ -4,7 +4,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/auth/role_permissions.dart';
 import '../../core/network/api_client.dart';
-import '../../core/network/server_config.dart';
 
 class AuthUser {
   final String id;
@@ -163,13 +162,12 @@ class AuthState {
 
 class AuthNotifier extends StateNotifier<AuthState> {
   final ApiClient _api;
-  final Ref _ref;
   static const _storage = FlutterSecureStorage();
   static const _kTokenKey = 'oiu_token';
   static const _kUserKey = 'oiu_user';
   static const _kTenantKey = 'oiu_tenant';
 
-  AuthNotifier(this._api, this._ref) : super(const AuthState()) {
+  AuthNotifier(this._api) : super(const AuthState()) {
     restoreSession();
   }
 
@@ -274,14 +272,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> login(String email, String password, {bool rememberMe = false}) async {
     state = state.copyWith(loading: true);
     try {
-      // Login always authenticates against the Cloud API; post-login mode can switch to Local.
-      final cloudClient = ApiClient('${ServerConfig.defaultCloudUrl}/api');
-      final res = await cloudClient.post('/auth/login', data: {
+      final res = await _api.post('/auth/login', data: {
         'email': email.trim(),
         'password': password,
         'rememberMe': rememberMe,
       });
-      await _ref.read(serverConfigProvider.notifier).update(mode: ServerMode.cloud);
       await _applyAuthPayload(res as Map<String, dynamic>);
     } catch (e) {
       state = state.copyWith(loading: false);
@@ -344,5 +339,5 @@ class AuthNotifier extends StateNotifier<AuthState> {
 }
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier(ref.watch(apiClientProvider), ref);
+  return AuthNotifier(ref.watch(apiClientProvider));
 });

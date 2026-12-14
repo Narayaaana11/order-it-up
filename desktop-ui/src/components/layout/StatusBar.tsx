@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
-import { Server, HardDrive, Clock, AlertCircle, CheckCircle } from 'lucide-react';
+import { useEffect, useState, useRef, useCallback } from 'react';
+import { Server, HardDrive, Clock, AlertCircle, CheckCircle, Cloud, WifiOff, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'use-intl';
+import api from '@/lib/api';
+import { useConnectionModeStore, checkCloudReachable, TWO_HOUR_SYNC_MS } from '@/store/connection-mode';
 import UpdateBadge from './UpdateBadge';
 
 interface StatusInfo {
@@ -19,6 +21,68 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
   const [error, setError] = useState<string | null>(null);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const inFlightRef = useRef(false);
+  const { mode, manualOffline, isOnline, syncing, pendingOutboxCount, lastSyncAt, setMode, setOnline, setSyncing, setSyncStats } = useConnectionModeStore();
+
+  const refreshSyncStatus = useCallback(async () => {
+    try {
+      const { data } = await api.get('/system/sync-status');
+      setSyncStats({
+        pendingOutboxCount: Number(data?.pendingCount || 0),
+        lastSyncAt: data?.lastSyncAt ?? null,
+      });
+    } catch {
+      // Ignore status fetch failure
+    }
+  }, [setSyncStats]);
+
+  const runCloudSync = useCallback(async () => {
+    if (syncing) return;
+    const reachable = await checkCloudReachable();
+    setOnline(reachable);
+    if (!reachable) {
+      if (useConnectionModeStore.getState().mode === 'cloud') {
+        setMode('local', false);
+      }
+      return;
+    }
+    setSyncing(true);
+    try {
+      const { data } = await api.post('/system/sync-now');
+      setSyncStats({
+        pendingOutboxCount: Number(data?.pendingCount || 0),
+        lastSyncAt: data?.lastSyncAt || new Date().toISOString(),
+      });
+      if (!useConnectionModeStore.getState().manualOffline && useConnectionModeStore.getState().mode === 'local') {
+        setMode('cloud', false);
+      }
+    } catch {
+      // Keep local data queued until next 2h sync or manual retry
+    } finally {
+      setSyncing(false);
+    }
+  }, [syncing, setOnline, setMode, setSyncing, setSyncStats]);
+
+  useEffect(() => {
+    void refreshSyncStatus();
+    const onOnline = () => { void runCloudSync(); };
+    const onOffline = () => {
+      setOnline(false);
+      if (useConnectionModeStore.getState().mode === 'cloud') {
+        setMode('local', false);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    // Guaranteed 2-hour sync cycle regardless of Cloud or Offline (Local) mode
+    const twoHourTimer = setInterval(() => { void runCloudSync(); }, TWO_HOUR_SYNC_MS);
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      clearInterval(twoHourTimer);
+    };
+  }, [refreshSyncStatus, runCloudSync, setOnline, setMode]);
 
   useEffect(() => {
     async function fetchStatus() {
@@ -91,6 +155,47 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
       {error && (
         <span className="hidden text-red-600 sm:inline">{error}</span>
       )}
+
+      <button
+        type="button"
+        onClick={() => {
+          if (mode === 'cloud') {
+            setMode('local', true);
+          } else {
+            setMode('cloud', false);
+            void runCloudSync();
+          }
+        }}
+        title={
+          mode === 'cloud'
+            ? 'Connected to Cloud DB. Click to switch to Offline (Local) mode. Auto-syncs every 2h.'
+            : manualOffline
+              ? 'Manual Offline (Local) mode. Click to switch back to Cloud. Auto-syncs every 2h.'
+              : 'Auto Offline (Local) mode. Click to retry Cloud connection.'
+        }
+        className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium ring-1 ring-inset transition-colors ${
+          mode === 'cloud' && isOnline
+            ? 'bg-sky-50 text-sky-700 ring-sky-200/80 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800'
+            : 'bg-amber-50 text-amber-700 ring-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-800'
+        }`}
+      >
+        {mode === 'cloud' && isOnline ? <Cloud size={12} /> : <WifiOff size={12} />}
+        <span>
+          {mode === 'cloud' && isOnline ? 'Cloud' : 'Offline (Local)'}
+          {pendingOutboxCount > 0 ? ` • ${pendingOutboxCount} pending` : ''}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => { void runCloudSync(); }}
+        disabled={syncing}
+        title={lastSyncAt ? `Sync with Cloud now (Last: ${lastSyncAt})` : 'Sync with Cloud now (Auto every 2h)'}
+        className="inline-flex h-6 items-center gap-1 rounded-full px-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+      >
+        <RefreshCw size={11} className={syncing ? 'animate-spin' : ''} />
+        <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync'}</span>
+      </button>
 
       <div className="ms-auto flex h-full items-center divide-x divide-border/70">
         <div className="hidden items-center gap-1 px-3 text-[10px] text-muted-foreground font-medium lg:flex">

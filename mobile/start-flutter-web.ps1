@@ -14,4 +14,8 @@ if ($existing) {
 }
 
 Set-Location $PSScriptRoot
-& flutter run -d chrome --web-port 3000
+$argsList = @('run', '-d', 'chrome', '--web-port', '3000')
+if (Test-Path (Join-Path $PSScriptRoot '.env')) {
+  $argsList += '--dart-define-from-file=.env'
+}
+& flutter @argsList

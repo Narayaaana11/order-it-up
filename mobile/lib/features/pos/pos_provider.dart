@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/server_config.dart';
 import '../../core/storage/offline_db.dart';
 import '../../core/storage/sync_service.dart';
 import '../../core/utils/formatters.dart';
@@ -263,15 +264,23 @@ class PosNotifier extends StateNotifier<PosState> {
   final ApiClient _api;
   final SyncNotifier _sync;
   String? _branchId;
+  final bool _isCloudMode;
 
-  PosNotifier(this._api, this._sync, {String? branchId})
-      : _branchId = branchId,
+  PosNotifier(
+    this._api,
+    this._sync, {
+    String? branchId,
+    bool autoLoad = true,
+    bool isCloudMode = false,
+  })  : _branchId = branchId,
+        _isCloudMode = isCloudMode,
         super(const PosState()) {
-    loadCatalog();
+    if (autoLoad) loadCatalog();
   }
 
   Future<String?> _resolveBranchId() async {
     if (_branchId != null && _branchId!.isNotEmpty) return _branchId;
+    if (!_isCloudMode) return null;
     try {
       final res = await _api.get('/branches');
       final list = _extractList(res, 'branches');
@@ -541,6 +550,7 @@ class PosNotifier extends StateNotifier<PosState> {
     final branchId = await _resolveBranchId();
     final payload = {
       if (branchId != null && branchId.isNotEmpty) 'branch_id': branchId,
+      'type': state.orderType,
       'order_type': state.orderType,
       if (state.selectedTableId != null) 'table_id': state.selectedTableId,
       if (state.customerId != null) 'customer_id': state.customerId,
@@ -600,6 +610,16 @@ class PosNotifier extends StateNotifier<PosState> {
         order: orderMap,
         bill: billMap,
       );
+    } on ApiException catch (e) {
+      final status = e.statusCode;
+      if (status != null && status >= 400 && status < 500) {
+        state = state.copyWith(submitting: false);
+        throw Exception(e.message);
+      }
+      await _sync.enqueueOffline('POST', '/orders', payload);
+      clearCart();
+      state = state.copyWith(submitting: false);
+      return (queuedOffline: true, order: payload, bill: null);
     } on DioException catch (e) {
       final status = e.response?.statusCode;
       if (status != null && status >= 400 && status < 500) {
@@ -623,10 +643,13 @@ class PosNotifier extends StateNotifier<PosState> {
 }
 
 final posProvider = StateNotifierProvider<PosNotifier, PosState>((ref) {
-  final branchId = ref.watch(authProvider).user?.branchId;
+  final auth = ref.watch(authProvider);
+  final serverConfig = ref.watch(serverConfigProvider);
   return PosNotifier(
     ref.watch(apiClientProvider),
     ref.watch(syncProvider.notifier),
-    branchId: branchId,
+    branchId: auth.user?.branchId,
+    autoLoad: auth.isAuthenticated,
+    isCloudMode: serverConfig.mode == ServerMode.cloud,
   );
 });

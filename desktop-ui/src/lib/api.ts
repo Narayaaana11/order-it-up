@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Capacitor } from '@capacitor/core';
 import { getCloudApiUrl } from '@/lib/urls';
+import { useConnectionModeStore } from '@/store/connection-mode';
 
 let authRedirectInProgress = false;
 
@@ -64,26 +65,29 @@ export function isCloudApiActive(): boolean {
     return true;
   }
   if (typeof window === 'undefined') return false;
+  const conn = useConnectionModeStore.getState();
+  if (conn.mode === 'local' || !conn.isOnline) {
+    return false;
+  }
+  if (isElectronEnvironment() || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+    return conn.mode === 'cloud' && localStorage.getItem('oiu_auth_mode') !== 'local';
+  }
   return !(
-    isElectronEnvironment() ||
-    window.location.hostname === 'localhost' ||
-    window.location.hostname === '127.0.0.1' ||
     window.location.hostname.endsWith('.local') ||
     window.location.protocol === 'http:'
   );
 }
 
-/**
- * Derives appropriate base API URL depending on deployment context:
- * - Inside Electron Desktop / localhost (unless NEXT_PUBLIC_OIU_USE_CLOUD_API=true): Local Express server
- * - In Web Browser (e.g. Cloudflare Pages) or cloud mode: Cloudflare Edge Worker API
- */
+function getLocalApiBaseUrl(): string {
+  if (typeof window === 'undefined') return '/api';
+  return `${window.location.origin}/api`;
+}
+
 export function getApiBaseUrl(): string {
   if (isCloudApiActive()) {
     return CLOUD_API_BASE;
   }
-  if (typeof window === 'undefined') return '/api';
-  return `${window.location.origin}/api`;
+  return getLocalApiBaseUrl();
 }
 
 // Default API client (adapts to environment)
@@ -104,14 +108,19 @@ export const cloudApi = axios.create({
   },
 });
 
-function attachAuthToken(instance: typeof api, preferCloudToken = false) {
+function attachAuthToken(instance: typeof api, forceCloud = false) {
   instance.interceptors.request.use((config) => {
     if (typeof window !== 'undefined') {
-      const token = preferCloudToken
+      const useCloud = forceCloud || isCloudApiActive();
+      if (!forceCloud) {
+        const reqUrl = String(config.url || '');
+        // System outbox & sync status endpoints always live on local Express (:3001)
+        const isLocalSystem = reqUrl.startsWith('/system/');
+        config.baseURL = isLocalSystem || !useCloud ? getLocalApiBaseUrl() : CLOUD_API_BASE;
+      }
+      const token = useCloud
         ? (localStorage.getItem('cloud_token') || localStorage.getItem('token'))
         : (localStorage.getItem('token') || localStorage.getItem('cloud_token'));
-      // Endpoint-specific bearer capabilities (for example public QR menu and
-      // order-tracking tokens) must take precedence over the signed-in staff JWT.
       if (token && !config.headers.Authorization) {
         config.headers.Authorization = `Bearer ${token}`;
       }
@@ -120,7 +129,7 @@ function attachAuthToken(instance: typeof api, preferCloudToken = false) {
   });
 }
 
-attachAuthToken(api, isCloudApiActive());
+attachAuthToken(api, false);
 attachAuthToken(cloudApi, true);
 
 function handleAuthError(error: any, isCloudClient = false) {
@@ -167,8 +176,46 @@ function handleAuthError(error: any, isCloudClient = false) {
   return Promise.reject(error);
 }
 
-// Handle 401 responses without infinite refresh loops
-api.interceptors.response.use((response) => response, (err) => handleAuthError(err, false));
+// Handle network offline fallback + 401 responses without infinite refresh loops
+api.interceptors.response.use(
+  (response) => response,
+  async (err) => {
+    const isNetworkError =
+      typeof window !== 'undefined' &&
+      (!err?.response || err?.code === 'ERR_NETWORK' || err?.code === 'ECONNABORTED');
+    const wasCloudRequest = String(err?.config?.baseURL || '').includes('workers.dev') ||
+      String(err?.config?.baseURL || '') === CLOUD_API_BASE;
+
+    if (isNetworkError && wasCloudRequest) {
+      const conn = useConnectionModeStore.getState();
+      conn.setOnline(false);
+      if (conn.mode === 'cloud') {
+        conn.setMode('local', false);
+      }
+
+      const method = String(err?.config?.method || 'get').toLowerCase();
+      const url = String(err?.config?.url || '');
+      const isMutation = ['post', 'put', 'patch', 'delete'].includes(method);
+      if (isMutation && !url.includes('/auth/') && !url.startsWith('/system/')) {
+        try {
+          const parsedBody =
+            typeof err?.config?.data === 'string'
+              ? JSON.parse(err.config.data)
+              : err?.config?.data;
+          await axios.post(`${getLocalApiBaseUrl()}/system/offline-outbox`, {
+            method: method.toUpperCase(),
+            path: url,
+            payload: parsedBody ?? {},
+          });
+          conn.setSyncStats({ pendingOutboxCount: conn.pendingOutboxCount + 1 });
+        } catch {
+          // Local outbox enqueue best-effort
+        }
+      }
+    }
+    return handleAuthError(err, false);
+  }
+);
 cloudApi.interceptors.response.use((response) => response, (err) => handleAuthError(err, true));
 
 export default api;

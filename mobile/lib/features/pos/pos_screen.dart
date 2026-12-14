@@ -13,6 +13,8 @@ import 'widgets/addon_modal.dart';
 import 'widgets/bill_preview_modal.dart';
 import 'widgets/payment_modal.dart';
 import 'widgets/pos_action_modals.dart';
+import 'widgets/pos_lock_modal.dart';
+import 'widgets/table_checkout_modal.dart';
 import 'widgets/table_picker_modal.dart';
 
 class PosScreen extends ConsumerStatefulWidget {
@@ -399,12 +401,16 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     }
 
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: c.background,
         border: Border(bottom: BorderSide(color: c.border)),
       ),
-      child: Row(
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _orderTypePills(
             pos.orderType,
@@ -412,38 +418,34 @@ class _PosScreenState extends ConsumerState<PosScreen> {
             isRestaurant,
             c,
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 3,
-            child: SizedBox(
-              height: 38,
-              child: TextField(
-                controller: _searchCtrl,
-                onChanged: (v) => setState(() => _search = v.trim()),
-                onSubmitted: _onSearchSubmitted,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search, size: 17),
-                  hintText: 'Search products...',
-                  isDense: true,
-                  filled: true,
-                  fillColor: c.muted,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: BorderSide.none,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: BorderSide.none,
-                  ),
+          SizedBox(
+            width: 190,
+            height: 38,
+            child: TextField(
+              controller: _searchCtrl,
+              onChanged: (v) => setState(() => _search = v.trim()),
+              onSubmitted: _onSearchSubmitted,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search, size: 17),
+                hintText: 'Search products...',
+                isDense: true,
+                filled: true,
+                fillColor: c.muted,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide.none,
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 8),
           SizedBox(
-            width: 120,
+            width: 112,
             height: 38,
             child: TextField(
               controller: _phoneCtrl,
@@ -461,19 +463,26 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 6),
           SizedBox(
-            width: 132,
+            width: 124,
             height: 38,
             child: TextField(
               controller: _nameCtrl,
               readOnly: pos.customerId != null,
-              onTap: () => showCreateCustomerModal(
-                context: context,
-                ref: ref,
-                initialPhone: _phoneCtrl.text,
-                initialName: _nameCtrl.text,
-              ),
+              onTap: () => pos.customerId != null
+                  ? showEditCustomerModal(
+                      context: context,
+                      ref: ref,
+                      customerId: pos.customerId!,
+                      initialName: pos.customerName ?? _nameCtrl.text,
+                      initialPhone: pos.customerPhone ?? _phoneCtrl.text,
+                    )
+                  : showCreateCustomerModal(
+                      context: context,
+                      ref: ref,
+                      initialPhone: _phoneCtrl.text,
+                      initialName: _nameCtrl.text,
+                    ),
               decoration: InputDecoration(
                 hintText: pos.customerName ?? 'Name auto-fills',
                 isDense: true,
@@ -488,41 +497,56 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          _topbarActionBtn(
-            icon: Icons.account_balance_wallet_outlined,
-            tooltip: 'Cash Drawer & Shift',
-            onTap: () => showCashDrawerShiftModal(
-              context: context,
-              ref: ref,
-              currency: currency,
-            ),
-            c: c,
-          ),
-          const SizedBox(width: 4),
-          _topbarActionBtn(
-            icon: Icons.key_outlined,
-            tooltip: 'Switch Operator (PIN)',
-            onTap: () => showPinSwitchModal(context: context, ref: ref),
-            c: c,
-          ),
-          const SizedBox(width: 4),
-          _topbarActionBtn(
-            icon: Icons.receipt_outlined,
-            tooltip: 'Open Tabs & Held Orders',
-            onTap: () => showOpenTabsModal(
-              context: context,
-              ref: ref,
-              currency: currency,
-            ),
-            c: c,
-          ),
-          const SizedBox(width: 4),
-          _topbarActionBtn(
-            icon: Icons.refresh,
-            tooltip: 'Refresh Menu',
-            onTap: notifier.loadCatalog,
-            c: c,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _topbarActionBtn(
+                icon: Icons.account_balance_wallet_outlined,
+                tooltip: 'Cash Drawer & Shift',
+                onTap: () => showCashDrawerShiftModal(
+                  context: context,
+                  ref: ref,
+                  currency: currency,
+                ),
+                c: c,
+              ),
+              const SizedBox(width: 4),
+              _topbarActionBtn(
+                icon: Icons.key_outlined,
+                tooltip: 'Switch Operator (PIN)',
+                onTap: () => showPinSwitchModal(context: context, ref: ref),
+                c: c,
+              ),
+              const SizedBox(width: 4),
+              _topbarActionBtn(
+                icon: Icons.receipt_outlined,
+                tooltip: 'Open Tabs & Held Orders',
+                onTap: () => showOpenTabsModal(
+                  context: context,
+                  ref: ref,
+                  currency: currency,
+                ),
+                c: c,
+              ),
+              const SizedBox(width: 4),
+              _topbarActionBtn(
+                icon: Icons.lock_outline,
+                tooltip: 'Lock POS Screen',
+                onTap: () => showPosLockModal(
+                  context: context,
+                  ref: ref,
+                  staffName: ref.read(authProvider).user?.name ?? 'Staff',
+                ),
+                c: c,
+              ),
+              const SizedBox(width: 4),
+              _topbarActionBtn(
+                icon: Icons.refresh,
+                tooltip: 'Refresh Menu',
+                onTap: notifier.loadCatalog,
+                c: c,
+              ),
+            ],
           ),
         ],
       ),
@@ -1092,6 +1116,33 @@ class _CartPanel extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if (pos.selectedTableId != null) ...[
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => showTableCheckoutModal(
+                        context: context,
+                        ref: ref,
+                        tableId: pos.selectedTableId!,
+                        tableLabel: pos.selectedTableLabel ?? 'Table',
+                        currency: currency,
+                        onAppendItems: () {},
+                        onSettled: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Table bill settled!')),
+                          );
+                        },
+                      ),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 15),
+                      label: const Text('Table Orders / Settle',
+                          style: TextStyle(fontSize: 12)),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 34),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -1192,12 +1243,22 @@ class _CartPanel extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Tax',
+                    Text('Tax / GST',
                         style:
                             TextStyle(color: c.mutedForeground, fontSize: 12)),
                     Text(formatMoney(pos.taxTotal, currency: currency),
                         style: const TextStyle(fontSize: 12)),
                   ],
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  onChanged: notifier.setOrderNotes,
+                  decoration: const InputDecoration(
+                    hintText: 'Order notes (optional)...',
+                    isDense: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
                 ),
               ],
             ),

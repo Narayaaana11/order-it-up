@@ -92,17 +92,11 @@ const List<NavDestination> kNavDestinations = [
     primaryMobileTab: true,
   ),
   NavDestination(
-    route: '/dashboard',
-    label: 'Dashboard',
-    icon: Icons.grid_view_outlined,
-    roles: ownerOnly,
+    route: '/tables',
+    label: 'Tables',
+    icon: Icons.table_chart_outlined,
+    roles: posOrderRoles,
     primaryMobileTab: true,
-  ),
-  NavDestination(
-    route: '/ai-insights',
-    label: 'AI Copilot',
-    icon: Icons.auto_awesome_outlined,
-    roles: ownerManager,
   ),
   NavDestination(
     route: '/orders',
@@ -116,42 +110,6 @@ const List<NavDestination> kNavDestinations = [
     label: 'Online Orders',
     icon: Icons.delivery_dining_outlined,
     roles: ownerManagerCashier,
-  ),
-  NavDestination(
-    route: '/reports',
-    label: 'Reports',
-    icon: Icons.bar_chart_outlined,
-    roles: ownerManager,
-  ),
-  NavDestination(
-    route: '/reservations',
-    label: 'Reservations',
-    icon: Icons.event_available_outlined,
-    roles: ownerManagerCashier,
-  ),
-  NavDestination(
-    route: '/inventory',
-    label: 'Inventory',
-    icon: Icons.warehouse_outlined,
-    roles: ownerManager,
-  ),
-  NavDestination(
-    route: '/expenses',
-    label: 'Expenses',
-    icon: Icons.attach_money_outlined,
-    roles: ownerManager,
-  ),
-  NavDestination(
-    route: '/products',
-    label: 'Products',
-    icon: Icons.inventory_2_outlined,
-    roles: ownerManager,
-  ),
-  NavDestination(
-    route: '/tables',
-    label: 'Tables',
-    icon: Icons.table_chart_outlined,
-    roles: posOrderRoles,
     primaryMobileTab: true,
   ),
   NavDestination(
@@ -162,15 +120,22 @@ const List<NavDestination> kNavDestinations = [
     primaryMobileTab: true,
   ),
   NavDestination(
-    route: '/customers',
-    label: 'Customers',
-    icon: Icons.people_outline,
-    roles: ownerManagerCashier,
+    route: '/dashboard',
+    label: 'Dashboard',
+    icon: Icons.grid_view_outlined,
+    roles: ownerManager,
+    primaryMobileTab: true,
   ),
   NavDestination(
-    route: '/staff',
-    label: 'Staff',
-    icon: Icons.person_outline,
+    route: '/reports',
+    label: 'Reports',
+    icon: Icons.bar_chart_outlined,
+    roles: ownerManager,
+  ),
+  NavDestination(
+    route: '/products',
+    label: 'Products',
+    icon: Icons.inventory_2_outlined,
     roles: ownerManager,
   ),
   NavDestination(
@@ -179,31 +144,19 @@ const List<NavDestination> kNavDestinations = [
     icon: Icons.settings_outlined,
     roles: allRoles,
   ),
-  NavDestination(
-    route: '/addon-groups',
-    label: 'Addon Groups',
-    icon: Icons.tune_outlined,
-    roles: ownerManager,
-  ),
-  NavDestination(
-    route: '/whatsapp',
-    label: 'WhatsApp',
-    icon: Icons.chat_outlined,
-    roles: ownerManagerCashier,
-  ),
-  NavDestination(
-    route: '/audit-logs',
-    label: 'Audit Logs',
-    icon: Icons.history_outlined,
-    roles: ownerManager,
-  ),
-  NavDestination(
-    route: '/support',
-    label: 'Support',
-    icon: Icons.support_agent_outlined,
-    roles: allRoles,
-  ),
 ];
 
 List<NavDestination> navForRole(UserRole role) =>
     kNavDestinations.where((d) => d.roles.contains(role)).toList();
+
+List<NavDestination> primaryMobileTabsForRole(UserRole role) {
+  final allowed = navForRole(role);
+  if (role == UserRole.owner) {
+    const ownerRoutes = ['/pos', '/tables', '/orders', '/dashboard'];
+    return ownerRoutes
+        .map((r) => allowed.where((d) => d.route == r).firstOrNull)
+        .whereType<NavDestination>()
+        .toList();
+  }
+  return allowed.where((d) => d.primaryMobileTab).take(4).toList();
+}

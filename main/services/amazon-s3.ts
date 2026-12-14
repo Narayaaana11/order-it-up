@@ -12,6 +12,7 @@ import { randomUUID } from 'crypto';
 import log from 'electron-log';
 import { safeStorage, app } from 'electron';
 import { getDatabase, now, createBackup } from '../db';
+import { pingHeartbeat } from './free-tier-observability';
 
 export interface S3ServiceConfig {
   bucketName: string;
@@ -1083,9 +1084,11 @@ export class AmazonS3Service {
       if (nowMs - lastBackupTime >= 24 * 60 * 60 * 1000) {
         log.info('[S3] Triggering scheduled daily backup to S3...');
         await this.uploadBackup();
+        void pingHeartbeat(process.env.HEALTHCHECKS_BACKUP_URL, 'ok');
       }
     } catch (err) {
       log.error('[S3] Scheduled backup failed:', err);
+      void pingHeartbeat(process.env.HEALTHCHECKS_BACKUP_URL, 'fail');
     }
   }
 

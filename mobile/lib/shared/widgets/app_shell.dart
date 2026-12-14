@@ -114,7 +114,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
 
     // Phone layout (< 768px): AppBar + Drawer + Bottom Navigation Bar
-    final primaryTabs = navItems.where((d) => d.primaryMobileTab).take(4).toList();
+    final primaryTabs = primaryMobileTabsForRole(role);
     if (primaryTabs.isEmpty && navItems.isNotEmpty) {
       primaryTabs.add(navItems.first);
     }
@@ -392,12 +392,19 @@ class _SidebarContent extends StatelessWidget {
                           fontSize: 12.5, fontWeight: FontWeight.w600),
                     ),
                   ),
-                  InkWell(
-                    onTap: onLogout,
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(Icons.logout, size: 16, color: c.destructive),
+                  Semantics(
+                    label: 'Sign Out',
+                    button: true,
+                    child: Tooltip(
+                      message: 'Sign Out',
+                      child: InkWell(
+                        onTap: onLogout,
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(Icons.logout, size: 16, color: c.destructive),
+                        ),
+                      ),
                     ),
                   ),
                 ],

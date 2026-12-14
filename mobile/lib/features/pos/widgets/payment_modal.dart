@@ -203,7 +203,10 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
                 onPressed: (i) => setState(() => _percentDiscount = i == 1),
                 borderRadius: BorderRadius.circular(8),
                 constraints: const BoxConstraints(minHeight: 38, minWidth: 42),
-                children: const [Text('\$'), Text('%')],
+                children: [
+                  Text(widget.currency == 'INR' ? '₹' : '\$'),
+                  const Text('%'),
+                ],
               ),
             ],
           ),
@@ -232,7 +235,7 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
                     setState(() {});
                   },
                 ),
-                for (final amt in [10, 20, 50, 100])
+                for (final amt in [50, 100, 200, 500])
                   ActionChip(
                     label: Text('+$amt'),
                     onPressed: () {
@@ -240,6 +243,36 @@ class _PaymentDialogBodyState extends State<_PaymentDialogBody> {
                       _tenderedCtrl.text = next.toStringAsFixed(2);
                       setState(() {});
                     },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // TouchNumberPad matching Desktop POS
+            GridView.count(
+              shrinkWrap: true,
+              crossAxisCount: 3,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              childAspectRatio: 2.5,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (final key in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'])
+                  OutlinedButton(
+                    onPressed: () {
+                      final cur = _tenderedCtrl.text;
+                      if (key == '⌫') {
+                        _tenderedCtrl.text =
+                            cur.isEmpty ? '' : cur.substring(0, cur.length - 1);
+                      } else if (key == '.' && cur.contains('.')) {
+                        return;
+                      } else {
+                        _tenderedCtrl.text = '$cur$key';
+                      }
+                      setState(() {});
+                    },
+                    child: Text(key,
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700)),
                   ),
               ],
             ),

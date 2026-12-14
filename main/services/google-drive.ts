@@ -10,6 +10,7 @@ import log from 'electron-log';
 import { auth as googleAuth, drive } from '@googleapis/drive';
 import { getDatabase, now, createBackup } from '../db';
 import { SHUTDOWN_TIMEOUT_MS } from '../shutdown';
+import { pingHeartbeat } from './free-tier-observability';
 
 // Use OAuth2 constructor from @googleapis/drive to avoid version mismatches.
 type OAuth2Client = InstanceType<typeof googleAuth.OAuth2>;
@@ -293,8 +294,10 @@ class GoogleDriveService {
     if (!isBackupDue(settings.google_drive_last_backup_at || null, frequency)) return;
     try {
       await this.backupNow();
+      void pingHeartbeat(process.env.HEALTHCHECKS_BACKUP_URL, 'ok');
     } catch (err) {
       log.warn('[GoogleDrive] scheduled backup failed', (err as Error).message);
+      void pingHeartbeat(process.env.HEALTHCHECKS_BACKUP_URL, 'fail');
     }
   }
 

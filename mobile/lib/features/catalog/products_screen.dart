@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -17,6 +18,7 @@ class ProductsScreen extends ConsumerStatefulWidget {
 class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   bool _loading = true;
   List<Map<String, dynamic>> _products = const [];
+  List<Map<String, dynamic>> _categories = const [];
   String _search = '';
 
   @override
@@ -28,54 +30,152 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await ref.read(apiClientProvider).get('/products');
+      final api = ref.read(apiClientProvider);
+      final results = await Future.wait([
+        api.get('/products'),
+        api.get('/categories').catchError((_) => const []),
+      ]);
+      final res = results[0];
+      final catRes = results[1];
       final list = res is List
           ? res.whereType<Map<String, dynamic>>().toList()
           : (res is Map && res['products'] is List
               ? (res['products'] as List).whereType<Map<String, dynamic>>().toList()
               : <Map<String, dynamic>>[]);
-      if (mounted) setState(() => _products = list);
+      final cats = catRes is List
+          ? catRes.whereType<Map<String, dynamic>>().toList()
+          : (catRes is Map && catRes['categories'] is List
+              ? (catRes['categories'] as List).whereType<Map<String, dynamic>>().toList()
+              : <Map<String, dynamic>>[]);
+      if (mounted) {
+        setState(() {
+          _products = list;
+          _categories = cats;
+        });
+      }
     } catch (_) {} finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _addProductDialog() async {
-    final nameCtrl = TextEditingController();
-    final priceCtrl = TextEditingController();
+  Future<void> _openProductDialog([Map<String, dynamic>? existing]) async {
+    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
+    final priceCtrl = TextEditingController(text: '${existing?['price'] ?? ''}');
+    final taxCtrl = TextEditingController(text: '${existing?['tax_rate'] ?? 5}');
+    final skuCtrl = TextEditingController(text: existing?['sku']?.toString() ?? '');
+    String? categoryId = existing?['category_id']?.toString();
+    String dietary = existing?['dietary_type']?.toString() ?? 'veg';
+    bool isActive = existing == null || (existing['is_active'] != false && existing['is_active'] != 0);
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Product'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Product Name')),
-            const SizedBox(height: 10),
-            TextField(
-                controller: priceCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Price')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text(existing == null ? 'Add Product' : 'Edit Product'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Product Name *')),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                          controller: priceCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Price *')),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                          controller: taxCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Tax (%)')),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (_categories.isNotEmpty)
+                  DropdownButtonFormField<String?>(
+                    initialValue: _categories.any((c) => c['id']?.toString() == categoryId)
+                        ? categoryId
+                        : null,
+                    decoration: const InputDecoration(labelText: 'Category', isDense: true),
+                    items: [
+                      const DropdownMenuItem<String?>(value: null, child: Text('Uncategorized')),
+                      ..._categories.map((c) => DropdownMenuItem<String?>(
+                            value: c['id']?.toString(),
+                            child: Text(c['name']?.toString() ?? ''),
+                          )),
+                    ],
+                    onChanged: (v) => setState(() => categoryId = v),
+                  ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: ['veg', 'non_veg', 'egg', 'vegan'].contains(dietary)
+                            ? dietary
+                            : 'veg',
+                        decoration: const InputDecoration(labelText: 'Dietary', isDense: true),
+                        items: const [
+                          DropdownMenuItem(value: 'veg', child: Text('Veg')),
+                          DropdownMenuItem(value: 'non_veg', child: Text('Non-Veg')),
+                          DropdownMenuItem(value: 'egg', child: Text('Egg')),
+                          DropdownMenuItem(value: 'vegan', child: Text('Vegan')),
+                        ],
+                        onChanged: (v) => setState(() => dietary = v ?? 'veg'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                          controller: skuCtrl,
+                          decoration: const InputDecoration(labelText: 'SKU / Code')),
+                    ),
+                  ],
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Active on Menu'),
+                  value: isActive,
+                  onChanged: (v) => setState(() => isActive = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel')),
+            ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(existing == null ? 'Create' : 'Save')),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel')),
-          ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Create')),
-        ],
       ),
     );
     if (ok == true && nameCtrl.text.trim().isNotEmpty) {
+      final payload = {
+        'name': nameCtrl.text.trim(),
+        'price': num.tryParse(priceCtrl.text) ?? 0,
+        'tax_rate': num.tryParse(taxCtrl.text) ?? 0,
+        if (categoryId != null) 'category_id': categoryId,
+        'dietary_type': dietary,
+        if (skuCtrl.text.trim().isNotEmpty) 'sku': skuCtrl.text.trim(),
+        'is_active': isActive ? 1 : 0,
+      };
       try {
-        await ref.read(apiClientProvider).post('/products', data: {
-          'name': nameCtrl.text.trim(),
-          'price': num.tryParse(priceCtrl.text) ?? 0,
-        });
+        final api = ref.read(apiClientProvider);
+        if (existing == null) {
+          await api.post('/products', data: payload);
+        } else {
+          await api.put('/products/${existing['id']}', data: payload);
+        }
         await _load();
       } catch (e) {
         if (mounted) {
@@ -86,6 +186,20 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     }
     nameCtrl.dispose();
     priceCtrl.dispose();
+    taxCtrl.dispose();
+    skuCtrl.dispose();
+  }
+
+  Future<void> _deleteProduct(String id) async {
+    try {
+      await ref.read(apiClientProvider).delete('/products/$id');
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
   }
 
   @override
@@ -104,11 +218,41 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       currentRoute: '/products',
       title: 'Products & Menu',
       actions: [
-        IconButton(icon: const Icon(Icons.add), onPressed: _addProductDialog),
+        IconButton(
+            tooltip: 'Add Product',
+            icon: const Icon(Icons.add),
+            onPressed: () => _openProductDialog()),
         IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
       ],
       child: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('Products'),
+                    selected: true,
+                    onSelected: (_) {},
+                  ),
+                  const SizedBox(width: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.tune_outlined, size: 16),
+                    label: const Text('Addon Groups'),
+                    onPressed: () => context.go('/addon-groups'),
+                  ),
+                  const SizedBox(width: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.warehouse_outlined, size: 16),
+                    label: const Text('Inventory'),
+                    onPressed: () => context.go('/inventory'),
+                  ),
+                ],
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.all(16),
             child: TextField(
@@ -143,10 +287,24 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                               style: TextStyle(
                                   fontSize: 12, color: c.mutedForeground),
                             ),
-                            trailing: Text(
-                              formatMoney(asNum(p['price']), currency: currency),
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w700, color: c.brand),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  formatMoney(asNum(p['price']), currency: currency),
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w700, color: c.brand),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.edit_outlined, size: 18),
+                                  onPressed: () => _openProductDialog(p),
+                                ),
+                                IconButton(
+                                  icon: Icon(Icons.delete_outline,
+                                      size: 18, color: c.destructive),
+                                  onPressed: () => _deleteProduct(p['id'].toString()),
+                                ),
+                              ],
                             ),
                           ),
                         );
