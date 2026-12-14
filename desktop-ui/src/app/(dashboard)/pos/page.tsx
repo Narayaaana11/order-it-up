@@ -691,7 +691,15 @@ export default function POSPage() {
           : await api.post('/orders', orderPayload, { headers: { 'Idempotency-Key': orderAttempt.idempotencyKey } });
         if (!orderAttempt.order) savePostpaidAttempt({ ...orderAttempt, order: data.order as Order });
         toast.success(t('orderPlaced', { number: data.order.order_number }));
-        orderForKot = data.order as Order;
+        const selectedTable = cart.tableId ? tables.find((tbl) => String(tbl.id) === String(cart.tableId)) : undefined;
+        orderForKot = {
+          ...(data.order as Order),
+          type: (data.order as Order).type || cart.orderType,
+          created_at: (data.order as Order).created_at || new Date().toISOString(),
+          table: (data.order as Order).table || (selectedTable ? { name: selectedTable.name } : undefined),
+          special_instructions: (data.order as Order).special_instructions || cart.orderNotes || undefined,
+          ...(user?.name ? { created_by_name: user.name } : {}),
+        } as Order;
         clearPostpaidAttempt();
       }
 

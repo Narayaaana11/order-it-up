@@ -600,7 +600,9 @@ export async function handleCreateOrder(
   const orderNumber = typeof body?.order_number === 'string' && body.order_number.trim()
     ? body.order_number.trim()
     : `ORD-${Date.now().toString().slice(-6)}`;
-  const orderType = typeof body?.order_type === 'string' ? body.order_type : 'dine_in';
+  const orderType = typeof body?.order_type === 'string'
+    ? body.order_type
+    : (typeof body?.type === 'string' ? body.type : 'dine_in');
   const tableId = typeof body?.table_id === 'string' && body.table_id.trim() ? body.table_id.trim() : null;
   const tableNumber = typeof body?.table_number === 'string' ? body.table_number.trim() : null;
   const customerName = typeof body?.customer_name === 'string' ? body.customer_name.trim() : null;
@@ -825,6 +827,13 @@ export async function handleCreateOrder(
         restaurant_id: branch.restaurant_id,
         branch_id: branchId,
         order_number: orderNumber,
+        type: orderType,
+        order_type: orderType,
+        table_id: tableId,
+        table_number: tableNumber,
+        customer_name: customerName,
+        created_by_name: typeof claims?.name === 'string' ? claims.name : null,
+        special_instructions: notes,
         status: 'active',
         kitchen_status: 'pending',
         payment_status: 'unpaid',
@@ -833,6 +842,8 @@ export async function handleCreateOrder(
         discount_total: discountTotal,
         grand_total: grandTotal,
         version: 1,
+        ordered_at: now,
+        created_at: now,
         items: processedItems,
         kitchen_ticket_id: ticketId,
       },

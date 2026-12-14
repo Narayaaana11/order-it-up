@@ -288,6 +288,7 @@ class PrinterService {
         text-align: left;
       }
       @media print {
+        * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         body { width: ${mmWidth} !important; max-width: ${mmWidth} !important; }
         @page { size: ${mmWidth} auto; margin: 0; }
       }
