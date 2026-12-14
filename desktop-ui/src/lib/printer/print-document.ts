@@ -70,7 +70,7 @@ export function resolveBillPrintLanguages(uiLanguage?: Language): ResolvedPrintL
 }
 
 /** Synchronous per-language translator backed by the shared loader cache. */
-function translatorFor(language: Language | string): ((key: string) => string) | null {
+function translatorFor(language: Language | string): ((key: string, values?: Record<string, unknown>) => string) | null {
   const lang = (Object.keys(LANGUAGES) as Language[]).includes(language as Language)
     ? (language as Language)
     : null;
@@ -80,18 +80,28 @@ function translatorFor(language: Language | string): ((key: string) => string) |
   if (!messages) return null;
   // `createTranslator` resolves dotted keys against the whole message tree;
   // the cached messages are untyped, so the translator accepts any key here.
-  return createTranslator({ locale, messages }) as unknown as (key: string) => string;
+  return createTranslator({ locale, messages }) as unknown as (key: string, values?: Record<string, unknown>) => string;
 }
 
 /** Pure label-catalog lookup for PrintContext backed by shared messages. */
 export const printLabelResolver: LabelResolver = (conceptId: string, language: string) => {
+  const values = conceptId === 'pos.tableLabel' ? { name: '' } : undefined;
   const primary = translatorFor(language);
   if (primary) {
-    const resolved = primary(conceptId);
-    if (resolved !== conceptId) return resolved;
+    try {
+      const resolved = primary(conceptId, values);
+      if (resolved !== conceptId) return resolved;
+    } catch {
+      // Fallback to English or conceptId
+    }
   }
   const fallback = translatorFor('en');
-  return fallback ? fallback(conceptId) : conceptId;
+  if (!fallback) return conceptId;
+  try {
+    return fallback(conceptId, values);
+  } catch {
+    return conceptId;
+  }
 };
 
 /** Loads requested receipt language message bundles into memory before building documents. */

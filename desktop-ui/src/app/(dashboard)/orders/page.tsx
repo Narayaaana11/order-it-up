@@ -197,6 +197,8 @@ export default function OrdersPage() {
   const [printingBillId, setPrintingBillId] = useState<number | null>(null);
   const [sendingWaOrderId, setSendingWaOrderId] = useState<number | null>(null);
   const [confirmPrintBillId, setConfirmPrintBillId] = useState<number | null>(null);
+  const [upiMerchantId, setUpiMerchantId] = useState('');
+  const [verifyingPaymentOrderId, setVerifyingPaymentOrderId] = useState<string | number | null>(null);
 
   // Other states
   const [addItemsOrder, setAddItemsOrder] = useState<Order | null>(null);
@@ -507,16 +509,56 @@ export default function OrdersPage() {
       }
     };
      
+    api.get('/settings/upi_merchant_id')
+      .then((res) => {
+        const val = String(res.data?.setting?.value || '').trim();
+        if (val) setUpiMerchantId(val);
+      })
+      .catch(() => {});
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setTablesRequired]);
 
-  const isOrderPaid = (order: Order) => order.bill?.payment_status === 'paid';
+  const isOrderPaid = (order: Order) => {
+    const raw = order.bill?.payment_status ?? (order as unknown as { payment_status?: string }).payment_status;
+    return raw === 'paid';
+  };
 
   const paymentStatusOf = (order: Order): 'paid' | 'partial' | 'unpaid' | null => {
     if (order.status === 'cancelled') return null;
-    if (order.bill?.payment_status === 'paid') return 'paid';
-    if (order.bill?.payment_status === 'partial') return 'partial';
+    const raw = order.bill?.payment_status ?? (order as unknown as { payment_status?: string }).payment_status;
+    if (raw === 'paid') return 'paid';
+    if (raw === 'partial' || raw === 'partially_paid') return 'partial';
     return 'unpaid';
+  };
+
+  const handleVerifyUpiPayment = async (order: Order, total: number) => {
+    setVerifyingPaymentOrderId(order.id);
+    try {
+      await api.post('/payments/verify', {
+        order_id: order.id,
+        merchant_id: upiMerchantId || undefined,
+        amount: total,
+      });
+      if (isElectronEnvironment()) {
+        let billId = order.bill?.id;
+        if (!billId) {
+          const { data } = await api.post('/bills/generate', { order_id: order.id });
+          billId = data?.bill?.id;
+        }
+        if (billId) {
+          await api.post(`/bills/${billId}/payments`, {
+            payments: [{ method: 'upi', amount: total }],
+          });
+        }
+      }
+      toast.success(upiMerchantId ? `UPI payment verified (${upiMerchantId})` : 'UPI payment verified');
+      await fetchOrders();
+    } catch {
+      toast.error('Failed to verify UPI payment');
+    } finally {
+      setVerifyingPaymentOrderId(null);
+    }
   };
 
   const getTimeSince = (dateStr?: string | null) => {
@@ -1389,9 +1431,32 @@ export default function OrdersPage() {
                       </td>
                       <td className="py-3 px-4">
                         {payBadge ? (
-                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${payBadge.bg} ${payBadge.text} ${payBadge.border}`}>
-                            {tOrders(payBadge.labelKey)}
-                          </span>
+                          <div className="flex flex-col items-start gap-1">
+                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${payBadge.bg} ${payBadge.text} ${payBadge.border}`}>
+                              {tOrders(payBadge.labelKey)}
+                            </span>
+                            {order.bill?.payment_details && order.bill.payment_details.length > 0 && (
+                              <span className="text-[10px] text-muted-foreground font-mono">
+                                {order.bill.payment_details.map((p) => String(p.method || '').toUpperCase()).join(' + ')}
+                              </span>
+                            )}
+                            {upiMerchantId && (
+                              <span className="text-[10px] text-muted-foreground font-mono">
+                                MID: {upiMerchantId}
+                              </span>
+                            )}
+                            {payStatus !== 'paid' && order.status !== 'cancelled' && (
+                              <button
+                                type="button"
+                                onClick={() => void handleVerifyUpiPayment(order, total)}
+                                disabled={verifyingPaymentOrderId === order.id}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                              >
+                                <CheckCircle2 size={10} />
+                                {verifyingPaymentOrderId === order.id ? 'Verifying...' : 'Verify UPI'}
+                              </button>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-xs text-muted-foreground">-</span>
                         )}

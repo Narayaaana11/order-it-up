@@ -765,13 +765,99 @@ export async function handlePosParityRequest(
     }
   }
   if (path === '/api/payment-methods/merge-history') {
-    return Response.json({ history: [] });
+    return Response.json({ history: [], merges: [] });
+  }
+  const paymentMethodMatch = path.match(/^\/api\/payment-methods\/([^/]+)$/);
+  if (paymentMethodMatch) {
+    const methodId = decodeURIComponent(paymentMethodMatch[1]);
+    if (method === 'PUT' || method === 'PATCH') {
+      const body = await readJson(request);
+      const sets: string[] = [];
+      const binds: unknown[] = [];
+      if (typeof body.name === 'string' && body.name.trim()) {
+        sets.push('name = ?');
+        binds.push(body.name.trim());
+      }
+      if (body.is_active !== undefined || body.enabled !== undefined) {
+        const active = body.is_active !== undefined ? Boolean(body.is_active) : Boolean(body.enabled);
+        sets.push('enabled = ?');
+        binds.push(active ? 1 : 0);
+      }
+      if (sets.length > 0) {
+        await env.DB.prepare(
+          `UPDATE cloud_payment_methods SET ${sets.join(', ')} WHERE id = ? AND organization_id = ?`
+        )
+          .bind(...binds, methodId, orgId)
+          .run();
+      }
+      return Response.json({ ok: true, id: methodId });
+    }
+    if (method === 'DELETE') {
+      await env.DB.prepare(
+        `DELETE FROM cloud_payment_methods WHERE id = ? AND organization_id = ?`
+      )
+        .bind(methodId, orgId)
+        .run();
+      return Response.json({ ok: true, id: methodId });
+    }
   }
   if (path === '/api/payments/capabilities') {
     return Response.json({ cash: true, card: true, upi: true, razorpay: false, stripe: false });
   }
   if (path === '/api/payments/verify' && method === 'POST') {
-    return Response.json({ ok: true, verified: true });
+    const body = await readJson(request);
+    const orderId = String(body.order_id || '').trim();
+    const configuredMerchantId = (await getSetting(env, orgId, 'upi_merchant_id', branchId)) || '';
+    const merchantId = String(body.merchant_id || configuredMerchantId || '').trim();
+    const txnRef = String(body.transaction_ref || body.utr || '').trim();
+
+    if (orderId) {
+      const order = await env.DB.prepare(
+        `SELECT * FROM synced_orders WHERE id = ? AND organization_id = ?`
+      )
+        .bind(orderId, orgId)
+        .first<any>();
+      if (!order) {
+        return Response.json({ error: 'Order not found' }, { status: 404 });
+      }
+      const amount = Number(body.amount ?? order.grand_total ?? 0);
+      const now = new Date().toISOString();
+      if (amount > 0) {
+        await env.DB.prepare(
+          `INSERT INTO customer_payments (id, organization_id, branch_id, order_id, amount, payment_method, status, cashier_id, cashier_name, metadata_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'upi', 'completed', ?, ?, ?, ?, ?)`
+        )
+          .bind(
+            crypto.randomUUID(),
+            orgId,
+            order.branch_id || branchId || '',
+            orderId,
+            amount,
+            userId || null,
+            claims.name || null,
+            JSON.stringify({ merchant_id: merchantId || null, transaction_ref: txnRef || null, verified: true }),
+            now,
+            now
+          )
+          .run();
+      }
+      await env.DB.prepare(
+        `UPDATE synced_orders SET payment_status = 'paid', status = 'completed', completed_at = COALESCE(completed_at, ?) WHERE id = ? AND organization_id = ?`
+      )
+        .bind(now, orderId, orgId)
+        .run();
+
+      return Response.json({
+        ok: true,
+        verified: true,
+        order_id: orderId,
+        merchant_id: merchantId || null,
+        transaction_ref: txnRef || null,
+        payment_status: 'paid',
+      });
+    }
+
+    return Response.json({ ok: true, verified: true, merchant_id: merchantId || null });
   }
 
   // ── 8. POS / KDS / Cash / Delivery / Staff / Misc Parity ─────────────────────
