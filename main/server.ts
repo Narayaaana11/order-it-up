@@ -27,6 +27,12 @@ let stopping = false;
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
 let activePort = PORT;
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const LOOPBACK_SYSTEM_SYNC_PATHS = new Set([
+  '/api/system/sync-status',
+  '/api/system/sync-now',
+  '/api/system/offline-outbox',
+]);
 
 /** JWT verification middleware protecting API routes from unauthenticated LAN access. */
 function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -52,6 +58,12 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
   // Terminal PIN pairing claim endpoints (strictly POST-only for new tablets joining the local POS network)
   const normalizedPath = req.path.toLowerCase().replace(/\/+$/, '');
   if (req.method === 'POST' && (normalizedPath === '/api/pos/pair' || normalizedPath === '/api/cloud/pair' || normalizedPath === '/api/cloud/pair/claim')) {
+    next();
+    return;
+  }
+  // Local Electron desktop app in Cloud mode calls loopback sync/outbox endpoints with a Cloud JWT
+  const remoteIp = req.socket?.remoteAddress || req.ip || '';
+  if (LOOPBACK_IPS.has(remoteIp) && LOOPBACK_SYSTEM_SYNC_PATHS.has(normalizedPath)) {
     next();
     return;
   }

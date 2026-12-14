@@ -6,6 +6,7 @@ import { THEME_REHYDRATION_EVENT } from './theme';
 // Keep registry import relative for auth tests running without alias resolver.
 import { isLanguage, type Language } from '../lib/i18n/languages';
 import { syncPrintPoliciesAtBootstrap } from '../lib/print-policy-bootstrap';
+import { useConnectionModeStore } from '../store/connection-mode';
 
 let authOperation = 0;
 
@@ -168,11 +169,28 @@ export const useAuthStore = create<AuthState>((set) => {
     const operation = ++authOperation;
     clearBillTemplateProvenance();
     const isElectron = isElectronEnvironment();
-    let resolvedMode: AuthMode = (isCloudApiActive() || !isElectron || mode === 'cloud') ? 'cloud' : 'local';
+    const connState = useConnectionModeStore.getState();
+    let resolvedMode: AuthMode =
+      mode === 'local'
+        ? 'local'
+        : mode === 'cloud' || !isElectron || isCloudApiActive() || (!connState.manualOffline && connState.isOnline)
+          ? 'cloud'
+          : 'local';
     let data: any;
 
     if (resolvedMode === 'cloud') {
-      data = await authenticateWithCloud(email, password, rememberMe);
+      try {
+        data = await authenticateWithCloud(email, password, rememberMe);
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if (mode === 'auto' && isElectron && (!err?.response || status === 401)) {
+          const res = await api.post('/auth/login', { email, password, rememberMe });
+          data = res.data;
+          resolvedMode = 'local';
+        } else {
+          throw err;
+        }
+      }
     } else {
       try {
         const res = await api.post('/auth/login', { email, password, rememberMe });
@@ -188,6 +206,9 @@ export const useAuthStore = create<AuthState>((set) => {
     }
 
     if (operation !== authOperation) return;
+    if (resolvedMode === 'cloud') {
+      useConnectionModeStore.getState().setMode('cloud', false);
+    }
     const token = data.access_token || data.token;
     const tenants = buildTenantsFromResponse(data);
     const currentTenant = data.tenant || (tenants.length === 1 ? tenants[0] : null);
@@ -228,10 +249,11 @@ export const useAuthStore = create<AuthState>((set) => {
     const operation = ++authOperation;
     clearBillTemplateProvenance();
     const currentTenants = useAuthStore.getState().tenants;
+    const authMode = useAuthStore.getState().authMode;
     const matched = currentTenants.find((t) => String(t.id) === String(tenantId)) || null;
 
-    if (!isElectronEnvironment() && matched) {
-      persistSession(useAuthStore.getState().token || '', matched);
+    if ((authMode === 'cloud' || !isElectronEnvironment()) && matched) {
+      persistSession(useAuthStore.getState().token || '', matched, authMode);
       syncTenantLanguage(matched);
       set({ currentTenant: matched });
       return;
@@ -240,7 +262,7 @@ export const useAuthStore = create<AuthState>((set) => {
     const { data } = await api.post('/auth/tenants/select', { tenant_id: tenantId });
     if (operation !== authOperation) return;
     const token = data.access_token || data.token;
-    persistSession(token, data.tenant);
+    persistSession(token, data.tenant, authMode);
     syncTenantLanguage(data.tenant);
     const failedLanguages = await syncPrintPoliciesAtBootstrap(data.tenant, usePosSettingsStore, () => operation === authOperation);
     if (operation !== authOperation) return;
@@ -339,6 +361,9 @@ export const useAuthStore = create<AuthState>((set) => {
           }
           if (data.user) {
             try { localStorage.setItem('user', JSON.stringify(data.user)); } catch {}
+          }
+          if (resolvedMode === 'cloud' && !useConnectionModeStore.getState().manualOffline) {
+            useConnectionModeStore.getState().setMode('cloud', false);
           }
           set({
             user: data.user,

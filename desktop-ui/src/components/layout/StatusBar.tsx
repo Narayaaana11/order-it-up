@@ -64,6 +64,10 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
 
   useEffect(() => {
     void refreshSyncStatus();
+    const conn = useConnectionModeStore.getState();
+    if (!conn.manualOffline && conn.mode === 'local') {
+      void runCloudSync();
+    }
     const onOnline = () => { void runCloudSync(); };
     const onOffline = () => {
       setOnline(false);
