@@ -110,9 +110,9 @@ export default function ReportsPage() {
       const params = { start_date: startDate, end_date: endDate };
 
       const [finRes, prodRes, staffRes, taxRes] = await Promise.allSettled([
-        api.get('/api/reports/financial', { params }).catch(() => api.get('/api/reports/financial-summary', { params })),
-        api.get('/api/reports/top-products', { params }).catch(() => api.get('/api/reports/topProducts', { params })),
-        api.get('/api/reports/top-staff', { params }).catch(() => api.get('/api/reports/insights', { params: { days: 30 } })),
+        api.get('/api/reports/financial-summary', { params }).catch(() => api.get('/api/reports/financial', { params })),
+        api.get('/api/reports/topProducts', { params }).catch(() => api.get('/api/reports/top-products', { params })),
+        api.get('/api/reports/insights', { params: { days: 30 } }).catch(() => api.get('/api/reports/top-staff', { params })),
         api.get('/api/reports/tax-liability', { params }).catch(() => api.get('/api/reports/tax-components', { params })),
       ]);
 
@@ -120,6 +120,20 @@ export default function ReportsPage() {
         const d = finRes.value.data.financialSummary || finRes.value.data;
         if (d && typeof d.grossCollected === 'number') {
           setFinancial(d);
+        } else if (d && typeof d.revenue === 'number') {
+          const rev = Number(d.revenue || 0);
+          const count = Number(d.ordersCount || 0);
+          setFinancial({
+            startDate: d.startDate || startDate,
+            endDate: d.endDate || endDate,
+            grossCollected: rev,
+            refunded: 0,
+            netCollected: rev,
+            billCount: count,
+            refundCount: 0,
+            averageOrderValue: count > 0 ? rev / count : 0,
+            paymentMethods: [],
+          });
         }
       }
       if (prodRes.status === 'fulfilled' && prodRes.value.data) {
@@ -145,12 +159,16 @@ export default function ReportsPage() {
         const d = taxRes.value.data;
         if (d.taxComponents) {
           setTaxStats({
-            totalTax: d.taxComponents.taxAmount,
-            taxableAmount: 0,
-            components: d.taxComponents.components,
+            totalTax: Number(d.taxComponents.taxAmount ?? 0),
+            taxableAmount: Number(d.taxComponents.taxableAmount ?? 0),
+            components: d.taxComponents.components || [],
           });
         } else if (d.totalTax !== undefined) {
-          setTaxStats(d);
+          setTaxStats({
+            totalTax: Number(d.totalTax ?? 0),
+            taxableAmount: Number(d.taxableAmount ?? d.taxableSales ?? 0),
+            components: Array.isArray(d.components) ? d.components : [],
+          });
         }
       }
 
@@ -298,10 +316,10 @@ export default function ReportsPage() {
           </div>
           <div className="mt-3">
             <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              {financial ? formatCurrency(financial.netCollected) : '...'}
+              {financial ? formatCurrency(financial.netCollected) : (loading ? '...' : formatCurrency(0))}
             </h3>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5">
-              <span>Gross: {financial ? formatCurrency(financial.grossCollected) : '...'}</span>
+              <span>Gross: {financial ? formatCurrency(financial.grossCollected) : (loading ? '...' : formatCurrency(0))}</span>
             </div>
           </div>
         </div>
@@ -316,7 +334,7 @@ export default function ReportsPage() {
           </div>
           <div className="mt-3">
             <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              {financial ? financial.billCount : '...'}
+              {financial ? financial.billCount : (loading ? '...' : 0)}
             </h3>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5">
               <span>Refunds: {financial?.refundCount || 0}</span>
@@ -334,7 +352,7 @@ export default function ReportsPage() {
           </div>
           <div className="mt-3">
             <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              {financial ? formatCurrency(financial.averageOrderValue) : '...'}
+              {financial ? formatCurrency(financial.averageOrderValue) : (loading ? '...' : formatCurrency(0))}
             </h3>
             <p className="text-xs text-muted-foreground mt-1.5">Per guest / table bill</p>
           </div>

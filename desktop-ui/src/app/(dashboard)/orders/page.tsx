@@ -626,9 +626,13 @@ export default function OrdersPage() {
     if (filters.status === 'completed' && order.status !== 'completed') {
       return false;
     }
-    // Filter by date
+    // Filter by date (compare in local calendar date so UTC timestamps match today's date)
     if (filters.date) {
-      const d = (order.created_at || '').slice(0, 10);
+      const rawDate = order.created_at || (order as unknown as { ordered_at?: string }).ordered_at || '';
+      const ts = rawDate ? parseDbTimestamp(rawDate) : null;
+      const d = ts && Number.isFinite(ts.getTime())
+        ? `${ts.getFullYear()}-${String(ts.getMonth() + 1).padStart(2, '0')}-${String(ts.getDate()).padStart(2, '0')}`
+        : rawDate.slice(0, 10);
       if (d !== filters.date) return false;
     }
     return true;
@@ -637,7 +641,12 @@ export default function OrdersPage() {
   // Daily stats for selected date (or all orders if date filter cleared)
   const dateFilteredAll = orders.filter((o) => {
     if (!filters.date) return true;
-    return (o.created_at || '').slice(0, 10) === filters.date;
+    const rawDate = o.created_at || (o as unknown as { ordered_at?: string }).ordered_at || '';
+    const ts = rawDate ? parseDbTimestamp(rawDate) : null;
+    const d = ts && Number.isFinite(ts.getTime())
+      ? `${ts.getFullYear()}-${String(ts.getMonth() + 1).padStart(2, '0')}-${String(ts.getDate()).padStart(2, '0')}`
+      : rawDate.slice(0, 10);
+    return d === filters.date;
   });
 
   const dailyStats = {
@@ -1157,7 +1166,7 @@ export default function OrdersPage() {
           <option value="">{tOrders('allTables')}</option>
           {tables.map((table: Table) => (
             <option key={table.id} value={String(table.id)}>
-              {table.name}
+              {table.name || (table as unknown as { table_number?: string }).table_number || `Table ${table.id}`}
             </option>
           ))}
         </select>

@@ -28,8 +28,6 @@ import {
   CalendarDays,
   Bike,
   Sparkles,
-  Tablet,
-  UtensilsCrossed,
   Globe,
   type LucideIcon,
 } from 'lucide-react';
@@ -40,7 +38,7 @@ import { useSubscriptionStore } from '@/store/subscription';
 import { type FeatureKey } from '@shared/feature-catalog';
 import { getLandingPage } from '@/components/layout/AuthGuard';
 import { shouldHideInCloud } from '@/lib/cloud-surface';
-import api, { isCapacitorEnvironment, isElectronEnvironment } from '@/lib/api';
+import api, { isElectronEnvironment } from '@/lib/api';
 import { useIsClient } from '@/hooks/useIsClient';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useThemeModeToggle } from '@/hooks/useThemeModeToggle';
@@ -83,8 +81,6 @@ interface NavItem {
 const ALL_NAV_ITEMS: NavItem[] = [
   { href: '/pos', labelKey: 'pos', icon: ShoppingCart, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
   { href: '/dashboard', labelKey: 'dashboard', icon: LayoutDashboard, roles: ROLE_ACCESS.owner, businessTypes: null },
-  { href: '/tablet-pos', labelKey: 'pos', icon: Tablet, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
-  { href: '/tablet-waiter', labelKey: 'pos', icon: UtensilsCrossed, roles: ROLE_ACCESS.serverApp, businessTypes: ['restaurant'], requiredFeature: 'waiterApp' },
   { href: '/ai-insights', labelKey: 'aiInsights', icon: Sparkles, roles: ROLE_ACCESS.ownerManager, businessTypes: null, requiredFeature: 'aiCopilot' },
   { href: '/orders', labelKey: 'orders', icon: ClipboardList, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
   { href: '/online-orders', labelKey: 'onlineOrders', icon: Bike, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null, requiredFeature: 'onlineAggregators' },
@@ -124,14 +120,10 @@ export default function AppSidebar() {
       : tSettings('themeSystem');
   const ThemeModeIcon = themeModeIcon;
 
-  const isCapacitor = isClient ? isCapacitorEnvironment() : false;
   const role = currentTenant?.role || 'cashier';
   const businessType = currentTenant?.business_type || 'restaurant';
   const navItems = ALL_NAV_ITEMS.filter((item) => {
     if (shouldHideInCloud(item.href, isElectron)) return false;
-    // Tablet-specific fullscreen stations are reserved for Capacitor/Android tablets; Web and Desktop share /pos.
-    if (item.href === '/tablet-pos' && !isCapacitor) return false;
-    if (item.href === '/tablet-waiter' && !isCapacitor) return false;
     // Hide KDS settings navigation when KDS is disabled.
     if (item.href === '/settings?tab=kds' && !kdsEnabled) return false;
     // WhatsApp integration not enabled on this tenant → hide the nav entry.

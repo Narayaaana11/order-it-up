@@ -19,11 +19,10 @@ export function getLandingPage(): string {
   }
 
   if (isCapacitorEnvironment()) {
-    // The same Android shell serves both field apps. Waiters and hosts land on
-    // the floor station; cashiers, owners and managers land on the POS.
+    // Waiters and hosts land on tables; cashiers, owners and managers land on POS.
     const role = String((storedUser as { role?: string } | null)?.role || '').toLowerCase();
-    if (['server', 'waiter', 'host'].includes(role)) return '/tablet-waiter';
-    return '/tablet-pos';
+    if (['server', 'waiter', 'host'].includes(role)) return '/tables';
+    return '/pos';
   }
 
   if (storedUser) return getRoleDefaultRoute(storedUser, isElectron);

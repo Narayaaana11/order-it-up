@@ -62,8 +62,6 @@ export default function TitleBar() {
     };
   }, []);
 
-  if (!isElectron) return null;
-
   const businessName = currentTenant?.business_name || tCommon('brandName');
   const staffName = user?.name || user?.email || tNav('user');
   const staffIsEmail = !user?.name && Boolean(user?.email);

@@ -72,7 +72,12 @@ export function ThemeSync() {
       recheckCancelled = false;
 
       const hasPosToken = (() => {
-        try { return Boolean(localStorage.getItem('token')); }
+        try {
+          if (typeof window !== 'undefined' && window.location.pathname.startsWith('/auth/')) {
+            return false;
+          }
+          return Boolean(localStorage.getItem('token') && localStorage.getItem('user'));
+        }
         catch { return false; }
       })();
       let dbMode: ThemeMode | null = null;

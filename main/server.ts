@@ -275,7 +275,7 @@ export function startServer(): Promise<void> {
       app.use(express.static(frontendDir, { dotfiles: 'allow', index: false }));
 
       // Redirect root to /auth/login/ and serve each Next.js static route index directly.
-      app.get(/^(?!\/api|\/kds|\/admin).*$/, staticRouteRateLimit(), (req: Request, res: Response) => {
+      app.get(/^(?!\/api|\/admin).*$/, staticRouteRateLimit(), (req: Request, res: Response) => {
         if (req.path === '/' || req.path === '') {
           res.redirect(302, '/auth/login/');
           return;
