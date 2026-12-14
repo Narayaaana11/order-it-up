@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
+import { usePosSettingsStore } from '@/store/pos-settings';
 import { Button } from '@/components/ui/button';
 import {
   Bike,
@@ -98,7 +99,7 @@ export default function OnlineOrdersPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const today = new Date();
-    return today.toISOString().split('T')[0];
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   });
   const [simulating, setSimulating] = useState<'zomato' | 'swiggy' | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
@@ -230,7 +231,7 @@ export default function OnlineOrdersPage() {
           country: currentTenant?.country || 'IN',
           timezone: currentTenant?.timezone || 'Asia/Kolkata',
         },
-        { showUpiQr: true }
+        { showUpiQr: true, paperSize: usePosSettingsStore.getState().printerPaperSize }
       );
       toast.success('Bill sent to printer');
     } catch {

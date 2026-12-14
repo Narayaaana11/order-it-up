@@ -926,14 +926,275 @@ export async function handlePosParityRequest(
   if (path === '/api/staff/time-entries') {
     return Response.json({ entries: [] });
   }
-  if (path === '/api/aggregators/orders') {
-    return Response.json({ orders: [] });
+  const orderStatusPatchMatch = path.match(/^\/api\/orders\/([^/]+)\/status$/);
+  if (orderStatusPatchMatch && (method === 'PATCH' || method === 'POST')) {
+    const orderId = decodeURIComponent(orderStatusPatchMatch[1]);
+    const body = await readJson(request);
+    const nextStatus = String(body?.status || '').trim().toLowerCase();
+    if (!nextStatus) {
+      return Response.json({ error: 'status is required' }, { status: 400 });
+    }
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `UPDATE synced_orders
+       SET status = ?,
+           completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, ?) ELSE completed_at END,
+           updated_at = ?
+       WHERE id = ? AND organization_id = ?`
+    )
+      .bind(nextStatus, nextStatus, now, now, orderId, orgId)
+      .run();
+    return Response.json({ ok: true, id: orderId, status: nextStatus });
   }
-  if (path === '/api/aggregators/mappings') {
-    return Response.json({ mappings: [] });
+
+  if (path === '/api/aggregators/orders' && method === 'GET') {
+    const url = new URL(request.url);
+    const filterDate = url.searchParams.get('date') || '';
+    const filterPlatform = (url.searchParams.get('platform') || '').toLowerCase();
+    const filterStatus = (url.searchParams.get('status') || '').toLowerCase();
+
+    const metaMap = await getJsonSetting<Record<string, any>>(env, orgId, 'aggregator_order_meta', {});
+    const rows = await env.DB.prepare(
+      `SELECT * FROM synced_orders WHERE organization_id = ? AND order_type = 'online' ORDER BY ordered_at DESC LIMIT 100`
+    )
+      .bind(orgId)
+      .all<any>();
+
+    const allOrders = await Promise.all(
+      (rows.results || []).map(async (ord: any) => {
+        const meta = metaMap[ord.id] || {};
+        const itemsRes = await env.DB.prepare(
+          `SELECT id, product_id, product_name, quantity, unit_price, subtotal, tax_amount, discount_amount, special_instructions, kitchen_status
+           FROM synced_order_items WHERE order_id = ?`
+        )
+          .bind(ord.id)
+          .all<any>();
+        const platform = (meta.online_platform || ord.online_platform || 'swiggy').toLowerCase();
+        return {
+          id: ord.id,
+          tenant_id: orgId,
+          order_number: ord.order_number,
+          external_order_id: meta.external_order_id || ord.external_order_id || ord.order_number,
+          online_platform: platform,
+          type: 'online',
+          status: ord.status || 'pending',
+          subtotal: Number(ord.subtotal || 0),
+          tax_amount: Number(ord.tax_total || 0),
+          discount_amount: Number(ord.discount_total || 0),
+          total: Number(ord.grand_total || ord.subtotal || 0),
+          customer_name: ord.customer_name || meta.customer_name || 'Online Guest',
+          customer_phone: ord.customer_phone || meta.customer_phone || '',
+          delivery_address: meta.delivery_address || '',
+          rider_name: meta.rider_name || '',
+          rider_phone: meta.rider_phone || '',
+          rider_status: meta.rider_status || undefined,
+          prep_time_minutes: meta.prep_time_minutes || 15,
+          created_at: ord.ordered_at || ord.created_at,
+          items: (itemsRes.results || []).map((it: any) => ({
+            id: it.id,
+            product_name: it.product_name,
+            quantity: Number(it.quantity || 1),
+            unit_price: Number(it.unit_price || 0),
+            total_price: Number(it.subtotal || 0),
+            special_instructions: it.special_instructions || undefined,
+            status: it.kitchen_status || 'pending',
+          })),
+        };
+      })
+    );
+
+    const orgRow = await env.DB.prepare(`SELECT timezone FROM organizations WHERE id = ?`).bind(orgId).first<{ timezone?: string }>();
+    const orgTz = orgRow?.timezone || 'Asia/Kolkata';
+    const formatLocalDate = (iso: string) => {
+      try {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: orgTz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+      } catch {
+        return String(iso || '').slice(0, 10);
+      }
+    };
+
+    const dateFiltered = filterDate
+      ? allOrders.filter((o) => formatLocalDate(o.created_at) === filterDate)
+      : allOrders;
+
+    const stats = {
+      total_orders: dateFiltered.length,
+      total_revenue: dateFiltered.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0),
+      zomato_orders: dateFiltered.filter((o) => o.online_platform === 'zomato').length,
+      zomato_revenue: dateFiltered.filter((o) => o.online_platform === 'zomato' && o.status !== 'cancelled').reduce((s, o) => s + o.total, 0),
+      swiggy_orders: dateFiltered.filter((o) => o.online_platform === 'swiggy').length,
+      swiggy_revenue: dateFiltered.filter((o) => o.online_platform === 'swiggy' && o.status !== 'cancelled').reduce((s, o) => s + o.total, 0),
+      active_orders: dateFiltered.filter((o) => ['pending', 'preparing', 'ready'].includes(o.status)).length,
+    };
+
+    const filtered = dateFiltered.filter((o) => {
+      if (filterPlatform && o.online_platform !== filterPlatform) return false;
+      if (filterStatus === 'active' && !['pending', 'preparing', 'ready'].includes(o.status)) return false;
+      if (filterStatus && filterStatus !== 'active' && o.status !== filterStatus) return false;
+      return true;
+    });
+
+    return Response.json({ orders: filtered, stats });
   }
+
+  const aggDispatchMatch = path.match(/^\/api\/aggregators\/orders\/([^/]+)\/dispatch$/);
+  if (aggDispatchMatch && method === 'POST') {
+    const orderId = decodeURIComponent(aggDispatchMatch[1]);
+    const body = await readJson(request);
+    const riderStatus = String(body?.rider_status || 'dispatched');
+    const metaMap = await getJsonSetting<Record<string, any>>(env, orgId, 'aggregator_order_meta', {});
+    metaMap[orderId] = {
+      ...(metaMap[orderId] || {}),
+      rider_status: riderStatus,
+      rider_name: body?.rider_name || metaMap[orderId]?.rider_name || 'Delivery Partner',
+      rider_phone: body?.rider_phone || metaMap[orderId]?.rider_phone || '+91 98765 00001',
+    };
+    await setSetting(env, orgId, 'aggregator_order_meta', metaMap);
+    if (riderStatus === 'dispatched' || riderStatus === 'delivered') {
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `UPDATE synced_orders SET status = 'completed', completed_at = COALESCE(completed_at, ?), updated_at = ? WHERE id = ? AND organization_id = ?`
+      )
+        .bind(now, now, orderId, orgId)
+        .run();
+    }
+    return Response.json({ ok: true, id: orderId, rider_status: riderStatus });
+  }
+
   if (path === '/api/aggregators/test-order' && method === 'POST') {
-    return Response.json({ ok: true });
+    try {
+      const body = await readJson(request);
+      const platform = String(body?.platform || 'swiggy').toLowerCase() === 'zomato' ? 'zomato' : 'swiggy';
+      const targetBranch = await env.DB.prepare(
+        `SELECT id, restaurant_id FROM branches WHERE organization_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1`
+      )
+        .bind(orgId)
+        .first<{ id: string; restaurant_id: string | null }>();
+      const resolvedBranchId = branchId || targetBranch?.id || '';
+      const resolvedRestaurantId = targetBranch?.restaurant_id ?? null;
+      if (!resolvedBranchId) {
+        return Response.json({ error: 'No branch found for organization' }, { status: 400 });
+      }
+
+      const prods = await env.DB.prepare(
+        `SELECT id, name, base_price AS price FROM master_products WHERE organization_id = ? AND is_active = 1 LIMIT 2`
+      )
+        .bind(orgId)
+        .all<{ id: string; name: string; price: number }>();
+      const sampleItems = (prods.results && prods.results.length > 0)
+        ? prods.results.map((p) => ({ product_id: p.id, product_name: p.name, quantity: 1, unit_price: Number(p.price || 199) }))
+        : [{ product_id: null, product_name: 'Signature Veg Bowl', quantity: 1, unit_price: 249 }];
+
+      const subtotal = sampleItems.reduce((s, it) => s + it.unit_price * it.quantity, 0);
+      const now = new Date().toISOString();
+      const suffix = Math.floor(100000 + Math.random() * 900000);
+      const orderId = crypto.randomUUID();
+      const orderNumber = `ORD-${suffix}`;
+      const externalOrderId = `${platform === 'zomato' ? 'ZMT' : 'SWG'}-${suffix}`;
+
+      const stmts: any[] = [
+        env.DB.prepare(
+          `INSERT INTO synced_orders (
+            id, organization_id, restaurant_id, branch_id, order_number, order_type,
+            status, kitchen_status, payment_status, subtotal, tax_total, discount_total, grand_total,
+            payment_method, customer_name, customer_phone, created_by_user_id, created_by_name,
+            version, ordered_at, synced_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, 'online', 'pending', 'pending', 'paid', ?, 0, 0, ?, 'upi', ?, '+91 98765 43210', ?, ?, 1, ?, ?, ?)`
+        ).bind(
+          orderId,
+          orgId,
+          resolvedRestaurantId,
+          resolvedBranchId,
+          orderNumber,
+          subtotal,
+          subtotal,
+          platform === 'zomato' ? 'Zomato Guest' : 'Swiggy Guest',
+          userId || null,
+          claims.name || 'Aggregator',
+          now,
+          now,
+          now
+        ),
+      ];
+
+      for (const it of sampleItems) {
+        stmts.push(
+          env.DB.prepare(
+            `INSERT INTO synced_order_items (
+              id, order_id, branch_id, restaurant_id, product_id, product_name,
+              quantity, unit_price, subtotal, tax_amount, discount_amount, kitchen_status, version, ordered_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'pending', 1, ?, ?)`
+          ).bind(
+            crypto.randomUUID(),
+            orderId,
+            resolvedBranchId,
+            resolvedRestaurantId,
+            it.product_id,
+            it.product_name,
+            it.quantity,
+            it.unit_price,
+            it.unit_price * it.quantity,
+            now,
+            now
+          )
+        );
+      }
+      await env.DB.batch(stmts);
+
+      const metaMap = await getJsonSetting<Record<string, any>>(env, orgId, 'aggregator_order_meta', {});
+      metaMap[orderId] = {
+        online_platform: platform,
+        external_order_id: externalOrderId,
+        delivery_address: '42 MG Road, Indiranagar',
+        rider_name: platform === 'zomato' ? 'Rohan (Zomato)' : 'Kiran (Swiggy)',
+        rider_phone: '+91 98765 00001',
+        rider_status: 'assigned',
+        prep_time_minutes: 15,
+      };
+      await setSetting(env, orgId, 'aggregator_order_meta', metaMap);
+
+      return Response.json({
+        ok: true,
+        external_order_id: externalOrderId,
+        order: { id: orderId, order_number: orderNumber, external_order_id: externalOrderId, online_platform: platform, total: subtotal },
+      });
+    } catch (err: any) {
+      return Response.json({ error: err?.message || String(err) }, { status: 500 });
+    }
+  }
+
+  if (path === '/api/aggregators/mappings') {
+    const mappings = await getJsonSetting<any[]>(env, orgId, 'aggregator_mappings', []);
+    if (method === 'GET') {
+      return Response.json({ mappings });
+    }
+    if (method === 'POST') {
+      const body = await readJson(request);
+      const prod = body?.product_id
+        ? await env.DB.prepare(`SELECT name FROM master_products WHERE id = ? AND organization_id = ?`).bind(String(body.product_id), orgId).first<{ name: string }>()
+        : null;
+      const entry = {
+        id: crypto.randomUUID(),
+        platform: String(body?.platform || 'swiggy').toLowerCase(),
+        external_item_id: String(body?.external_item_id || '').trim(),
+        external_item_name: body?.external_item_name ? String(body.external_item_name).trim() : null,
+        product_id: String(body?.product_id || ''),
+        local_product_name: prod?.name || 'Mapped Product',
+        created_at: new Date().toISOString(),
+      };
+      const updated = [entry, ...mappings.filter((m) => !(m.platform === entry.platform && m.external_item_id === entry.external_item_id))];
+      await setSetting(env, orgId, 'aggregator_mappings', updated);
+      return Response.json({ ok: true, mapping: entry, mappings: updated });
+    }
+  }
+
+  const aggMappingDelMatch = path.match(/^\/api\/aggregators\/mappings\/([^/]+)$/);
+  if (aggMappingDelMatch && method === 'DELETE') {
+    const mappingId = decodeURIComponent(aggMappingDelMatch[1]);
+    const mappings = await getJsonSetting<any[]>(env, orgId, 'aggregator_mappings', []);
+    const updated = mappings.filter((m) => String(m.id) !== mappingId);
+    await setSetting(env, orgId, 'aggregator_mappings', updated);
+    return Response.json({ ok: true, mappings: updated });
   }
   if (path === '/api/combos' || path === '/api/gift-cards' || path === '/api/house-accounts' || path === '/api/pricing/schedules') {
     return Response.json({ items: [], combos: [], giftCards: [], accounts: [], schedules: [] });
