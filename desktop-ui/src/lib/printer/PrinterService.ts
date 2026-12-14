@@ -255,33 +255,7 @@ class PrinterService {
 
   /** Print using browser's print dialog with thermal-optimized styles. */
   async printViaBrowser(htmlContent: string, paperWidth: 58 | 80): Promise<void> {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      throw new Error('Please allow popups to print');
-    }
-
     const mmWidth = paperWidth === 58 ? '58mm' : '80mm';
-
-    const style = printWindow.document.createElement('style');
-    style.textContent = `
-      @page { size: ${mmWidth} auto; margin: 0; }
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      body {
-        font-family: 'Courier New', monospace;
-        font-size: 12px;
-        line-height: 1.2;
-        width: ${mmWidth};
-        max-width: ${mmWidth};
-        margin: 0 auto;
-        padding: 4px;
-        text-align: left;
-      }
-      @media print {
-        body { width: ${mmWidth} !important; max-width: ${mmWidth} !important; }
-        @page { size: ${mmWidth} auto; margin: 0; }
-      }
-    `;
-    printWindow.document.head.appendChild(style);
 
     // Parse receipt markup and strip executable/script nodes before printing.
     const parsed = new DOMParser().parseFromString(htmlContent, 'text/html');
@@ -299,12 +273,64 @@ class PrinterService {
         }
       }
     });
-    printWindow.document.body.replaceChildren(
-      ...Array.from(parsed.body.childNodes).map((node) => printWindow.document.importNode(node, true)),
+
+    const styleCss = `
+      @page { size: ${mmWidth} auto; margin: 0; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body {
+        font-family: 'Courier New', monospace;
+        font-size: 12px;
+        line-height: 1.2;
+        width: ${mmWidth};
+        max-width: ${mmWidth};
+        margin: 0 auto;
+        padding: 4px;
+        text-align: left;
+      }
+      @media print {
+        body { width: ${mmWidth} !important; max-width: ${mmWidth} !important; }
+        @page { size: ${mmWidth} auto; margin: 0; }
+      }
+    `;
+
+    // Print via a hidden iframe so async post-order prints are never blocked by browser popup blockers.
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(iframe);
+
+    const frameWindow = iframe.contentWindow;
+    const frameDoc = iframe.contentDocument || frameWindow?.document;
+    if (!frameWindow || !frameDoc) {
+      iframe.remove();
+      throw new Error('Unable to initialize browser print frame');
+    }
+
+    frameDoc.open();
+    frameDoc.write('<!doctype html><html><head></head><body></body></html>');
+    frameDoc.close();
+
+    const style = frameDoc.createElement('style');
+    style.textContent = styleCss;
+    frameDoc.head.appendChild(style);
+    frameDoc.body.replaceChildren(
+      ...Array.from(parsed.body.childNodes).map((node) => frameDoc.importNode(node, true)),
     );
-    printWindow.document.close();
-    printWindow.print();
-    printWindow.close();
+
+    const cleanup = () => {
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.remove();
+      }, 1000);
+    };
+    frameWindow.addEventListener('afterprint', cleanup, { once: true });
+    frameWindow.focus();
+    frameWindow.print();
+    setTimeout(cleanup, 60_000);
   }
 
   private setStatus(status: PrinterStatus, info?: PrinterInfo): void {
