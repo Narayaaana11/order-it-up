@@ -379,7 +379,7 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
 
   const loadAudit = useCallback(async () => {
     const response = await api.get('/tax-packs/audit?limit=100');
-    setAudit(response.data.audit);
+    setAudit(Array.isArray(response.data?.audit) ? response.data.audit : []);
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -414,7 +414,7 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
         setSelectedPackId(
           nextPacks.find((pack) => pack.active_for_store)?.id || nextPacks[0]?.id || '',
         );
-        setAudit(auditResponse.data.audit);
+        setAudit(Array.isArray(auditResponse.data?.audit) ? auditResponse.data.audit : []);
         if (packResponse.data.store_country) void loadManualDetail(packResponse.data.store_country, nextPacks);
       })
       .catch((error) => {

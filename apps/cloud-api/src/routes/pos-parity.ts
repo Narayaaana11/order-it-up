@@ -729,7 +729,7 @@ export async function handlePosParityRequest(
     return Response.json({ subtotal, taxAmount: 0, total: subtotal, lines: [] });
   }
   if (path === '/api/tax-packs' || path.startsWith('/api/tax-packs/')) {
-    return Response.json({ ok: true, packs: [], installed: [], audit: { issues: [] }, updates: [] });
+    return Response.json({ ok: true, packs: [], installed: [], audit: [], updates: [] });
   }
 
   // ── 7. Payment Methods & Capabilities (/api/payment-methods*, /api/payments/*)
