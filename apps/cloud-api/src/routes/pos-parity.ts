@@ -671,37 +671,65 @@ export async function handlePosParityRequest(
     });
   }
 
-  if (path === '/api/reports/tax-liability' && method === 'GET') {
-    const row = await env.DB.prepare(
-      `SELECT COALESCE(SUM(tax_total), 0) AS total_tax, COALESCE(SUM(subtotal), 0) AS taxable_sales
-       FROM synced_orders WHERE organization_id = ? AND status != 'cancelled' AND ordered_at >= datetime('now', '-30 days')`
-    )
-      .bind(orgId)
-      .first<any>();
-    return Response.json({
-      totalTax: Number(row?.total_tax || 0),
-      taxableSales: Number(row?.taxable_sales || 0),
-      breakdown: [],
-    });
-  }
+  if ((path === '/api/reports/tax-liability' || path === '/api/reports/top-staff') && method === 'GET') {
+    const url = new URL(request.url);
+    const orgRow = await env.DB.prepare(`SELECT timezone FROM organizations WHERE id = ?`).bind(orgId).first<{ timezone?: string }>();
+    const tz = orgRow?.timezone || 'Asia/Kolkata';
+    const todayLocal = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const startDate = url.searchParams.get('start_date') || todayLocal;
+    const endDate = url.searchParams.get('end_date') || startDate;
+    const reqBranchId = url.searchParams.get('branch_id') || '';
 
-  if (path === '/api/reports/top-products' && method === 'GET') {
-    const rows = await env.DB.prepare(
-      `SELECT i.product_id, i.product_name AS name, SUM(i.quantity) AS quantity, SUM(i.subtotal) AS revenue
-       FROM synced_order_items i
-       JOIN synced_orders o ON o.id = i.order_id
-       WHERE o.organization_id = ? AND o.status != 'cancelled'
-       GROUP BY i.product_id, i.product_name
+    const toUtcBoundary = (dateStr: string, plusDays = 0) => {
+      const base = new Date(`${dateStr}T00:00:00.000Z`);
+      base.setUTCDate(base.getUTCDate() + plusDays);
+      const target = base.getTime();
+      let candidate = target;
+      for (let i = 0; i < 3; i += 1) {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+        }).formatToParts(new Date(candidate));
+        const values = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+        const represented = Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day), Number(values.hour), Number(values.minute), Number(values.second));
+        candidate += target - represented;
+      }
+      return new Date(candidate).toISOString();
+    };
+
+    const startUtc = toUtcBoundary(startDate, 0);
+    const endUtc = toUtcBoundary(endDate, 1);
+    const branchSql = reqBranchId ? ` AND branch_id = ?` : '';
+    const branchArgs = reqBranchId ? [reqBranchId] : [];
+
+    if (path === '/api/reports/tax-liability') {
+      const row = await env.DB.prepare(
+        `SELECT COALESCE(SUM(tax_total), 0) AS total_tax, COALESCE(SUM(subtotal), 0) AS taxable_sales
+         FROM synced_orders WHERE organization_id = ?${branchSql} AND status != 'cancelled' AND ordered_at >= ? AND ordered_at < ?`
+      )
+        .bind(orgId, ...branchArgs, startUtc, endUtc)
+        .first<any>();
+      return Response.json({
+        totalTax: Number(row?.total_tax || 0),
+        taxableSales: Number(row?.taxable_sales || 0),
+        breakdown: [],
+      });
+    }
+
+    const staffRows = await env.DB.prepare(
+      `SELECT COALESCE(created_by_user_id, 'staff') AS user_id,
+              COALESCE(NULLIF(created_by_name, ''), 'Staff') AS name,
+              'staff' AS role,
+              COUNT(*) AS orderCount,
+              COALESCE(SUM(grand_total), 0) AS revenue
+       FROM synced_orders
+       WHERE organization_id = ?${branchSql} AND status != 'cancelled' AND ordered_at >= ? AND ordered_at < ?
+       GROUP BY created_by_user_id, created_by_name
        ORDER BY revenue DESC LIMIT 20`
     )
-      .bind(orgId)
-      .all()
-      .catch(() => ({ results: [] }));
-    return Response.json({ products: rows.results || [] });
-  }
-
-  if (path === '/api/reports/top-staff' && method === 'GET') {
-    return Response.json({ staff: [] });
+      .bind(orgId, ...branchArgs, startUtc, endUtc)
+      .all<any>();
+    return Response.json({ staff: staffRows.results || [] });
   }
 
   // ── 6. Tax Categories & Tax Packs (/api/tax/*, /api/tax-packs*) ──────────────

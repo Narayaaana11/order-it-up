@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useTransition } from 'react';
-import api from '@/lib/api';
+import { useState, useEffect, useRef, useTransition } from 'react';
+import api, { isElectronEnvironment } from '@/lib/api';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { 
@@ -12,6 +12,8 @@ import {
   Users, 
   Calendar, 
   Download, 
+  Printer,
+  RefreshCw,
   PieChart, 
   ArrowUpRight, 
   RotateCcw,
@@ -32,7 +34,13 @@ interface FinancialStats {
   billCount: number;
   refundCount: number;
   averageOrderValue: number;
+  unpaidCount?: number;
+  unpaidTotal?: number;
   paymentMethods: { method: string | null; count: number; total: number }[];
+}
+
+function toLocalDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 interface TopProduct {
@@ -64,9 +72,11 @@ export default function ReportsPage() {
   const [isPending, startTransition] = useTransition();
 
   // Date filters: preset or custom
-  const [preset, setPreset] = useState<'today' | 'yesterday' | '7days' | '30days'>('today');
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [preset, setPreset] = useState<'today' | 'yesterday' | '7days' | '30days' | 'custom'>('today');
+  const [startDate, setStartDate] = useState(() => toLocalDateStr(new Date()));
+  const [endDate, setEndDate] = useState(() => toLocalDateStr(new Date()));
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState('');
 
   // Data states
   const [financial, setFinancial] = useState<FinancialStats | null>(null);
@@ -74,47 +84,62 @@ export default function ReportsPage() {
   const [topStaff, setTopStaff] = useState<TopStaff[]>([]);
   const [taxStats, setTaxStats] = useState<TaxStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const fetchSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (isElectronEnvironment()) return;
+    api.get('/branches')
+      .then((res) => {
+        const list = res.data?.branches || [];
+        setBranches(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {});
+  }, []);
 
   // Quick preset dates
   const handlePreset = (newPreset: 'today' | 'yesterday' | '7days' | '30days') => {
     setPreset(newPreset);
     const today = new Date();
-    const fmt = (d: Date) => d.toISOString().split('T')[0];
 
     if (newPreset === 'today') {
-      const d = fmt(today);
+      const d = toLocalDateStr(today);
       setStartDate(d);
       setEndDate(d);
     } else if (newPreset === 'yesterday') {
       const y = new Date();
       y.setDate(y.getDate() - 1);
-      const d = fmt(y);
+      const d = toLocalDateStr(y);
       setStartDate(d);
       setEndDate(d);
     } else if (newPreset === '7days') {
       const past = new Date();
       past.setDate(past.getDate() - 6);
-      setStartDate(fmt(past));
-      setEndDate(fmt(today));
+      setStartDate(toLocalDateStr(past));
+      setEndDate(toLocalDateStr(today));
     } else if (newPreset === '30days') {
       const past = new Date();
       past.setDate(past.getDate() - 29);
-      setStartDate(fmt(past));
-      setEndDate(fmt(today));
+      setStartDate(toLocalDateStr(past));
+      setEndDate(toLocalDateStr(today));
     }
   };
 
   const fetchReports = async () => {
+    if (!startDate || !endDate || startDate > endDate) return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
-      const params = { start_date: startDate, end_date: endDate };
+      const params: Record<string, string> = { start_date: startDate, end_date: endDate };
+      if (selectedBranchId) params.branch_id = selectedBranchId;
 
       const [finRes, prodRes, staffRes, taxRes] = await Promise.allSettled([
         api.get('/api/reports/financial-summary', { params }).catch(() => api.get('/api/reports/financial', { params })),
         api.get('/api/reports/topProducts', { params }).catch(() => api.get('/api/reports/top-products', { params })),
-        api.get('/api/reports/insights', { params: { days: 30 } }).catch(() => api.get('/api/reports/top-staff', { params })),
+        api.get('/api/reports/top-staff', { params }).catch(() => api.get('/api/reports/insights', { params: { ...params, days: 30 } })),
         api.get('/api/reports/tax-liability', { params }).catch(() => api.get('/api/reports/tax-components', { params })),
       ]);
+
+      if (seq !== fetchSeqRef.current) return;
 
       if (finRes.status === 'fulfilled' && finRes.value.data) {
         const d = finRes.value.data.financialSummary || finRes.value.data;
@@ -138,22 +163,18 @@ export default function ReportsPage() {
       }
       if (prodRes.status === 'fulfilled' && prodRes.value.data) {
         const raw = prodRes.value.data.products || prodRes.value.data.topProducts || [];
-        if (raw.length > 0) {
-          const normalized = raw.map((p: any) => ({
-            product_id: p.product_id || p.id,
-            product_name: p.product_name || p.name,
-            total_quantity: p.total_quantity || p.quantity || 0,
-            total_revenue: p.total_revenue || p.revenue || 0,
-            order_count: p.order_count || 1,
-          }));
-          setTopProducts(normalized);
-        }
+        const normalized = raw.map((p: any) => ({
+          product_id: p.product_id || p.id,
+          product_name: p.product_name || p.name,
+          total_quantity: p.total_quantity || p.quantity || 0,
+          total_revenue: p.total_revenue || p.revenue || 0,
+          order_count: p.order_count || 1,
+        }));
+        setTopProducts(normalized);
       }
       if (staffRes.status === 'fulfilled' && staffRes.value.data) {
         const raw = staffRes.value.data.staff || staffRes.value.data.topStaff || [];
-        if (raw.length > 0) {
-          setTopStaff(raw);
-        }
+        setTopStaff(raw);
       }
       if (taxRes.status === 'fulfilled' && taxRes.value.data) {
         const d = taxRes.value.data;
@@ -182,9 +203,10 @@ export default function ReportsPage() {
 
   useEffect(() => {
     startTransition(() => {
-      fetchReports();
+      void fetchReports();
     });
-  }, [startDate, endDate]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startDate, endDate, selectedBranchId]);
 
   // Export CSV generator
   const exportToCSV = () => {
@@ -275,22 +297,63 @@ export default function ReportsPage() {
             </button>
           </div>
 
+          {branches.length > 0 && (
+            <select
+              id="report-branch-filter"
+              name="branch_id"
+              aria-label="Filter by branch"
+              value={selectedBranchId}
+              onChange={(e) => setSelectedBranchId(e.target.value)}
+              className="px-3 py-1.5 bg-background border border-border rounded-lg text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30"
+            >
+              <option value="">All Branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          )}
+
           <div className="flex items-center gap-1 bg-muted/30 px-3 py-1.5 rounded-lg border border-border/40 text-xs">
             <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
             <input
+              id="report-start-date"
+              name="start_date"
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => { setPreset('custom'); setStartDate(e.target.value); }}
               className="bg-transparent focus:outline-none text-foreground font-mono"
             />
             <span className="text-muted-foreground">to</span>
             <input
+              id="report-end-date"
+              name="end_date"
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => { setPreset('custom'); setEndDate(e.target.value); }}
               className="bg-transparent focus:outline-none text-foreground font-mono"
             />
           </div>
+
+          <Button
+            onClick={() => void fetchReports()}
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            className="gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+
+          <Button
+            onClick={() => window.print()}
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Print
+          </Button>
 
           <Button
             onClick={exportToCSV}
@@ -318,8 +381,11 @@ export default function ReportsPage() {
             <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">
               {financial ? formatCurrency(financial.netCollected) : (loading ? '...' : formatCurrency(0))}
             </h3>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1.5">
               <span>Gross: {financial ? formatCurrency(financial.grossCollected) : (loading ? '...' : formatCurrency(0))}</span>
+              {(financial?.unpaidTotal ?? 0) > 0 && (
+                <span className="text-amber-600 font-medium">· Unpaid: {formatCurrency(financial!.unpaidTotal!)}</span>
+              )}
             </div>
           </div>
         </div>
@@ -336,8 +402,11 @@ export default function ReportsPage() {
             <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">
               {financial ? financial.billCount : (loading ? '...' : 0)}
             </h3>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1.5">
               <span>Refunds: {financial?.refundCount || 0}</span>
+              {(financial?.unpaidCount ?? 0) > 0 && (
+                <span className="text-amber-600 font-medium">· Unpaid: {financial!.unpaidCount}</span>
+              )}
             </div>
           </div>
         </div>

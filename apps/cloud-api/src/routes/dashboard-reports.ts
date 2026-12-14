@@ -149,55 +149,54 @@ export async function handleDashboardReport(
 
   if (path === '/reports/financial-summary') {
     const refundScope = branchClause(branches, 'p');
-    const [collections, methodRows, refundRows] = await Promise.all([
+    const [collections, methodRows, refundRows, paidOrdersWithoutLedger, paidOrderMethods, unpaidOrders] = await Promise.all([
       env.DB.prepare(`SELECT COUNT(DISTINCT CASE WHEN amount > 0 AND parent_payment_id IS NULL THEN order_id END) AS bill_count, COUNT(CASE WHEN amount < 0 AND parent_payment_id IS NOT NULL THEN 1 END) AS refund_count, COALESCE(SUM(CASE WHEN amount > 0 AND parent_payment_id IS NULL THEN amount ELSE 0 END), 0) AS gross_collected, COALESCE(SUM(CASE WHEN amount < 0 AND parent_payment_id IS NOT NULL THEN -amount ELSE 0 END), 0) AS refunded FROM customer_payments WHERE organization_id = ? AND ${scope.sql} AND created_at >= ? AND created_at < ? AND status IN ('completed','refunded')`)
         .bind(orgId, ...scope.values, range.start, range.end).first<{ bill_count: number; refund_count: number; gross_collected: number; refunded: number }>(),
       env.DB.prepare(`SELECT payment_method AS method, COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total FROM customer_payments WHERE organization_id = ? AND ${scope.sql} AND created_at >= ? AND created_at < ? AND amount > 0 AND parent_payment_id IS NULL AND status IN ('completed','refunded') GROUP BY payment_method ORDER BY total DESC`)
         .bind(orgId, ...scope.values, range.start, range.end).all<{ method: string; count: number; total: number }>(),
       env.DB.prepare(`SELECT p.id, p.amount, p.payment_method AS method, p.refund_reason AS reason, p.created_at, p.parent_payment_id, p.order_id, p.cashier_name, o.order_number, original.created_at AS paid_at FROM customer_payments p JOIN synced_orders o ON o.id = p.order_id LEFT JOIN customer_payments original ON original.id = p.parent_payment_id WHERE p.organization_id = ? AND ${refundScope.sql} AND p.created_at >= ? AND p.created_at < ? AND p.amount < 0 AND p.parent_payment_id IS NOT NULL ORDER BY p.created_at DESC LIMIT 50`)
         .bind(orgId, ...refundScope.values, range.start, range.end).all<any>(),
+      env.DB.prepare(`SELECT COUNT(*) AS bill_count, COALESCE(SUM(grand_total), 0) AS gross_collected FROM synced_orders WHERE ${orderFilter} AND payment_status = 'paid' AND NOT EXISTS (SELECT 1 FROM customer_payments cp WHERE cp.order_id = synced_orders.id AND cp.status IN ('completed','refunded'))`)
+        .bind(...orderParams).first<{ bill_count: number; gross_collected: number }>(),
+      env.DB.prepare(`SELECT COALESCE(NULLIF(payment_method, ''), 'upi') AS method, COUNT(*) AS count, COALESCE(SUM(grand_total), 0) AS total FROM synced_orders WHERE ${orderFilter} AND payment_status = 'paid' AND NOT EXISTS (SELECT 1 FROM customer_payments cp WHERE cp.order_id = synced_orders.id AND cp.status IN ('completed','refunded')) GROUP BY method`)
+        .bind(...orderParams).all<{ method: string; count: number; total: number }>(),
+      env.DB.prepare(`SELECT COUNT(*) AS unpaid_count, COALESCE(SUM(grand_total), 0) AS unpaid_total FROM synced_orders WHERE ${orderFilter} AND payment_status IN ('unpaid', 'partial')`)
+        .bind(...orderParams).first<{ unpaid_count: number; unpaid_total: number }>(),
     ]);
-    const gross = Number(collections?.gross_collected || 0);
+    const gross = Number(collections?.gross_collected || 0) + Number(paidOrdersWithoutLedger?.gross_collected || 0);
     const refunded = Number(collections?.refunded || 0);
-    const billCount = Number(collections?.bill_count || 0);
+    const billCount = Number(collections?.bill_count || 0) + Number(paidOrdersWithoutLedger?.bill_count || 0);
+    const mergedMethodMap = new Map<string, { method: string; count: number; total: number }>();
+    for (const row of [...(methodRows.results || []), ...(paidOrderMethods.results || [])]) {
+      const key = (row.method || 'unknown').toLowerCase();
+      const existing = mergedMethodMap.get(key) || { method: key, count: 0, total: 0 };
+      existing.count += Number(row.count || 0);
+      existing.total += Number(row.total || 0);
+      mergedMethodMap.set(key, existing);
+    }
+    const mergedMethods = Array.from(mergedMethodMap.values()).sort((a, b) => b.total - a.total);
     const refunds = (refundRows.results || []).map((row) => ({ id: row.id, amount: Math.abs(Number(row.amount)), method: row.method, reason: row.reason, created_at: row.created_at, bill_number: `PAY-${row.parent_payment_id || row.id}`, paid_at: row.paid_at || '', order_number: row.order_number, approved_by_name: row.cashier_name || 'Unknown' }));
-    return Response.json({ financialSummary: { startDate: range.startDate, endDate: range.endDate, grossCollected: gross, refunded, netCollected: gross - refunded, billCount, refundCount: Number(collections?.refund_count || 0), averageOrderValue: billCount ? (gross - refunded) / billCount : 0, paymentMethods: summarizeMethods(methodRows.results || []), refunds } });
+    return Response.json({
+      financialSummary: {
+        startDate: range.startDate,
+        endDate: range.endDate,
+        grossCollected: gross,
+        refunded,
+        netCollected: gross - refunded,
+        billCount,
+        refundCount: Number(collections?.refund_count || 0),
+        averageOrderValue: billCount ? (gross - refunded) / billCount : 0,
+        unpaidCount: Number(unpaidOrders?.unpaid_count || 0),
+        unpaidTotal: Number(unpaidOrders?.unpaid_total || 0),
+        paymentMethods: summarizeMethods(mergedMethods),
+        refunds,
+      },
+    });
   }
 
   if (path === '/reports/topProducts') {
-    const limit = boundedLimit(url.searchParams.get('limit'), 10);
-    const summaryMeta = await env.DB.prepare(
-      `SELECT COUNT(*) AS cnt, MAX(business_date) AS max_date FROM daily_item_sales WHERE organization_id = ? AND ${scope.sql} AND business_date >= ? AND business_date <= ?`
-    ).bind(orgId, ...scope.values, range.startDate, range.endDate).first<{ cnt: number; max_date: string | null }>();
-
-    if (Number(summaryMeta?.cnt || 0) > 0) {
-      const maxDate = summaryMeta?.max_date || range.startDate;
-      const tailStart = localMidnightUtc(shiftDate(maxDate, 1), zone);
-      const rows = await env.DB.prepare(`
-        SELECT MAX(product_id) AS product_id, product_name, SUM(total_quantity) AS total_quantity, SUM(total_revenue) AS total_revenue, SUM(order_count) AS order_count
-        FROM (
-          SELECT product_id, product_name, quantity_sold AS total_quantity, total_revenue, order_count
-          FROM daily_item_sales
-          WHERE organization_id = ? AND ${scope.sql} AND business_date >= ? AND business_date <= ?
-          UNION ALL
-          SELECT i.product_id, i.product_name, SUM(i.quantity) AS total_quantity, SUM(i.subtotal) AS total_revenue, COUNT(DISTINCT i.order_id) AS order_count
-          FROM synced_order_items i
-          JOIN synced_orders o ON o.id = i.order_id
-          WHERE o.organization_id = ? AND o.${scope.sql} AND o.ordered_at >= ? AND o.ordered_at < ? AND o.status != 'cancelled'
-          GROUP BY i.product_id, i.product_name
-        )
-        GROUP BY product_name
-        ORDER BY total_quantity DESC
-        LIMIT ?
-      `).bind(
-        orgId, ...scope.values, range.startDate, range.endDate,
-        orgId, ...scope.values, tailStart, range.end,
-        limit
-      ).all();
-      return Response.json({ topProducts: rows.results || [] });
-    }
-
-    const rows = await env.DB.prepare(`SELECT i.product_id, i.product_name, SUM(i.quantity) AS total_quantity, SUM(i.subtotal) AS total_revenue, COUNT(DISTINCT i.order_id) AS order_count FROM synced_order_items i JOIN synced_orders o ON o.id = i.order_id WHERE o.organization_id = ? AND o.${scope.sql} AND o.ordered_at >= ? AND o.ordered_at < ? AND o.status != 'cancelled' GROUP BY i.product_id, i.product_name ORDER BY total_quantity DESC LIMIT ?`)
+    const limit = boundedLimit(url.searchParams.get('limit'), 20);
+    const rows = await env.DB.prepare(`SELECT MAX(i.product_id) AS product_id, i.product_name, SUM(i.quantity) AS total_quantity, SUM(i.subtotal) AS total_revenue, COUNT(DISTINCT i.order_id) AS order_count FROM synced_order_items i JOIN synced_orders o ON o.id = i.order_id WHERE o.organization_id = ? AND o.${scope.sql} AND o.ordered_at >= ? AND o.ordered_at < ? AND o.status != 'cancelled' GROUP BY i.product_name ORDER BY total_quantity DESC, total_revenue DESC LIMIT ?`)
       .bind(orgId, ...scope.values, range.start, range.end, limit).all();
     return Response.json({ topProducts: rows.results || [] });
   }
