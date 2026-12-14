@@ -167,13 +167,18 @@ export default function OrdersPage() {
   const { confirm, ConfirmDialog } = useConfirm();
   const isWhatsAppReady = useWhatsAppReady();
 
+  const getLocalDateString = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
   // Consolidated filter state
   const [filters, setFilters] = useState<Filters>({
     search: '',
     table: '',
     type: '',
     status: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateString(),
   });
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
 
@@ -659,7 +664,8 @@ export default function OrdersPage() {
       return false;
     }
     // Filter by type
-    if (filters.type && order.type !== filters.type) {
+    const resolvedOrderType = order.type || (order as unknown as { order_type?: string }).order_type;
+    if (filters.type && resolvedOrderType !== filters.type) {
       return false;
     }
     // Filter by status
@@ -696,7 +702,10 @@ export default function OrdersPage() {
     totalCount: dateFilteredAll.length,
     totalRevenue: dateFilteredAll.reduce((acc, o) => {
       if (o.status === 'cancelled') return acc;
-      return acc + (o.bill ? Number(o.bill.total) : Number(o.total || 0));
+      const rawTotal = o.bill
+        ? o.bill.total
+        : (o.total ?? (o as unknown as { grand_total?: number }).grand_total ?? o.subtotal ?? 0);
+      return acc + (Number.isFinite(Number(rawTotal)) ? Number(rawTotal) : 0);
     }, 0),
     completedCount: dateFilteredAll.filter((o) => o.status === 'completed').length,
     activeCount: dateFilteredAll.filter((o) => isOrderActive(o)).length,
@@ -1182,7 +1191,7 @@ export default function OrdersPage() {
           >
             {availableBranches.map((b) => (
               <option key={b.id} value={b.id}>
-                📍 {b.name}
+                {b.name}
               </option>
             ))}
           </select>
@@ -1259,7 +1268,7 @@ export default function OrdersPage() {
             </button>
           ) : (
             <button
-              onClick={() => setFilters(prev => ({ ...prev, date: new Date().toISOString().split('T')[0] }))}
+              onClick={() => setFilters(prev => ({ ...prev, date: getLocalDateString() }))}
               className="text-xs text-brand hover:underline px-1 font-semibold"
             >
               Today
@@ -1358,7 +1367,6 @@ export default function OrdersPage() {
                   <th className="py-3.5 px-4">Amount</th>
                   <th className="py-3.5 px-4">Payment</th>
                   <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4 text-end">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1389,7 +1397,7 @@ export default function OrdersPage() {
                         </div>
                         <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
                           <Clock size={11} />
-                          {getTimeSince(order.created_at)}
+                          {getTimeSince(order.created_at || (order as unknown as { ordered_at?: string }).ordered_at)}
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -1475,67 +1483,6 @@ export default function OrdersPage() {
                           <span className="text-xs text-muted-foreground">{order.status}</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-end">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          {/* Print Bill with Dynamic UPI QR */}
-                          {order.bill && (
-                            <button
-                              onClick={() => handlePrint(order.bill!.id)}
-                              disabled={printingBillId === order.bill.id}
-                              className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 transition-colors"
-                              title={tOrders('printReceipt')}
-                            >
-                              <Printer size={14} />
-                            </button>
-                          )}
-
-                          {/* Pay / Checkout */}
-                          {!paid && order.status !== 'cancelled' && (
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                if (order.bill) {
-                                  setPaymentBill(order.bill);
-                                } else {
-                                  handleCheckout(order.id);
-                                }
-                              }}
-                              disabled={generatingBill === order.id}
-                              className="h-7 px-2.5 bg-brand hover:bg-brand/90 text-white text-xs font-semibold"
-                            >
-                              <CreditCard size={12} className="me-1" />
-                              {order.bill ? tPos('checkout') : tOrders('checkout')}
-                            </Button>
-                          )}
-
-                          {/* WhatsApp Share */}
-                          {paid && order.customer?.phone && (
-                            <button
-                              onClick={() => (isWhatsAppReady ? handleSendViaFlo(order) : handleWhatsAppShare(order))}
-                              disabled={sendingWaOrderId === order.id}
-                              className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-70"
-                              title={isWhatsAppReady ? tCommon('sendViaFlo') : tCommon('shareViaWhatsApp')}
-                            >
-                              {sendingWaOrderId === order.id ? (
-                                <Loader2 className="size-3.5 animate-spin" />
-                              ) : (
-                                <Send size={14} />
-                              )}
-                            </button>
-                          )}
-
-                          {/* Add items */}
-                          {!['completed', 'cancelled'].includes(order.status) && (
-                            <button
-                              onClick={() => openAddItemsModal(order)}
-                              className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-                              title={tOrders('addItem')}
-                            >
-                              <Plus size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
                     </tr>
                   );
                 })}
@@ -1597,7 +1544,7 @@ export default function OrdersPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Clock size={11} />
-                      {getTimeSince(order.created_at)}
+                      {getTimeSince(order.created_at || (order as unknown as { ordered_at?: string }).ordered_at)}
                     </span>
                     {payBadge && (
                       <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${payBadge.bg} ${payBadge.text} ${payBadge.border}`}>
@@ -1745,7 +1692,7 @@ export default function OrdersPage() {
                               )}
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="text-sm text-muted-foreground">{fmt(Number(item.total))}</span>
+                              <span className="text-sm text-muted-foreground">{fmt(Number(item.total ?? (item as unknown as { subtotal?: number }).subtotal ?? 0))}</span>
                               {item.status === 'pending' && isOwnerOrManager && !paid && (
                                 <button
                                   onClick={() => deleteItem(order.id, item.id)}
@@ -1878,64 +1825,6 @@ export default function OrdersPage() {
                     </div>
                   )}
                 </div>
-
-                {/* Footer: action bar */}
-                <div className="px-3 py-3 border-t border-border bg-muted/40 flex flex-wrap gap-2">
-                    {showCheckout(order) && (
-                      <Button
-                        onClick={() => handleCheckout(order.id)}
-                        disabled={generatingBill === order.id}
-                        size="sm"
-                        className="flex-1 justify-center font-bold"
-                      >
-                        <CreditCard size={14} className="me-1.5" />
-                        {generatingBill === order.id ? tOrders('generating') : tOrders('checkout')}
-                      </Button>
-                    )}
-                    {!['completed', 'cancelled'].includes(order.status) && (
-                      <Button
-                        variant="outline"
-                        onClick={() => openAddItemsModal(order)}
-                        size="sm"
-                        className="flex-1 justify-center border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
-                      >
-                        <Plus size={14} className="me-1.5" />
-                        {tOrders('addItem')}
-                      </Button>
-                    )}
-                    {order.type === 'dine_in' && !['completed', 'cancelled'].includes(order.status) && (
-                      <Button
-                        variant="outline"
-                        onClick={() => handleConvertToTakeaway(order)}
-                        disabled={convertingOrderId === order.id}
-                        size="sm"
-                        className="flex-1 justify-center border-blue-300 text-blue-700 hover:bg-blue-50 hover:text-blue-800"
-                      >
-                        <ShoppingBag size={14} className="me-1.5" />
-                        {convertingOrderId === order.id ? tOrders('converting') : tOrders('convertToTakeaway')}
-                      </Button>
-                    )}
-                    {!['completed', 'cancelled'].includes(order.status) && (
-                      <Button
-                        variant="outline"
-                        onClick={() => setCancelModal({ order, reason: '', freeTable: true, overridePin: '' })}
-                        disabled={cancellingOrderId === order.id}
-                        size="sm"
-                        className={`flex-1 justify-center ${
-                          order.status === 'pending'
-                            ? 'border-red-300 text-red-600 hover:bg-red-50 hover:text-red-700'
-                            : 'border-orange-300 text-orange-600 hover:bg-orange-50 hover:text-orange-700'
-                        }`}
-                      >
-                        {order.status === 'pending' ? (
-                          <XCircle size={14} className="me-1.5" />
-                        ) : (
-                          <Lock size={14} className="me-1.5" />
-                        )}
-                        {cancellingOrderId === order.id ? tOrders('cancelling') : tCommon('cancel')}
-                      </Button>
-                    )}
-                  </div>
               </div>
             );
           })}

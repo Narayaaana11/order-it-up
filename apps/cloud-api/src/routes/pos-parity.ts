@@ -904,6 +904,14 @@ export async function handlePosParityRequest(
   if (path === '/api/cash-closures/movements') {
     return Response.json({ movements: [] });
   }
+  if (path === '/api/delivery/orders') {
+    const rows = await env.DB.prepare(
+      `SELECT * FROM synced_orders WHERE organization_id = ? AND order_type = 'delivery' ORDER BY ordered_at DESC LIMIT 50`
+    )
+      .bind(orgId)
+      .all();
+    return Response.json({ orders: rows.results || [] });
+  }
   if (path === '/api/delivery/drivers') {
     const rows = await env.DB.prepare(
       `SELECT id, name, email, role FROM cloud_users WHERE organization_id = ? AND status = 'active' AND role IN ('driver', 'delivery', 'staff')`
