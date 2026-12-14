@@ -960,21 +960,27 @@ export async function handlePosParityRequest(
     const total = Number(order.grand_total || 0);
     const balance = Math.max(0, Number((total - paidAmount).toFixed(2)));
     const paymentStatus = balance <= 0.005 && total > 0 ? 'paid' : (paidAmount > 0 ? 'partial' : 'unpaid');
-    const items = (itemRows.results || []).map((it) => ({
-      id: it.id,
-      order_id: order.id,
-      product_id: it.product_id,
-      product_name: it.product_name,
-      quantity: Number(it.quantity || 1),
-      unit_price: Number(it.unit_price || 0),
-      subtotal: Number(it.subtotal || 0),
-      tax_amount: Number(it.tax_amount || 0),
-      status: it.status || 'pending',
-      addons: (() => {
-        try { return it.modifiers_json ? JSON.parse(it.modifiers_json) : []; } catch { return []; }
-      })(),
-      special_instructions: it.special_instructions || null,
-    }));
+    const items = (itemRows.results || []).map((it) => {
+      const qty = Number(it.quantity || 1);
+      const unitPrice = Number(it.unit_price || 0);
+      const lineTotal = Number(it.subtotal || it.total || (unitPrice * qty));
+      return {
+        id: it.id,
+        order_id: order.id,
+        product_id: it.product_id,
+        product_name: it.product_name,
+        quantity: qty,
+        unit_price: unitPrice,
+        subtotal: lineTotal,
+        total: lineTotal,
+        tax_amount: Number(it.tax_amount || 0),
+        status: it.status || 'pending',
+        addons: (() => {
+          try { return it.modifiers_json ? JSON.parse(it.modifiers_json) : []; } catch { return []; }
+        })(),
+        special_instructions: it.special_instructions || null,
+      };
+    });
 
     const orderNum = String(order.order_number || order.id);
     const billNumber = `BILL-${orderNum.replace(/^ORD-/i, '')}`;
@@ -983,6 +989,7 @@ export async function handlePosParityRequest(
       bill_number: billNumber,
       order_id: order.id,
       customer_id: order.customer_id || null,
+      cashier_name: order.created_by_name || claims.name || null,
       subtotal: Number(order.subtotal || 0),
       tax_amount: Number(order.tax_total || 0),
       discount_amount: Number(order.discount_total || 0),
@@ -997,6 +1004,7 @@ export async function handlePosParityRequest(
       order: {
         ...order,
         type: order.order_type || 'dine_in',
+        created_by_name: order.created_by_name || claims.name || null,
         created_at: order.ordered_at || order.created_at || new Date().toISOString(),
         items,
         table: order.table_number ? { name: order.table_number } : null,
@@ -1058,6 +1066,39 @@ export async function handlePosParityRequest(
         .run();
     }
     return Response.json({ bill: updated || existing });
+  }
+
+  const billUpiQrMatch = path.match(/^\/api\/bills\/([^/]+)\/upi-qr$/);
+  if (billUpiQrMatch && method === 'GET') {
+    const orderId = decodeURIComponent(billUpiQrMatch[1]);
+    const bill = await buildCloudBill(orderId);
+    if (!bill) {
+      return Response.json({ error: 'Bill not found' }, { status: 404 });
+    }
+    const orgRow = await env.DB.prepare(`SELECT name FROM organizations WHERE id = ?`)
+      .bind(orgId)
+      .first<{ name: string | null }>()
+      .catch(() => null);
+    const businessName = (await getSetting(env, orgId, 'business_name', branchId)) || orgRow?.name || 'Order It Up';
+    const rawVpa = (await getSetting(env, orgId, 'upi_id', branchId))
+      || (await getSetting(env, orgId, 'upi_vpa', branchId))
+      || '';
+    const vpa = rawVpa.trim();
+    const cleanMerchantName = businessName.replace(/[^a-zA-Z0-9 ]/g, '').trim() || 'Restaurant';
+    const amount = Number(bill.total || 0).toFixed(2);
+    const upiUri = vpa
+      ? `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(cleanMerchantName)}&am=${amount}&cu=INR&tn=${encodeURIComponent(`Bill ${bill.bill_number}`)}&tr=${encodeURIComponent(bill.bill_number)}`
+      : null;
+    return Response.json({
+      ok: true,
+      bill_id: bill.id,
+      bill_number: bill.bill_number,
+      amount: Number(amount),
+      merchant_name: businessName,
+      vpa: vpa || null,
+      vpa_valid: Boolean(vpa && vpa.includes('@')),
+      upi_uri: upiUri,
+    });
   }
 
   const billGetMatch = path.match(/^\/api\/bills\/([^/]+)$/);

@@ -207,6 +207,7 @@ export const usePrinterStore = create<PrinterState>()(
               useUnicode: printerUseUnicode,
               isReprint,
               trimDecimals: printerTrimDecimals,
+              cashierName: useAuthStore.getState().user?.name || undefined,
             });
             return billTemplateWarning ? [...browserWarnings, billTemplateWarning] : browserWarnings;
           };

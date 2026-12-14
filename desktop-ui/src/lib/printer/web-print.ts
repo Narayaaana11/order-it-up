@@ -93,6 +93,8 @@ export interface WebPrintOptions {
   upiQrDataUrl?: string;
   /** Whether to show the dynamic UPI payment QR code (defaults to true for INR) */
   showUpiQr?: boolean;
+  /** Cashier / server name printed on the receipt */
+  cashierName?: string;
 }
 
 /** Resolve tax-id label printed on receipt (special case for Iranian Economic Code). */
@@ -145,6 +147,9 @@ export async function printWebBill(
       if (res.data?.qr_data_url) {
         upiQrDataUrl = res.data.qr_data_url;
         upiVpa = res.data.vpa;
+      } else if (res.data?.upi_uri) {
+        upiVpa = res.data.vpa || undefined;
+        upiQrDataUrl = await QRCode.toDataURL(res.data.upi_uri, { width: 250, margin: 0 });
       }
     } catch {
       // Non-blocking fallback to local QR generation if VPA was supplied
@@ -262,6 +267,7 @@ export function generateBillHtml(
     upiVpa,
     upiQrDataUrl,
     showUpiQr = true,
+    cashierName,
   } = opts;
 
   const languages = resolvePrintLanguages(opts);
@@ -333,6 +339,25 @@ export function generateBillHtml(
     || (breakdown != null && breakdown.lines.length > 0);
 
   const is58 = paperSize === 'thermal58';
+  const resolvedCashier = cashierName
+    || (bill as unknown as { cashier_name?: string }).cashier_name
+    || (bill.order as unknown as { created_by_name?: string } | undefined)?.created_by_name
+    || '';
+  const rawOrderType = String(
+    bill.order?.type
+    || (bill.order as unknown as { order_type?: string } | undefined)?.order_type
+    || ''
+  ).toLowerCase();
+  const orderTypeDisplay = rawOrderType === 'dine_in'
+    ? 'Dine-In'
+    : rawOrderType === 'takeaway'
+      ? 'Takeaway'
+      : rawOrderType === 'delivery'
+        ? 'Delivery'
+        : rawOrderType === 'online'
+          ? 'Online'
+          : '';
+  const totalItemQty = items.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
 
   return `<!DOCTYPE html>
 <html lang="${localeTag}" dir="${dir}">
@@ -366,11 +391,13 @@ export function generateBillHtml(
         <span class="text-muted">${escapeHtml(invoiceNumberLabel)}</span>
         <span class="font-bold">${meta ? directionalValue(meta.invoiceNumber, base) : ''}</span>
       </div>
+      ${orderTypeDisplay ? `<div class="meta-row"><span class="text-muted">Type</span><span class="font-semibold">${escapeHtml(orderTypeDisplay)}</span></div>` : ''}
       ${meta?.table ? `<div class="meta-row"><span class="text-muted">${escapeHtml(L.table)}</span><span class="font-semibold">${escapeHtml(meta.table.name.text)}</span></div>` : ''}
       <div class="meta-row">
         <span class="text-muted">${escapeHtml(L.date)}</span>
         <span>${meta ? escapeHtml(formatReceiptDate(meta.timestamp.text, tenant, LANGUAGES[lang]?.locale ?? lang)) : ''}</span>
       </div>
+      ${resolvedCashier ? `<div class="meta-row"><span class="text-muted">Cashier:</span><span>${escapeHtml(resolvedCashier)}</span></div>` : ''}
       ${customer?.name ? `<div class="meta-row"><span class="text-muted">${escapeHtml(L.customer)}</span><span>${escapeHtml(customer.name.text)}</span></div>` : ''}
       ${customer?.phone ? `<div class="meta-row"><span class="text-muted">${escapeHtml(L.customerNo)}</span><span>${directionalValue(customer.phone, base)}</span></div>` : ''}
     </div>
@@ -421,7 +448,7 @@ export function generateBillHtml(
       ${totals.pointsEarned ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsEarned.label.primary)}</span><span class="num">+${escapeHtml(totals.pointsEarned.points)} pts</span></div>` : ''}
       ${totals.pointsRedeemed ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsRedeemed.label.primary)}</span><span class="num">-${escapeHtml(totals.pointsRedeemed.points)} pts</span></div>` : ''}
       ${totals.pointsBalance ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.pointsBalance.label.primary)}</span><span class="num">${escapeHtml(totals.pointsBalance.points)} pts</span></div>` : ''}
-      <div class="total-line"><span class="text-muted">${escapeHtml(totals.subtotal.label.primary)}</span><span class="num">${fmtAmount(totals.subtotal.amount)}</span></div>
+      <div class="total-line"><span class="text-muted">${escapeHtml(totals.subtotal.label.primary)}${is58 && totalItemQty > 0 ? ` (${escapeHtml(totalItemQty)} items)` : ''}</span><span class="num">${fmtAmount(totals.subtotal.amount)}</span></div>
       ${totals.discount ? `<div class="total-line"><span class="text-muted">${escapeHtml(totals.discount.label.primary)}</span><span class="num">-${fmtAmount(totals.discount.amount)}</span></div>` : ''}
       ${breakdown && breakdown.lines.length > 0 ? breakdown.lines.map((line) => `
         <div class="total-line"><span class="text-muted">${escapeHtml(line.rate === null ? line.label.primary : `${line.label.primary} (${line.rate}%)`)}</span><span class="num">${fmtAmount(line.amount)}</span></div>
@@ -446,6 +473,7 @@ export function generateBillHtml(
       ${payments.lines.map((line) => `
         <div class="total-line"><span class="text-muted">${escapeHtml(paymentLineLabel(line.label))}</span><span class="num">${fmtAmount(line.amount)}</span></div>
       `).join('')}
+      ${!is58 ? `<div class="total-line font-semibold" style="padding-top:4px;margin-top:4px;border-top:1px dotted #dec1b2;"><span>Total Paid</span><span class="num">${fmtAmount(payments.lines.reduce((s, l) => s + l.amount, 0))}</span></div>` : ''}
     </div>
     ` : (bill.payment_details && Array.isArray(bill.payment_details) && bill.payment_details.length > 0 ? `
     <div class="payments-section">
