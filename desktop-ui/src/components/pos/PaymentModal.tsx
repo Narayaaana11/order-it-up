@@ -565,10 +565,10 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
                   <span>{currencyFmt(Number(bill.service_charge))}</span>
                 </div>
               )}
-              {Number(bill.round_off) !== 0 && (
+              {Number(bill.round_off || 0) !== 0 && (
                 <div className="flex justify-between text-slate-300">
                   <span>{t('roundOff')}</span>
-                  <span>{Number(bill.round_off) > 0 ? '+' : ''}{currencyFmt(Number(bill.round_off))}</span>
+                  <span>{Number(bill.round_off || 0) > 0 ? '+' : ''}{currencyFmt(Number(bill.round_off || 0))}</span>
                 </div>
               )}
               <div className="flex justify-between text-white font-semibold border-t border-white/10 pt-1.5 mt-1">

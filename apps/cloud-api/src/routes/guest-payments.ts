@@ -533,6 +533,11 @@ export async function handleGuestPaymentsRequest(
     return handlePaymentCapabilities(env);
   }
   if (path === '/api/payments/verify' && method === 'POST') {
+    let body: any = null;
+    try { body = await request.clone().json(); } catch {}
+    if (body?.order_id && !body?.intent_id) {
+      return null;
+    }
     return handleVerifyPaymentIntent(request, env, claims.org, memberships, claims.sub);
   }
   const refundMatch = path.match(/^\/api\/orders\/([^/]+)\/refunds$/);

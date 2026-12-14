@@ -835,7 +835,7 @@ export async function handlePosParityRequest(
       const now = new Date().toISOString();
       if (amount > 0) {
         await env.DB.prepare(
-          `INSERT INTO customer_payments (id, organization_id, branch_id, order_id, amount, payment_method, status, cashier_id, cashier_name, metadata_json, created_at, updated_at)
+          `INSERT INTO customer_payments (id, organization_id, branch_id, order_id, amount, payment_method, status, cashier_user_id, cashier_name, metadata_json, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, 'upi', 'completed', ?, ?, ?, ?, ?)`
         )
           .bind(
@@ -1092,6 +1092,7 @@ export async function handlePosParityRequest(
       discount_amount: Number(order.discount_total || 0),
       service_charge: 0,
       delivery_charge: 0,
+      round_off: 0,
       total,
       paid_amount: paidAmount,
       balance,
@@ -1137,7 +1138,7 @@ export async function handlePosParityRequest(
       const amount = Number(p?.amount || 0);
       if (amount <= 0) continue;
       await env.DB.prepare(
-        `INSERT INTO customer_payments (id, organization_id, branch_id, order_id, amount, payment_method, status, cashier_id, cashier_name, created_at, updated_at)
+        `INSERT INTO customer_payments (id, organization_id, branch_id, order_id, amount, payment_method, status, cashier_user_id, cashier_name, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?)`
       )
         .bind(
