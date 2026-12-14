@@ -40,7 +40,7 @@ import { useSubscriptionStore } from '@/store/subscription';
 import { type FeatureKey } from '@shared/feature-catalog';
 import { getLandingPage } from '@/components/layout/AuthGuard';
 import { shouldHideInCloud } from '@/lib/cloud-surface';
-import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
+import api, { isCapacitorEnvironment, isElectronEnvironment } from '@/lib/api';
 import { useIsClient } from '@/hooks/useIsClient';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useThemeModeToggle } from '@/hooks/useThemeModeToggle';
@@ -124,17 +124,14 @@ export default function AppSidebar() {
       : tSettings('themeSystem');
   const ThemeModeIcon = themeModeIcon;
 
+  const isCapacitor = isClient ? isCapacitorEnvironment() : false;
   const role = currentTenant?.role || 'cashier';
   const businessType = currentTenant?.business_type || 'restaurant';
   const navItems = ALL_NAV_ITEMS.filter((item) => {
-    // POS billing is exclusive to Desktop Electron App and Flutter Mobile; hide from web portal navigation
-    if (item.href === '/pos' && !isElectron) return false;
-    // Settings, WhatsApp, AI and aggregator pages still depend on the LAN server.
     if (shouldHideInCloud(item.href, isElectron)) return false;
-    // The tablet POS is the web/Android terminal; the desktop build uses /pos instead.
-    if (item.href === '/tablet-pos' && isElectron) return false;
-    // The waiter floor station is a mobile/tablet surface, not the desktop shell.
-    if (item.href === '/tablet-waiter' && isElectron) return false;
+    // Tablet-specific fullscreen stations are reserved for Capacitor/Android tablets; Web and Desktop share /pos.
+    if (item.href === '/tablet-pos' && !isCapacitor) return false;
+    if (item.href === '/tablet-waiter' && !isCapacitor) return false;
     // Hide KDS settings navigation when KDS is disabled.
     if (item.href === '/settings?tab=kds' && !kdsEnabled) return false;
     // WhatsApp integration not enabled on this tenant → hide the nav entry.
@@ -152,7 +149,7 @@ export default function AppSidebar() {
   }, [currentTenant, fetchSubscription]);
 
   useEffect(() => {
-    if (!currentTenant || isCloudApiActive()) return;
+    if (!currentTenant) return;
     api.get('/settings/business')
       .then((res) => {
         setTablesRequired(typeof res.data.tables_required === 'boolean' ? res.data.tables_required : false);
@@ -169,7 +166,7 @@ export default function AppSidebar() {
   }, [currentTenant, setTablesRequired, setKdsEnabled, setWhatsappEnabled]);
 
   useEffect(() => {
-    if (!hasRole(role, ROLE_ACCESS.owner) || isCloudApiActive()) return;
+    if (!hasRole(role, ROLE_ACCESS.owner)) return;
     let active = true;
     const refreshCloudAttention = async () => {
       try {

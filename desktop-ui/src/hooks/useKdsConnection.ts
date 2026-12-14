@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import type { AxiosInstance } from 'axios';
 import { useTranslations, type AppConfig } from 'use-intl';
 import { useConfirm } from '@/hooks/use-confirm';
+import { getCloudWsUrl, isCloudApiActive } from '@/lib/api';
 
 // Exponential backoff for KDS WebSocket reconnects (1s to 30s)
 // preventing server hammering during outages.
@@ -432,7 +433,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
         // ignore — keep window.location.host fallback
       }
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${wsHost}/kds`;
+      const wsUrl = isCloudApiActive() ? getCloudWsUrl('kds') : `${protocol}//${wsHost}/kds`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
       let connectionTimeout: ReturnType<typeof setTimeout> | null = null;

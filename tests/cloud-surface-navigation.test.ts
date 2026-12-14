@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { isDesktopOnlyRoute, shouldHideInCloud } from '../desktop-ui/src/lib/cloud-surface';
 
-assert.equal(isDesktopOnlyRoute('/settings'), true);
-assert.equal(isDesktopOnlyRoute('/settings?tab=kds'), true, 'query variants are desktop-only');
-assert.equal(isDesktopOnlyRoute('/whatsapp'), true);
-assert.equal(isDesktopOnlyRoute('/ai-insights'), true);
-assert.equal(isDesktopOnlyRoute('/online-orders'), true);
-assert.equal(isDesktopOnlyRoute('/customers'), false, 'customer management is Cloud-backed');
-assert.equal(isDesktopOnlyRoute('/tablet-pos'), false);
-assert.equal(isDesktopOnlyRoute('/settings-archive'), false, 'prefix matching must not overreach');
+assert.equal(isDesktopOnlyRoute('/settings'), false, 'settings is unified across Web and Desktop');
+assert.equal(isDesktopOnlyRoute('/settings?tab=kds'), false);
+assert.equal(isDesktopOnlyRoute('/whatsapp'), false);
+assert.equal(isDesktopOnlyRoute('/ai-insights'), false);
+assert.equal(isDesktopOnlyRoute('/online-orders'), false);
+assert.equal(isDesktopOnlyRoute('/customers'), false);
+assert.equal(isDesktopOnlyRoute('/pos'), false);
 
-assert.equal(shouldHideInCloud('/settings', false), true, 'web hides LAN-only settings');
+assert.equal(shouldHideInCloud('/settings', false), false, 'web shares settings with desktop');
 assert.equal(shouldHideInCloud('/settings', true), false, 'the desktop shell keeps settings');
+assert.equal(shouldHideInCloud('/pos', false), false, 'web shares POS with desktop');
 assert.equal(shouldHideInCloud('/customers', false), false);
 
-console.log('Cloud navigation surface gate passed: desktop-only routes are hidden in web only.');
+console.log('Unified Web + Desktop navigation surface gate passed.');

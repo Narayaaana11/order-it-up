@@ -519,8 +519,11 @@ export default function OrdersPage() {
     return 'unpaid';
   };
 
-  const getTimeSince = (dateStr: string) => {
-    const minutes = Math.floor((now - parseDbTimestamp(dateStr).getTime()) / 60000);
+  const getTimeSince = (dateStr?: string | null) => {
+    if (!dateStr) return '—';
+    const parsed = parseDbTimestamp(dateStr).getTime();
+    if (!Number.isFinite(parsed)) return '—';
+    const minutes = Math.max(0, Math.floor((now - parsed) / 60000));
     if (minutes < 1) return tCommon('justNow');
     if (minutes < 60) return tCommon('timeMinutesAgo', { m: minutes });
     return tCommon('timeHoursMinutesAgo', { h: Math.floor(minutes / 60), m: minutes % 60 });
@@ -1312,8 +1315,10 @@ export default function OrdersPage() {
                   const payStatus = paymentStatusOf(order);
                   const payBadge = payStatus ? paymentStatusBadge[payStatus] : null;
                   const bill = order.bill;
-                  const total = bill ? Number(bill.total) : Number(order.total);
-                  const subtotal = bill ? Number(bill.subtotal) : Number(order.subtotal);
+                  const rawTotal = bill ? bill.total : (order.total ?? (order as unknown as { grand_total?: number }).grand_total ?? order.subtotal);
+                  const rawSubtotal = bill ? bill.subtotal : order.subtotal;
+                  const total = Number.isFinite(Number(rawTotal)) ? Number(rawTotal) : 0;
+                  const subtotal = Number.isFinite(Number(rawSubtotal)) ? Number(rawSubtotal) : total;
                   const activeItems = (order.items || []).filter((i: OrderItem) => i.status !== 'cancelled');
                   const statusBadge = orderStatusBadge[order.status];
 
@@ -1470,8 +1475,10 @@ export default function OrdersPage() {
             const bill = order.bill;
             const discount = bill ? Number(bill.discount_amount) : Number(order.discount_amount);
             const tax = bill ? Number(bill.tax_amount) : Number(order.tax_amount);
-            const subtotal = bill ? Number(bill.subtotal) : Number(order.subtotal);
-            const total = bill ? Number(bill.total) : Number(order.total);
+            const rawSubtotal = bill ? bill.subtotal : order.subtotal;
+            const rawTotal = bill ? bill.total : (order.total ?? (order as unknown as { grand_total?: number }).grand_total ?? order.subtotal);
+            const total = Number.isFinite(Number(rawTotal)) ? Number(rawTotal) : 0;
+            const subtotal = Number.isFinite(Number(rawSubtotal)) ? Number(rawSubtotal) : total;
 
             return (
               <div

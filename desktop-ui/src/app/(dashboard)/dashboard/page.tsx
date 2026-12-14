@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getLandingUrl } from '@/lib/urls';
 import { useAuthStore } from '@/store/auth';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api from '@/lib/api';
 import { Banknote, ChefHat, Clock, LayoutGrid, TrendingUp, ClipboardList, ArrowRight, Timer, Trophy, Tags, BarChart3, Wallet, RotateCcw, ReceiptText, Hourglass, CalendarDays, Lock } from 'lucide-react';
 import { useTranslations, useLocale, type AppConfig } from 'use-intl';
 import { Ltr } from '@/components/layout/Ltr';
@@ -218,9 +218,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (currentTenant && !isOwnerOrManager) {
-      if (isElectronEnvironment()) {
-        router.replace('/pos');
-      }
+      router.replace('/pos');
     }
   }, [currentTenant, isOwnerOrManager, router]);
 

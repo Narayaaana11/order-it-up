@@ -54,17 +54,17 @@ export function getRoleDefaultRoute(user: UserRoleInfo | null, isElectron: boole
 
   // Cashier (Counter POS Billing)
   if (role === 'cashier') {
-    return isElectron ? '/pos' : '/dashboard';
+    return '/pos';
   }
 
   // Waiter / Server
   if (role === 'waiter' || role === 'server') {
-    return isElectron ? '/tables' : '/dashboard';
+    return '/tables';
   }
 
   // Kitchen Chef
   if (role === 'chef' || role === 'kitchen') {
-    return isElectron ? '/kds' : '/kds-standalone';
+    return '/kds';
   }
 
   // Guest / Customer
@@ -78,7 +78,7 @@ export function getRoleDefaultRoute(user: UserRoleInfo | null, isElectron: boole
   }
 
   // Fallback for unknown / custom roles
-  return isElectron ? '/pos' : '/dashboard';
+  return '/pos';
 }
 
 /**

@@ -48,8 +48,6 @@ export default function BottomNav() {
   const businessType = currentTenant?.business_type || 'restaurant';
 
   const navItems = ALL_NAV_ITEMS.filter((item) => {
-    // POS is exclusive to Desktop Electron App and Flutter Mobile; hide from web portal navigation
-    if (item.href === '/pos' && !isElectron) return false;
     if (shouldHideInCloud(item.href, isElectron)) return false;
     if (item.href === '/tables' && !tablesRequired) return false;
     return hasRole(role, item.roles)
