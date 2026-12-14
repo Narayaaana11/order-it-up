@@ -931,5 +931,144 @@ export async function handlePosParityRequest(
     return Response.json({ ok: true, url: body.url || '' });
   }
 
+  // ── 10. Bills Parity (/api/bills/generate, /api/bills/:id, /api/bills/:id/payments) ──
+  const buildCloudBill = async (orderId: string) => {
+    const order = await env.DB.prepare(
+      `SELECT * FROM synced_orders WHERE id = ? AND organization_id = ?`
+    )
+      .bind(orderId, orgId)
+      .first<any>();
+    if (!order) return null;
+
+    const itemRows = await env.DB.prepare(
+      `SELECT * FROM synced_order_items WHERE order_id = ? ORDER BY rowid ASC`
+    )
+      .bind(orderId)
+      .all<any>();
+    const paymentRows = await env.DB.prepare(
+      `SELECT * FROM customer_payments WHERE order_id = ? AND status IN ('completed', 'refunded') ORDER BY created_at ASC`
+    )
+      .bind(orderId)
+      .all<any>();
+
+    const paymentsList = (paymentRows.results || []).map((p) => ({
+      method: String(p.payment_method || 'cash'),
+      amount: Number(p.amount || 0),
+      timestamp: String(p.created_at || order.ordered_at || new Date().toISOString()),
+    }));
+    const paidAmount = paymentsList.reduce((sum, p) => sum + p.amount, 0);
+    const total = Number(order.grand_total || 0);
+    const balance = Math.max(0, Number((total - paidAmount).toFixed(2)));
+    const paymentStatus = balance <= 0.005 && total > 0 ? 'paid' : (paidAmount > 0 ? 'partial' : 'unpaid');
+    const items = (itemRows.results || []).map((it) => ({
+      id: it.id,
+      order_id: order.id,
+      product_id: it.product_id,
+      product_name: it.product_name,
+      quantity: Number(it.quantity || 1),
+      unit_price: Number(it.unit_price || 0),
+      subtotal: Number(it.subtotal || 0),
+      tax_amount: Number(it.tax_amount || 0),
+      status: it.status || 'pending',
+      addons: (() => {
+        try { return it.modifiers_json ? JSON.parse(it.modifiers_json) : []; } catch { return []; }
+      })(),
+      special_instructions: it.special_instructions || null,
+    }));
+
+    const orderNum = String(order.order_number || order.id);
+    const billNumber = `BILL-${orderNum.replace(/^ORD-/i, '')}`;
+    return {
+      id: order.id,
+      bill_number: billNumber,
+      order_id: order.id,
+      customer_id: order.customer_id || null,
+      subtotal: Number(order.subtotal || 0),
+      tax_amount: Number(order.tax_total || 0),
+      discount_amount: Number(order.discount_total || 0),
+      service_charge: 0,
+      delivery_charge: 0,
+      total,
+      paid_amount: paidAmount,
+      balance,
+      payment_status: paymentStatus,
+      payment_details: paymentsList.length > 0 ? paymentsList : null,
+      created_at: order.ordered_at || order.created_at || new Date().toISOString(),
+      order: {
+        ...order,
+        type: order.order_type || 'dine_in',
+        created_at: order.ordered_at || order.created_at || new Date().toISOString(),
+        items,
+        table: order.table_number ? { name: order.table_number } : null,
+        customer: order.customer_name ? { name: order.customer_name, phone: order.customer_phone || '' } : null,
+      },
+    };
+  };
+
+  if (path === '/api/bills/generate' && method === 'POST') {
+    const body = await readJson(request);
+    const orderId = String(body.order_id || '').trim();
+    if (!orderId) {
+      return Response.json({ error: 'order_id is required' }, { status: 400 });
+    }
+    const bill = await buildCloudBill(orderId);
+    if (!bill) {
+      return Response.json({ error: 'Order not found' }, { status: 404 });
+    }
+    return Response.json({ bill });
+  }
+
+  const billPayMatch = path.match(/^\/api\/bills\/([^/]+)\/payments$/);
+  if (billPayMatch && method === 'POST') {
+    const orderId = decodeURIComponent(billPayMatch[1]);
+    const body = await readJson(request);
+    const existing = await buildCloudBill(orderId);
+    if (!existing) {
+      return Response.json({ error: 'Bill not found' }, { status: 404 });
+    }
+    const payments = Array.isArray(body.payments) ? body.payments : [];
+    const now = new Date().toISOString();
+    for (const p of payments) {
+      const amount = Number(p?.amount || 0);
+      if (amount <= 0) continue;
+      await env.DB.prepare(
+        `INSERT INTO customer_payments (id, organization_id, branch_id, order_id, amount, payment_method, status, cashier_id, cashier_name, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?)`
+      )
+        .bind(
+          crypto.randomUUID(),
+          orgId,
+          existing.order.branch_id || branchId || '',
+          orderId,
+          amount,
+          String(p?.method || 'cash').toLowerCase(),
+          userId || null,
+          claims.name || null,
+          now,
+          now
+        )
+        .run();
+    }
+    const updated = await buildCloudBill(orderId);
+    if (updated && updated.payment_status === 'paid') {
+      await env.DB.prepare(
+        `UPDATE synced_orders SET payment_status = 'paid', status = 'completed', completed_at = ? WHERE id = ? AND organization_id = ?`
+      )
+        .bind(now, orderId, orgId)
+        .run();
+    }
+    return Response.json({ bill: updated || existing });
+  }
+
+  const billGetMatch = path.match(/^\/api\/bills\/([^/]+)$/);
+  if (billGetMatch && method === 'GET') {
+    const orderId = decodeURIComponent(billGetMatch[1]);
+    const bill = await buildCloudBill(orderId);
+    if (!bill) {
+      return Response.json({ error: 'Bill not found' }, { status: 404 });
+    }
+    return Response.json({ bill });
+  }
+
   return null;
 }
