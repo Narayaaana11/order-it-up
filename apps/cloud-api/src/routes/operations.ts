@@ -607,7 +607,13 @@ export async function handleCreateOrder(
   const tableNumber = typeof body?.table_number === 'string' ? body.table_number.trim() : null;
   const customerName = typeof body?.customer_name === 'string' ? body.customer_name.trim() : null;
   const customerPhone = typeof body?.customer_phone === 'string' ? body.customer_phone.trim() : null;
-  const notes = typeof body?.notes === 'string' ? body.notes.trim() : null;
+  const deliveryAddress = typeof body?.delivery_address === 'string' ? body.delivery_address.trim() : null;
+  const rawNotes = typeof body?.notes === 'string'
+    ? body.notes.trim()
+    : (typeof body?.special_instructions === 'string' ? body.special_instructions.trim() : null);
+  const notes = deliveryAddress
+    ? (rawNotes ? `${rawNotes} | Delivery: ${deliveryAddress}` : `Delivery: ${deliveryAddress}`)
+    : rawNotes;
   const paymentMethod = typeof body?.payment_method === 'string' ? body.payment_method : 'cash';
 
   // Determine user's effective role for permissions
