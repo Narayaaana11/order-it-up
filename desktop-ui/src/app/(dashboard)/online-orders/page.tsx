@@ -34,12 +34,27 @@ import { printWebBill } from '@/lib/printer/web-print';
 import type { Bill } from '@/lib/types';
 import { AggregatorMappingModal } from '@/components/online-orders/AggregatorMappingModal';
 
+type AggregatorPlatform = 'zomato' | 'swiggy' | 'ownly' | 'toing' | 'magicpin' | 'ondc' | 'eatsure' | 'ubereats';
+
+const AGGREGATOR_PLATFORMS: { id: AggregatorPlatform; label: string; color: string; hover: string }[] = [
+  { id: 'zomato', label: 'Zomato', color: '#cb202d', hover: '#b01c27' },
+  { id: 'swiggy', label: 'Swiggy', color: '#fc8019', hover: '#e07115' },
+  { id: 'ownly', label: 'Ownly', color: '#7c3aed', hover: '#6d28d9' },
+  { id: 'toing', label: 'Toing', color: '#e11d48', hover: '#be123c' },
+  { id: 'magicpin', label: 'Magicpin', color: '#9333ea', hover: '#7e22ce' },
+  { id: 'ondc', label: 'ONDC', color: '#0284c7', hover: '#0369a1' },
+  { id: 'eatsure', label: 'EatSure', color: '#059669', hover: '#047857' },
+  { id: 'ubereats', label: 'Uber Eats', color: '#16a34a', hover: '#15803d' },
+];
+
+const PLATFORM_BY_ID = Object.fromEntries(AGGREGATOR_PLATFORMS.map((p) => [p.id, p])) as Record<string, typeof AGGREGATOR_PLATFORMS[number]>;
+
 interface AggregatorOrder {
   id: number;
   tenant_id: string;
   order_number: string;
   external_order_id?: string;
-  online_platform?: 'zomato' | 'swiggy' | 'magicpin' | 'direct';
+  online_platform?: AggregatorPlatform | 'direct';
   type: 'online' | 'delivery' | 'takeaway' | 'dine_in';
   status: 'pending' | 'preparing' | 'ready' | 'served' | 'completed' | 'cancelled';
   subtotal: number;
@@ -95,13 +110,13 @@ export default function OnlineOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
-  const [selectedPlatform, setSelectedPlatform] = useState<'all' | 'zomato' | 'swiggy'>('all');
+  const [selectedPlatform, setSelectedPlatform] = useState<'all' | AggregatorPlatform>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const today = new Date();
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   });
-  const [simulating, setSimulating] = useState<'zomato' | 'swiggy' | null>(null);
+  const [simulating, setSimulating] = useState<AggregatorPlatform | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [showMappings, setShowMappings] = useState(false);
 
@@ -132,13 +147,13 @@ export default function OnlineOrdersPage() {
     return () => clearInterval(interval);
   }, [fetchOnlineOrders]);
 
-  const handleSimulateOrder = async (platform: 'zomato' | 'swiggy') => {
+  const handleSimulateOrder = async (platform: AggregatorPlatform) => {
     setSimulating(platform);
     try {
       const { data } = await api.post('/aggregators/test-order', { platform });
       toast.success(
         `Incoming ${platform.toUpperCase()} Order #${data.external_order_id} simulated!`,
-        { icon: platform === 'zomato' ? '🔴' : '🟠' }
+        { icon: platform === 'zomato' ? '🔴' : platform === 'swiggy' ? '🟠' : '🟣' }
       );
       await fetchOnlineOrders();
     } catch (err: any) {
@@ -269,7 +284,7 @@ export default function OnlineOrdersPage() {
                 Online Orders Hub
               </h1>
               <p className="text-xs text-muted-foreground">
-                Live Swiggy & Zomato Aggregator Direct Integration with Automated KDS & Dispatch
+                Swiggy, Zomato, Ownly, Toing, Magicpin, ONDC, EatSure & Uber Eats Integration
               </p>
             </div>
           </div>
@@ -316,6 +331,46 @@ export default function OnlineOrdersPage() {
             <ShoppingBag className="size-3.5 me-1.5" />
             {simulating === 'swiggy' ? 'Simulating...' : '+ Test Swiggy'}
           </Button>
+
+          <Button
+            size="sm"
+            onClick={() => handleSimulateOrder('ownly')}
+            disabled={simulating !== null}
+            className="bg-[#7c3aed] hover:bg-[#6d28d9] text-white shadow-sm font-semibold"
+          >
+            <PlusCircle className="size-3.5 me-1.5" />
+            {simulating === 'ownly' ? 'Simulating...' : '+ Test Ownly'}
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={() => handleSimulateOrder('toing')}
+            disabled={simulating !== null}
+            className="bg-[#e11d48] hover:bg-[#be123c] text-white shadow-sm font-semibold"
+          >
+            <PlusCircle className="size-3.5 me-1.5" />
+            {simulating === 'toing' ? 'Simulating...' : '+ Test Toing'}
+          </Button>
+
+          <select
+            aria-label="Test other delivery apps"
+            defaultValue=""
+            disabled={simulating !== null}
+            onChange={(e) => {
+              const val = e.target.value as AggregatorPlatform;
+              if (val) {
+                void handleSimulateOrder(val);
+                e.target.value = '';
+              }
+            }}
+            className="h-8 px-2.5 bg-background border border-border rounded-md text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30"
+          >
+            <option value="">+ Test More Apps...</option>
+            <option value="magicpin">+ Test Magicpin</option>
+            <option value="ondc">+ Test ONDC</option>
+            <option value="eatsure">+ Test EatSure</option>
+            <option value="ubereats">+ Test Uber Eats</option>
+          </select>
         </div>
       </div>
 
@@ -394,7 +449,7 @@ export default function OnlineOrdersPage() {
         </div>
 
         {/* Platform Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-muted rounded-lg border border-border self-start lg:self-auto">
+        <div className="flex items-center flex-wrap gap-1.5 p-1 bg-muted rounded-lg border border-border self-start lg:self-auto">
           <button
             onClick={() => setSelectedPlatform('all')}
             className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
@@ -405,28 +460,24 @@ export default function OnlineOrdersPage() {
           >
             All Platforms
           </button>
-          <button
-            onClick={() => setSelectedPlatform('zomato')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              selectedPlatform === 'zomato'
-                ? 'bg-[#cb202d] text-white shadow-sm'
-                : 'text-muted-foreground hover:text-[#cb202d]'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-white" />
-            Zomato
-          </button>
-          <button
-            onClick={() => setSelectedPlatform('swiggy')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              selectedPlatform === 'swiggy'
-                ? 'bg-[#fc8019] text-white shadow-sm'
-                : 'text-muted-foreground hover:text-[#fc8019]'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-white" />
-            Swiggy
-          </button>
+          {AGGREGATOR_PLATFORMS.map((plat) => (
+            <button
+              key={plat.id}
+              onClick={() => setSelectedPlatform(plat.id)}
+              style={selectedPlatform === plat.id ? { backgroundColor: plat.color } : undefined}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                selectedPlatform === plat.id
+                  ? 'text-white shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: selectedPlatform === plat.id ? '#ffffff' : plat.color }}
+              />
+              {plat.label}
+            </button>
+          ))}
         </div>
 
         {/* Status Filter */}
@@ -511,8 +562,7 @@ export default function OnlineOrdersPage() {
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredOrders.map((order) => {
-                  const isZomato = order.online_platform === 'zomato';
-                  const isSwiggy = order.online_platform === 'swiggy';
+                  const platformInfo = order.online_platform ? PLATFORM_BY_ID[order.online_platform] : undefined;
                   const isPending = order.status === 'pending';
                   const isPreparing = order.status === 'preparing';
                   const isReady = order.status === 'ready';
@@ -528,13 +578,12 @@ export default function OnlineOrdersPage() {
                       {/* Order & Platform */}
                       <td className="py-4 px-4 align-top">
                         <div className="flex items-center gap-2 mb-1">
-                          {isZomato ? (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-[#cb202d] text-white tracking-wider">
-                              ZOMATO
-                            </span>
-                          ) : isSwiggy ? (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-[#fc8019] text-white tracking-wider">
-                              SWIGGY
+                          {platformInfo ? (
+                            <span
+                              style={{ backgroundColor: platformInfo.color }}
+                              className="px-2 py-0.5 rounded-full text-[11px] font-extrabold text-white tracking-wider uppercase"
+                            >
+                              {platformInfo.label}
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-muted text-muted-foreground">

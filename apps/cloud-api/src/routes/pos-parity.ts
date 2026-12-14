@@ -1064,7 +1064,19 @@ export async function handlePosParityRequest(
   if (path === '/api/aggregators/test-order' && method === 'POST') {
     try {
       const body = await readJson(request);
-      const platform = String(body?.platform || 'swiggy').toLowerCase() === 'zomato' ? 'zomato' : 'swiggy';
+      const ALLOWED_PLATFORMS: Record<string, { prefix: string; label: string; rider: string }> = {
+        zomato: { prefix: 'ZMT', label: 'Zomato', rider: 'Rohan (Zomato)' },
+        swiggy: { prefix: 'SWG', label: 'Swiggy', rider: 'Kiran (Swiggy)' },
+        ownly: { prefix: 'OWN', label: 'Ownly', rider: 'Vikram (Ownly)' },
+        toing: { prefix: 'TOI', label: 'Toing', rider: 'Arjun (Toing)' },
+        magicpin: { prefix: 'MGP', label: 'Magicpin', rider: 'Rahul (Magicpin)' },
+        ondc: { prefix: 'ONDC', label: 'ONDC', rider: 'Suresh (ONDC)' },
+        eatsure: { prefix: 'EAT', label: 'EatSure', rider: 'Amit (EatSure)' },
+        ubereats: { prefix: 'UBER', label: 'Uber Eats', rider: 'Sam (Uber Eats)' },
+      };
+      const rawPlatform = String(body?.platform || 'swiggy').toLowerCase().trim();
+      const platform = ALLOWED_PLATFORMS[rawPlatform] ? rawPlatform : 'swiggy';
+      const platformMeta = ALLOWED_PLATFORMS[platform];
       const targetBranch = await env.DB.prepare(
         `SELECT id, restaurant_id FROM branches WHERE organization_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1`
       )
@@ -1090,7 +1102,7 @@ export async function handlePosParityRequest(
       const suffix = Math.floor(100000 + Math.random() * 900000);
       const orderId = crypto.randomUUID();
       const orderNumber = `ORD-${suffix}`;
-      const externalOrderId = `${platform === 'zomato' ? 'ZMT' : 'SWG'}-${suffix}`;
+      const externalOrderId = `${platformMeta.prefix}-${suffix}`;
 
       const stmts: any[] = [
         env.DB.prepare(
@@ -1108,7 +1120,7 @@ export async function handlePosParityRequest(
           orderNumber,
           subtotal,
           subtotal,
-          platform === 'zomato' ? 'Zomato Guest' : 'Swiggy Guest',
+          `${platformMeta.label} Guest`,
           userId || null,
           claims.name || 'Aggregator',
           now,
@@ -1146,7 +1158,7 @@ export async function handlePosParityRequest(
         online_platform: platform,
         external_order_id: externalOrderId,
         delivery_address: '42 MG Road, Indiranagar',
-        rider_name: platform === 'zomato' ? 'Rohan (Zomato)' : 'Kiran (Swiggy)',
+        rider_name: platformMeta.rider,
         rider_phone: '+91 98765 00001',
         rider_status: 'assigned',
         prep_time_minutes: 15,

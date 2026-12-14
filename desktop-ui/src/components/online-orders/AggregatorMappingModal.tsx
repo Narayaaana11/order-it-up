@@ -9,7 +9,7 @@ import { Link2, Trash2, X } from 'lucide-react';
 export function AggregatorMappingModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [mappings, setMappings] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
-  const [platform, setPlatform] = useState<'swiggy' | 'zomato'>('swiggy');
+  const [platform, setPlatform] = useState<'swiggy' | 'zomato' | 'ownly' | 'toing' | 'magicpin' | 'ondc' | 'eatsure' | 'ubereats'>('swiggy');
   const [extId, setExtId] = useState('');
   const [extName, setExtName] = useState('');
   const [productId, setProductId] = useState('');
@@ -71,6 +71,12 @@ export function AggregatorMappingModal({ open, onClose }: { open: boolean; onClo
             <select value={platform} onChange={(e) => setPlatform(e.target.value as any)} className="px-3 py-2 border rounded-lg text-sm bg-background">
               <option value="swiggy">Swiggy</option>
               <option value="zomato">Zomato</option>
+              <option value="ownly">Ownly</option>
+              <option value="toing">Toing</option>
+              <option value="magicpin">Magicpin</option>
+              <option value="ondc">ONDC</option>
+              <option value="eatsure">EatSure</option>
+              <option value="ubereats">Uber Eats</option>
             </select>
             <input type="text" value={extId} onChange={(e) => setExtId(e.target.value)} placeholder="External Item ID" className="px-3 py-2 border rounded-lg text-sm bg-background" />
             <input type="text" value={extName} onChange={(e) => setExtName(e.target.value)} placeholder="External Item Name (optional)" className="px-3 py-2 border rounded-lg text-sm bg-background" />
