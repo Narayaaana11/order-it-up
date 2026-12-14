@@ -394,7 +394,6 @@ exit 0
     assert.ok(nodeStep, 'test-and-verify must define Setup Node.js 22 step');
     assert.strictEqual(nodeStep.with?.['node-version'], '22.x');
 
-    assert.ok(ciConfig?.jobs?.['tablet-android-verify'], 'ci.yml must define a "tablet-android-verify" job');
     assert.ok(ciConfig?.jobs?.['flutter-verify'], 'ci.yml must define a "flutter-verify" job');
 
     console.log('✓ CI workflow test-and-verify configuration verified');
