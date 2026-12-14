@@ -534,11 +534,22 @@ export async function handleCreateOrder(
   }
 
   let branchId = typeof body?.branch_id === 'string' ? body.branch_id.trim() : '';
+  const memberships = await getUserMemberships(env.DB, orgId, userId);
+  if (!branchId) {
+    const memberBranch = memberships.find((m) => m.status === 'active' && m.branch_id)?.branch_id;
+    if (memberBranch) {
+      branchId = memberBranch;
+    } else {
+      const firstBranch = await env.DB.prepare(
+        "SELECT id FROM branches WHERE organization_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1"
+      ).bind(orgId).first<{ id: string }>();
+      branchId = firstBranch?.id || '';
+    }
+  }
   if (!branchId) {
     return Response.json({ error: 'branch_id is required' }, { status: 400 });
   }
 
-  const memberships = await getUserMemberships(env.DB, orgId, userId);
   const authCheck = await isAuthorizedForBranch(env.DB, orgId, memberships, branchId, [
     'owner',
     'manager',

@@ -659,7 +659,11 @@ export default function POSPage() {
         addItemsAttemptRef.current = null;
         setPendingOrder(null);
       } else {
+        const selectedBranchId = (typeof window !== 'undefined' ? localStorage.getItem('selected_branch_id') : null)
+          || (currentTenant as { branch_id?: string } | null)?.branch_id
+          || undefined;
         const orderPayload = {
+          branch_id: selectedBranchId,
           table_id: cart.tableId,
           customer_id: cart.customerId,
           type: cart.orderType,
