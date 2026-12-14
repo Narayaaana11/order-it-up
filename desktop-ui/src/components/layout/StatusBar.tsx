@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { Server, HardDrive, Clock, AlertCircle, CheckCircle, Cloud, WifiOff, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'use-intl';
-import api from '@/lib/api';
+import api, { isElectronEnvironment } from '@/lib/api';
 import { useConnectionModeStore, checkCloudReachable, TWO_HOUR_SYNC_MS } from '@/store/connection-mode';
 import UpdateBadge from './UpdateBadge';
 
@@ -24,6 +24,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
   const { mode, manualOffline, isOnline, syncing, pendingOutboxCount, lastSyncAt, setMode, setOnline, setSyncing, setSyncStats } = useConnectionModeStore();
 
   const refreshSyncStatus = useCallback(async () => {
+    if (!isElectronEnvironment()) return;
     try {
       const { data } = await api.get('/system/sync-status');
       setSyncStats({
@@ -42,6 +43,16 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
     if (!reachable) {
       if (useConnectionModeStore.getState().mode === 'cloud') {
         setMode('local', false);
+      }
+      return;
+    }
+    if (!isElectronEnvironment()) {
+      setSyncStats({
+        pendingOutboxCount: 0,
+        lastSyncAt: new Date().toISOString(),
+      });
+      if (!useConnectionModeStore.getState().manualOffline && useConnectionModeStore.getState().mode === 'local') {
+        setMode('cloud', false);
       }
       return;
     }

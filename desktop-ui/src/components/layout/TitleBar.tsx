@@ -25,19 +25,21 @@ export default function TitleBar() {
   );
 
   useEffect(() => {
-    if (isElectron) {
-      document.documentElement.dataset.oiuDesktopTitlebar = 'true';
-      document.documentElement.dataset.floDesktopTitlebar = 'true';
-      if (window.electronAPI?.platform) {
-        document.documentElement.dataset.oiuPlatform = window.electronAPI.platform;
-        document.documentElement.dataset.floPlatform = window.electronAPI.platform;
-      }
+    document.documentElement.dataset.oiuDesktopTitlebar = 'true';
+    document.documentElement.dataset.floDesktopTitlebar = 'true';
+    if (isElectron && window.electronAPI?.platform) {
+      document.documentElement.dataset.oiuPlatform = window.electronAPI.platform;
+      document.documentElement.dataset.floPlatform = window.electronAPI.platform;
     } else {
+      delete document.documentElement.dataset.oiuPlatform;
+      delete document.documentElement.dataset.floPlatform;
+    }
+    return () => {
       delete document.documentElement.dataset.oiuDesktopTitlebar;
       delete document.documentElement.dataset.floDesktopTitlebar;
       delete document.documentElement.dataset.oiuPlatform;
       delete document.documentElement.dataset.floPlatform;
-    }
+    };
   }, [isElectron]);
 
   useEffect(() => {
