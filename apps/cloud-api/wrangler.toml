@@ -20,8 +20,8 @@ ENVIRONMENT = "production"
 ALLOW_SELF_SERVICE_REGISTRATION = "false"
 REQUIRE_PROVIDER_VERIFIED_NONCASH = "true"
 FRONTEND_ORIGIN = "https://app.orderitup.in, https://orderitup.in, https://orderitup.pages.dev, https://orderitup-app.pages.dev, https://orderitup-team.pages.dev, http://localhost:3005, http://localhost:3001, http://localhost:3000"
-ARCHIVE_S3_BUCKET = "orderitup"
-ARCHIVE_S3_REGION = "ap-southeast-2"
+ARCHIVE_S3_BUCKET = "oiu-backups-production"
+ARCHIVE_S3_REGION = "ap-south-1"
 
 # Production secrets MUST be configured separately as encrypted Worker secrets:
 #
@@ -78,8 +78,8 @@ ENVIRONMENT = "staging"
 ALLOW_SELF_SERVICE_REGISTRATION = "false"
 REQUIRE_PROVIDER_VERIFIED_NONCASH = "true"
 FRONTEND_ORIGIN = "https://staging.orderitup.in, https://orderitup.pages.dev, https://orderitup-team.pages.dev, http://localhost:3005, http://localhost:3001, http://localhost:3000"
-ARCHIVE_S3_BUCKET = "orderitup"
-ARCHIVE_S3_REGION = "ap-southeast-2"
+ARCHIVE_S3_BUCKET = "oiu-backups-production"
+ARCHIVE_S3_REGION = "ap-south-1"
 
 # Staging secrets must be configured independently.
 # Do not reuse production JWT or platform-admin secrets.
