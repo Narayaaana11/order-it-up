@@ -121,8 +121,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
     return tCommon('timeMinutes', { m: minutes });
   }
 
-  if (typeof window === 'undefined' || !window.electronAPI?.getStatus) return null;
-
+  const hasElectronStatus = typeof window !== 'undefined' && Boolean(window.electronAPI?.getStatus);
   const isRunning = status?.server === 'running';
   const isPending = !status && !error;
 
@@ -139,22 +138,24 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
       aria-live="polite"
       className="flex h-8 shrink-0 items-center gap-3 border-t border-border/70 bg-background/95 px-3 text-[11px] text-muted-foreground shadow-[0_-1px_5px_rgba(15,23,42,0.035)] backdrop-blur supports-[backdrop-filter]:bg-background/85"
     >
-      <div
-        className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium ring-1 ring-inset ${
-          isRunning
-            ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-800'
-            : isPending
-              ? 'bg-muted text-muted-foreground ring-border/70'
-              : 'bg-red-50 text-red-700 ring-red-200/80 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-800'
-        }`}
-      >
-        {isRunning ? (
-          <CheckCircle size={13} />
-        ) : (
-          <AlertCircle size={13} />
-        )}
-        <span>{tNav('serverLabel')}{serverStatusDisplay}</span>
-      </div>
+      {hasElectronStatus && (
+        <div
+          className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium ring-1 ring-inset ${
+            isRunning
+              ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-800'
+              : isPending
+                ? 'bg-muted text-muted-foreground ring-border/70'
+                : 'bg-red-50 text-red-700 ring-red-200/80 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-800'
+          }`}
+        >
+          {isRunning ? (
+            <CheckCircle size={13} />
+          ) : (
+            <AlertCircle size={13} />
+          )}
+          <span>{tNav('serverLabel')}{serverStatusDisplay}</span>
+        </div>
+      )}
 
       {error && (
         <span className="hidden text-red-600 sm:inline">{error}</span>
@@ -207,27 +208,31 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
           <span className="font-semibold text-foreground/90">IndentDev</span>
         </div>
 
-        <div className="flex items-center gap-1.5 px-3" title={tNav('portLabel')}>
-          <Server size={13} className="text-muted-foreground/70" />
-          <span className="hidden text-muted-foreground lg:inline">{tNav('portLabel')}</span>
-          <span className="font-medium tabular-nums text-foreground/70">{status?.port || '...'}</span>
-        </div>
+        {hasElectronStatus && (
+          <>
+            <div className="flex items-center gap-1.5 px-3" title={tNav('portLabel')}>
+              <Server size={13} className="text-muted-foreground/70" />
+              <span className="hidden text-muted-foreground lg:inline">{tNav('portLabel')}</span>
+              <span className="font-medium tabular-nums text-foreground/70">{status?.port || '...'}</span>
+            </div>
 
-        <div className="hidden items-center gap-1.5 px-3 md:flex" title={tNav('heapLabel').trim()}>
-          <HardDrive size={13} className="text-muted-foreground/70" />
-          <span className="hidden text-muted-foreground xl:inline">{tNav('heapLabel')}</span>
-          <span className="font-medium tabular-nums text-foreground/70">
-            {status?.memory.heapUsed || 0} / {status?.memory.heapTotal || 0} MB
-          </span>
-        </div>
+            <div className="hidden items-center gap-1.5 px-3 md:flex" title={tNav('heapLabel').trim()}>
+              <HardDrive size={13} className="text-muted-foreground/70" />
+              <span className="hidden text-muted-foreground xl:inline">{tNav('heapLabel')}</span>
+              <span className="font-medium tabular-nums text-foreground/70">
+                {status?.memory.heapUsed || 0} / {status?.memory.heapTotal || 0} MB
+              </span>
+            </div>
 
-        <div className="hidden items-center gap-1.5 px-3 sm:flex" title={tNav('uptimeLabel').trim()}>
-          <Clock size={13} className="text-muted-foreground/70" />
-          <span className="hidden text-muted-foreground xl:inline">{tNav('uptimeLabel')}</span>
-          <span className="font-medium tabular-nums text-foreground/70">
-            {status ? formatUptime(status.uptime) : '...'}
-          </span>
-        </div>
+            <div className="hidden items-center gap-1.5 px-3 sm:flex" title={tNav('uptimeLabel').trim()}>
+              <Clock size={13} className="text-muted-foreground/70" />
+              <span className="hidden text-muted-foreground xl:inline">{tNav('uptimeLabel')}</span>
+              <span className="font-medium tabular-nums text-foreground/70">
+                {status ? formatUptime(status.uptime) : '...'}
+              </span>
+            </div>
+          </>
+        )}
 
         {showUpdateBadge && <UpdateBadge />}
       </div>
