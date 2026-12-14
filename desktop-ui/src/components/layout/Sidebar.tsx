@@ -99,7 +99,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
 
 export default function AppSidebar() {
   const pathname = usePathname();
-  const { user, currentTenant, logout } = useAuthStore();
+  const { user, currentTenant, logout, updateCurrentTenant } = useAuthStore();
   const { tablesRequired, kdsEnabled, whatsappEnabled, setTablesRequired, setKdsEnabled, setWhatsappEnabled } = usePosSettingsStore();
   const { fetchSubscription, hasFeature } = useSubscriptionStore();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -145,6 +145,10 @@ export default function AppSidebar() {
     api.get('/settings/business')
       .then((res) => {
         setTablesRequired(typeof res.data.tables_required === 'boolean' ? res.data.tables_required : false);
+        const resolvedName = res.data?.business_name || res.data?.name;
+        if (resolvedName && resolvedName !== currentTenant.business_name) {
+          updateCurrentTenant({ business_name: resolvedName, name: resolvedName });
+        }
       })
       .catch(() => { });
     api.get('/settings/kds_enabled')

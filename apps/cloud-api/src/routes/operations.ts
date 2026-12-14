@@ -628,6 +628,11 @@ export async function handleCreateOrder(
   }
 
   // Calculate financial totals safely using server-side catalog & pricing engine
+  const taxSettingRow = await env.DB.prepare(
+    `SELECT value FROM cloud_settings WHERE organization_id = ? AND key = 'taxes_enabled' ORDER BY branch_id DESC LIMIT 1`
+  ).bind(orgId).first<{ value?: string }>();
+  const taxesEnabled = taxSettingRow?.value !== '0' && taxSettingRow?.value !== 'false';
+
   let subtotal = 0;
   let taxTotal = 0;
   let discountTotal = 0;
@@ -644,6 +649,9 @@ export async function handleCreateOrder(
       return Response.json({ error: valResult.error || 'Invalid order item' }, { status: 400 });
     }
     const item = valResult.item;
+    if (!taxesEnabled) {
+      item.tax_amount = 0;
+    }
     subtotal = Math.round((subtotal + item.subtotal) * 100) / 100;
     taxTotal = Math.round((taxTotal + item.tax_amount) * 100) / 100;
     discountTotal = Math.round((discountTotal + item.discount_amount) * 100) / 100;
@@ -937,6 +945,11 @@ export async function handleAddOrderItems(
     validatedNewItems.push(valResult.item);
   }
 
+  const addTaxSettingRow = await env.DB.prepare(
+    `SELECT value FROM cloud_settings WHERE organization_id = ? AND key = 'taxes_enabled' ORDER BY branch_id DESC LIMIT 1`
+  ).bind(orgId).first<{ value?: string }>();
+  const addTaxesEnabled = addTaxSettingRow?.value !== '0' && addTaxSettingRow?.value !== 'false';
+
   const now = new Date().toISOString();
   let addedSubtotal = 0;
   let addedTax = 0;
@@ -946,6 +959,9 @@ export async function handleAddOrderItems(
   const batchStatements: any[] = [];
 
   for (const item of validatedNewItems) {
+    if (!addTaxesEnabled) {
+      item.tax_amount = 0;
+    }
     addedSubtotal = Math.round((addedSubtotal + item.subtotal) * 100) / 100;
     addedTax = Math.round((addedTax + item.tax_amount) * 100) / 100;
     addedDiscount = Math.round((addedDiscount + item.discount_amount) * 100) / 100;

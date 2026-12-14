@@ -144,15 +144,18 @@ export async function handlePosParityRequest(
     if (method === 'GET') {
       const org = await env.DB.prepare(`SELECT * FROM organizations WHERE id = ?`).bind(orgId).first<any>();
       const extra = await getJsonSetting<Record<string, any>>(env, orgId, 'business_profile', {});
+      const resolvedName = extra?.business_name || org?.name || 'Order It Up Store';
       return Response.json({
         business: {
-          name: org?.name || 'Order It Up Store',
+          name: resolvedName,
+          business_name: resolvedName,
           currency: org?.currency || 'INR',
           timezone: org?.timezone || 'Asia/Kolkata',
           country: org?.country || 'IN',
           ...extra,
         },
-        name: org?.name || 'Order It Up Store',
+        name: resolvedName,
+        business_name: resolvedName,
         currency: org?.currency || 'INR',
         timezone: org?.timezone || 'Asia/Kolkata',
         country: org?.country || 'IN',
@@ -161,7 +164,8 @@ export async function handlePosParityRequest(
     }
     if (method === 'PUT' || method === 'POST') {
       const body = await readJson(request);
-      if (body.name || body.currency || body.timezone || body.country) {
+      const resolvedName = body.name || body.business_name || null;
+      if (resolvedName || body.currency || body.timezone || body.country) {
         await env.DB.prepare(
           `UPDATE organizations
            SET name = COALESCE(?, name),
@@ -170,7 +174,7 @@ export async function handlePosParityRequest(
                country = COALESCE(?, country)
            WHERE id = ?`
         )
-          .bind(body.name || null, body.currency || null, body.timezone || null, body.country || null, orgId)
+          .bind(resolvedName, body.currency || null, body.timezone || null, body.country || null, orgId)
           .run();
       }
       await setSetting(env, orgId, 'business_profile', body);

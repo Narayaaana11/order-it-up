@@ -115,20 +115,17 @@ export async function ensureReceiptMessagesLoaded(lang: Language): Promise<Langu
   }
 }
 
-/** Generate HTML for A4/A5 printing and open print dialog. */
+/** Generate HTML for thermal/A4/A5 printing and open print dialog via hidden iframe. */
 export async function printWebBill(
   bill: Bill,
   tenant: ReceiptTenant,
   opts: WebPrintOptions = {}
 ): Promise<PrintWarning[]> {
-  const languages = resolvePrintLanguages(opts);
-
-  // 1. Open popup window synchronously to maintain transient user activation
-  const printWindow = typeof window !== 'undefined' ? window.open('', '_blank', 'width=800,height=600') : null;
-  if (!printWindow) {
-    toast.error('Please allow popups to print bills');
-    throw new Error('Popup window was blocked by browser');
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    throw new Error('Browser print is unavailable outside a browser window');
   }
+
+  const languages = resolvePrintLanguages(opts);
 
   // Ensure print languages are loaded before synchronous document build.
   const failedLanguages = await ensurePrintLanguagesLoaded(languages);
@@ -182,81 +179,51 @@ export async function printWebBill(
 
   const html = generateBillHtml(bill, tenant, { ...opts, languages, upiQrDataUrl, upiQrSvg, upiVpa });
 
-  // 3. Write HTML and trigger print
-  if (printWindow.closed) {
-    throw new Error('Print window was closed before receipt could be printed');
+  // Print via a hidden iframe so async prints avoid popup blockers and suppress about:blank headers.
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(iframe);
+
+  const frameWindow = iframe.contentWindow;
+  const frameDoc = iframe.contentDocument || frameWindow?.document;
+  if (!frameWindow || !frameDoc) {
+    iframe.remove();
+    toast.error('Failed to open print dialog');
+    throw new Error('Unable to initialize browser print frame');
   }
 
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
+  try {
+    frameDoc.open();
+    frameDoc.write(html);
+    frameDoc.close();
+
+    const imgs = Array.from(frameDoc.images || []);
+    if (imgs.length > 0) {
+      await Promise.all(imgs.map((img) => (typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve())));
+    }
 
     const cleanup = () => {
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.remove();
+      }, 1000);
     };
-
-    const settle = (err?: Error) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (err) {
-        reject(err);
-      } else {
-        resolve();
-      }
-    };
-
-    const triggerPrint = async () => {
-      try {
-        if (printWindow.closed) {
-          settle(new Error('Print window was closed before receipt could be printed'));
-          return;
-        }
-        const imgs = Array.from(printWindow.document.images || []);
-        if (imgs.length > 0) {
-          await Promise.all(imgs.map((img) => (typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve())));
-        }
-        printWindow.print();
-        settle();
-      } catch (err) {
-        console.error('Failed to trigger print on window:', err);
-        toast.error('Failed to open print dialog');
-        settle(err instanceof Error ? err : new Error(String(err)));
-      }
-    };
-
-    try {
-      printWindow.document.open();
-      printWindow.document.write(html);
-      printWindow.document.close();
-
-      if (printWindow.document.readyState === 'complete') {
-        triggerPrint();
-      } else {
-        printWindow.onload = () => {
-          triggerPrint();
-        };
-
-        // Poll window state to prevent hanging promise if user closes popup while loading
-        let elapsed = 0;
-        pollTimer = setInterval(() => {
-          elapsed += 50;
-          if (printWindow.closed) {
-            settle(new Error('Print window was closed before receipt could be printed'));
-          } else if (printWindow.document.readyState === 'complete' || elapsed >= 3000) {
-            triggerPrint();
-          }
-        }, 50);
-      }
-    } catch (err) {
-      console.error('Failed to write receipt to print window:', err);
-      toast.error('Failed to open print dialog');
-      settle(err instanceof Error ? err : new Error(String(err)));
-    }
-  }).then(() => warnings);
+    frameWindow.addEventListener('afterprint', cleanup, { once: true });
+    frameWindow.focus();
+    frameWindow.print();
+    setTimeout(cleanup, 60_000);
+    return warnings;
+  } catch (err) {
+    if (iframe.parentNode) iframe.remove();
+    console.error('Failed to trigger print on frame:', err);
+    toast.error('Failed to open print dialog');
+    throw err instanceof Error ? err : new Error(String(err));
+  }
 }
 
 // Document → HTML rendering
@@ -353,8 +320,8 @@ export function generateBillHtml(
     { digits: tenant.number_digits },
   );
 
-  const hasTax = (totals?.tax != null)
-    || (breakdown != null && breakdown.lines.length > 0);
+  const hasTax = (totals?.tax != null && totals.tax.amount > 0)
+    || (breakdown != null && breakdown.lines.some((line) => line.amount > 0));
 
   const is58 = paperSize === 'thermal58';
   const resolvedCashier = cashierName
@@ -514,22 +481,10 @@ export function generateBillHtml(
       `;
     })()}
 
-    <!-- Footer (matches Stitch: Thank you + 58mm Barcode + ORDER IT UP brand at bottom) -->
+    <!-- Footer (matches Stitch: Thank you + ORDER IT UP Impact brand at bottom) -->
     <div class="footer">
       ${messages?.footerNote ? `<p class="thank-you">${escapeHtml(messages.footerNote.text)}</p>` : `<p class="thank-you">${escapeHtml(L.thankYou)}</p>`}
       ${hasTax ? `<p class="tax-note">${escapeHtml(L.taxIncluded)}</p>` : ''}
-      ${is58 ? `
-      <div class="barcode-wrap">
-        <div class="barcode-bars">
-          <span style="width:2px"></span><span style="width:1px"></span><span style="width:3px"></span><span style="width:1px"></span>
-          <span style="width:2px"></span><span style="width:1px"></span><span style="width:1px"></span><span style="width:3px"></span>
-          <span style="width:2px"></span><span style="width:1px"></span><span style="width:2px"></span><span style="width:3px"></span>
-          <span style="width:1px"></span><span style="width:2px"></span><span style="width:1px"></span><span style="width:2px"></span>
-          <span style="width:3px"></span><span style="width:1px"></span><span style="width:2px"></span><span style="width:1px"></span>
-        </div>
-        <div class="barcode-text">*${escapeHtml(meta?.invoiceNumber.text ?? bill.bill_number ?? '')}*</div>
-      </div>
-      ` : ''}
       <div class="footer-brand">ORDER IT UP</div>
     </div>
   </div>
@@ -615,11 +570,7 @@ function getPaperStyles(size: PaperSize): string {
     .footer { text-align: center; padding-top: 10px; break-inside: avoid; page-break-inside: avoid; }
     .thank-you { font-size: 11px; font-weight: 600; color: #1b1c1c; margin-bottom: 3px; }
     .tax-note { font-size: 9.5px; color: #574237; margin-top: 2px; }
-    .footer-brand { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #dec1b2; font-family: -apple-system, BlinkMacSystemFont, 'Geist', sans-serif; font-size: 16px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #1b1c1c; }
-    .barcode-wrap { padding-top: 6px; display: flex; flex-direction: column; align-items: center; }
-    .barcode-bars { height: 22px; width: 132px; display: flex; align-items: stretch; justify-content: center; gap: 1.5px; }
-    .barcode-bars span { display: block; background: #1b1c1c; }
-    .barcode-text { font-size: 9px; letter-spacing: 0.14em; color: #574237; margin-top: 2px; }
+    .footer-brand { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #dec1b2; font-family: Impact, Haettenschweiler, 'Arial Narrow Bold', sans-serif; font-size: 16px; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; color: #1b1c1c; }
     .text-end { text-align: end !important; }
     .num { unicode-bidi: isolate; white-space: nowrap; }
     .ltr { direction: ltr; unicode-bidi: isolate; }
@@ -639,18 +590,24 @@ function getPaperStyles(size: PaperSize): string {
   switch (size) {
     case 'thermal58':
       return baseStyles + `
-        .bill-container { padding: 12px 10px; max-width: 58mm; font-size: 10.5px; }
+        @page { size: 58mm auto; margin: 0mm !important; }
+        html, body { width: 58mm; max-width: 58mm; margin: 0; padding: 0; }
+        .bill-container { padding: 12px 10px; width: 58mm; max-width: 58mm; font-size: 10.5px; }
         .header h1 { font-size: 13px; }
         .grand-total-row { font-size: 12px; border-bottom: 1px dashed #8a7265; }
         .upi-qr-img, .upi-qr-svg svg { width: 84px; height: 84px; }
       `;
     case 'thermal80':
       return baseStyles + `
-        .bill-container { padding: 16px 14px; max-width: 80mm; font-size: 11.5px; }
+        @page { size: 80mm auto; margin: 0mm !important; }
+        html, body { width: 80mm; max-width: 80mm; margin: 0; padding: 0; }
+        .bill-container { padding: 16px 14px; width: 80mm; max-width: 80mm; font-size: 11.5px; }
         .header h1 { font-size: 15px; }
       `;
     default:
-      return baseStyles;
+      return baseStyles + `
+        @page { margin: 0mm !important; }
+      `;
   }
 }
 
