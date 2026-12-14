@@ -606,10 +606,6 @@ export default function POSPage() {
       setShowCustomerPrompt(true);
       return;
     }
-    if (isRestaurant && cart.orderType === 'dine_in' && tablesRequired && !cart.tableId) {
-      setShowTablePicker(true);
-      return;
-    }
 
     // Prepaid stores collect payment before finishing the order.
     if (shouldTakePaymentNow) {
