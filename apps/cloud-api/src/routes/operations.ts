@@ -6,13 +6,14 @@
 
 import { Env } from './pairing';
 import {
+  getAuthorizedBranchIds,
   getUserMemberships,
   isOrgOwnerOrAdmin,
   isAuthorizedForBranch,
   UserMembership,
 } from '../rbac';
 import { loadProductAddonGroups } from './addons';
-import { broadcastBranchEvent } from '../durable-objects/realtime-hub';
+import { dispatchBranchEvent } from '../durable-objects/realtime-hub';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -322,21 +323,21 @@ export async function handleListOrders(
   request: Request,
   env: Env,
   claims: any,
-  url: URL
+  url: URL,
+  preloadedMemberships?: UserMembership[],
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
   const branchId = url.searchParams.get('branch_id');
 
-  const memberships = await getUserMemberships(env.DB, orgId, userId);
-  const branchRows = branchId
-    ? [{ id: branchId }]
-    : (await env.DB.prepare("SELECT id FROM branches WHERE organization_id = ? AND status = 'active'").bind(orgId).all<{ id: string }>()).results || [];
-  const authorizedBranchIds: string[] = [];
-  for (const branch of branchRows) {
-    const authCheck = await isAuthorizedForBranch(env.DB, orgId, memberships, branch.id, ['owner', 'manager', 'cashier', 'server', 'chef']);
-    if (authCheck.authorized) authorizedBranchIds.push(branch.id);
-  }
+  const memberships = preloadedMemberships || (await getUserMemberships(env.DB, orgId, userId));
+  const authorizedBranchIds = await getAuthorizedBranchIds(
+    env.DB,
+    orgId,
+    memberships,
+    branchId,
+    ['owner', 'manager', 'cashier', 'server', 'chef'],
+  );
   if (authorizedBranchIds.length === 0) return Response.json({ error: 'Forbidden: Insufficient privileges for this branch' }, { status: 403 });
 
   const status = url.searchParams.get('status');
@@ -521,7 +522,8 @@ export async function verifyManagerApproval(
 export async function handleCreateOrder(
   request: Request,
   env: Env,
-  claims: any
+  claims: any,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
@@ -855,12 +857,12 @@ export async function handleCreateOrder(
     }
   }
 
-  await broadcastBranchEvent(env, {
+  await dispatchBranchEvent(env, ctx, {
     type: 'order.created',
     orgId,
     branchId,
     entityId: orderId,
-    payload: { order_number: orderNumber, kitchen_ticket_id: ticketId },
+    payload: { order_number: orderNumber, kitchen_ticket_id: ticketId, table_id: tableId || null },
   });
 
   return Response.json(
@@ -904,7 +906,8 @@ export async function handleAddOrderItems(
   request: Request,
   env: Env,
   claims: any,
-  orderId: string
+  orderId: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
@@ -1087,6 +1090,14 @@ export async function handleAddOrderItems(
     throw err;
   }
 
+  await dispatchBranchEvent(env, ctx, {
+    type: 'order.updated',
+    orgId,
+    branchId: order.branch_id,
+    entityId: orderId,
+    payload: { version: newVersion, grand_total: newGrandTotal, action: 'items_added' },
+  });
+
   return Response.json({
     success: true,
     message: 'Order items appended and amendment ticket dispatched',
@@ -1103,7 +1114,8 @@ export async function handleUpdateOrderStatus(
   request: Request,
   env: Env,
   claims: any,
-  orderId: string
+  orderId: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
@@ -1196,6 +1208,14 @@ export async function handleUpdateOrderStatus(
       WHERE order_id = ? AND status IN ('pending', 'preparing')
     `).bind(now, orderId).run();
 
+    await dispatchBranchEvent(env, ctx, {
+      type: 'order.updated',
+      orgId,
+      branchId: order.branch_id,
+      entityId: orderId,
+      payload: { status: 'cancelled', version: newVersion, table_id: order.table_id || null },
+    });
+
     return Response.json({
       success: true,
       message: 'Order cancelled and table released',
@@ -1218,6 +1238,14 @@ export async function handleUpdateOrderStatus(
       `).bind(now, order.table_id).run();
     }
 
+    await dispatchBranchEvent(env, ctx, {
+      type: 'order.updated',
+      orgId,
+      branchId: order.branch_id,
+      entityId: orderId,
+      payload: { status: 'completed', version: newVersion, table_id: order.table_id || null },
+    });
+
     return Response.json({
       success: true,
       message: 'Order marked completed and table released',
@@ -1230,7 +1258,7 @@ export async function handleUpdateOrderStatus(
     UPDATE synced_orders SET status = ?, version = ?, updated_at = ? WHERE id = ?
   `).bind(nextStatus, newVersion, now, orderId).run();
 
-  await broadcastBranchEvent(env, {
+  await dispatchBranchEvent(env, ctx, {
     type: 'order.updated',
     orgId,
     branchId: order.branch_id,
@@ -1330,7 +1358,8 @@ export async function handleRecordCustomerPayment(
   request: Request,
   env: Env,
   claims: any,
-  orderId: string
+  orderId: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
@@ -1536,6 +1565,14 @@ export async function handleRecordCustomerPayment(
     throw err;
   }
 
+  await dispatchBranchEvent(env, ctx, {
+    type: 'order.updated',
+    orgId,
+    branchId: order.branch_id,
+    entityId: orderId,
+    payload: { payment_status: newPaymentStatus, version: newVersion, action: 'payment_recorded' },
+  });
+
   return Response.json({
     success: true,
     message: 'Customer payment successfully recorded',
@@ -1566,7 +1603,8 @@ export async function handleRefundCustomerPayment(
   env: Env,
   claims: any,
   orderId: string,
-  paymentId: string
+  paymentId: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
@@ -1752,6 +1790,14 @@ export async function handleRefundCustomerPayment(
     throw err;
   }
 
+  await dispatchBranchEvent(env, ctx, {
+    type: 'order.updated',
+    orgId,
+    branchId: order.branch_id,
+    entityId: orderId,
+    payload: { payment_status: newOrderStatus, version: newVersion, action: 'payment_refunded' },
+  });
+
   return Response.json({
     success: true,
     message: 'Refund successfully recorded',
@@ -1779,21 +1825,21 @@ export async function handleListTables(
   request: Request,
   env: Env,
   claims: any,
-  url: URL
+  url: URL,
+  preloadedMemberships?: UserMembership[],
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
   const branchId = url.searchParams.get('branch_id');
 
-  const memberships = await getUserMemberships(env.DB, orgId, userId);
-  const branchRows = branchId
-    ? [{ id: branchId }]
-    : (await env.DB.prepare("SELECT id FROM branches WHERE organization_id = ? AND status = 'active'").bind(orgId).all<{ id: string }>()).results || [];
-  const authorizedBranchIds: string[] = [];
-  for (const branch of branchRows) {
-    const authCheck = await isAuthorizedForBranch(env.DB, orgId, memberships, branch.id, ['owner', 'manager', 'cashier', 'server', 'chef']);
-    if (authCheck.authorized) authorizedBranchIds.push(branch.id);
-  }
+  const memberships = preloadedMemberships || (await getUserMemberships(env.DB, orgId, userId));
+  const authorizedBranchIds = await getAuthorizedBranchIds(
+    env.DB,
+    orgId,
+    memberships,
+    branchId,
+    ['owner', 'manager', 'cashier', 'server', 'chef'],
+  );
   if (authorizedBranchIds.length === 0) return Response.json({ error: 'Forbidden: Insufficient privileges for this branch' }, { status: 403 });
 
   const includeInactive = url.searchParams.get('include_inactive') === '1';
@@ -1999,7 +2045,8 @@ export async function handleUpdateTableStatus(
   request: Request,
   env: Env,
   claims: any,
-  tableId: string
+  tableId: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
@@ -2040,7 +2087,7 @@ export async function handleUpdateTableStatus(
     UPDATE dining_tables SET status = ?, current_order_id = ?, updated_at = ? WHERE id = ?
   `).bind(nextStatus, currentOrderId || null, now, tableId).run();
 
-  await broadcastBranchEvent(env, {
+  await dispatchBranchEvent(env, ctx, {
     type: 'table.updated',
     orgId,
     branchId: table.branch_id,
@@ -2068,7 +2115,8 @@ export async function handleListKitchenTickets(
   request: Request,
   env: Env,
   claims: any,
-  url: URL
+  url: URL,
+  preloadedMemberships?: UserMembership[],
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
@@ -2078,18 +2126,24 @@ export async function handleListKitchenTickets(
     return Response.json({ error: 'branch_id query parameter is required' }, { status: 400 });
   }
 
-  const memberships = await getUserMemberships(env.DB, orgId, userId);
-  const authCheck = await isAuthorizedForBranch(env.DB, orgId, memberships, branchId, [
-    'owner',
-    'manager',
-    'chef',
-    'kitchen',
-    'cashier',
-    'server',
-    'waiter',
-  ]);
+  const memberships = preloadedMemberships || (await getUserMemberships(env.DB, orgId, userId));
+  const authorizedBranchIds = await getAuthorizedBranchIds(
+    env.DB,
+    orgId,
+    memberships,
+    branchId,
+    [
+      'owner',
+      'manager',
+      'chef',
+      'kitchen',
+      'cashier',
+      'server',
+      'waiter',
+    ],
+  );
 
-  if (!authCheck.authorized) {
+  if (authorizedBranchIds.length === 0) {
     return Response.json({ error: 'Forbidden: Insufficient privileges for this branch' }, { status: 403 });
   }
 
@@ -2139,7 +2193,8 @@ export async function handleUpdateKitchenTicketStatus(
   request: Request,
   env: Env,
   claims: any,
-  ticketId: string
+  ticketId: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const orgId = claims.org;
   const userId = claims.sub;
@@ -2232,7 +2287,7 @@ export async function handleUpdateKitchenTicketStatus(
     `).bind(parentKitchenStatus, now, ticket.order_id).run();
   }
 
-  await broadcastBranchEvent(env, {
+  await dispatchBranchEvent(env, ctx, {
     type: 'kds.updated',
     orgId,
     branchId: ticket.branch_id,

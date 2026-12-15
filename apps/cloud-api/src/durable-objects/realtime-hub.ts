@@ -113,12 +113,24 @@ export class RealtimeHub {
   }
 
   webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
-    if (typeof message === 'string' && message === 'ping') {
+    if (typeof message !== 'string') return;
+    if (message === 'ping') {
       try {
         ws.send(JSON.stringify({ type: 'pong', timestamp: new Date().toISOString() }));
       } catch {
         // Ignore closed socket errors.
       }
+      return;
+    }
+    try {
+      const parsed = JSON.parse(message) as { type?: string };
+      if (parsed?.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong', timestamp: new Date().toISOString() }));
+      } else if (parsed?.type === 'auth') {
+        ws.send(JSON.stringify({ type: 'auth_success', timestamp: new Date().toISOString() }));
+      }
+    } catch {
+      // Ignore malformed non-JSON messages.
     }
   }
 
@@ -150,4 +162,17 @@ export async function broadcastBranchEvent(
   } catch {
     // Real-time broadcast is best-effort; never fail core POS writes.
   }
+}
+
+export async function dispatchBranchEvent(
+  env: Env,
+  ctx: ExecutionContext | undefined,
+  event: Omit<RealtimeEvent, 'timestamp'>,
+): Promise<void> {
+  const task = broadcastBranchEvent(env, event);
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(task);
+    return;
+  }
+  await task;
 }

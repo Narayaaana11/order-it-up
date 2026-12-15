@@ -10,7 +10,13 @@
 import { Env } from './pairing';
 import { UserMembership, isOrgOwnerOrAdmin } from '../rbac';
 import { loadProductAddonGroups } from './addons';
-import { invalidateOrgMenuCache } from '../edge-cache';
+import {
+  CATALOG_CACHE_TTL_SECONDS,
+  cloudCatalogCacheKey,
+  getCachedJson,
+  invalidateOrgMenuCache,
+  putCachedJson,
+} from '../edge-cache';
 
 const SALE_UNITS = ['each', 'kg', 'g', 'lb'];
 const TAX_BEHAVIORS = ['country_default', 'inclusive', 'exclusive', 'exempt'];
@@ -116,13 +122,20 @@ function productView(row: any, addonGroups: any[] = []) {
 }
 
 async function listCategories(env: Env, orgId: string): Promise<Response> {
+  const cacheKey = cloudCatalogCacheKey(orgId, 'categories');
+  const cached = await getCachedJson<{ categories: any[] }>(env, cacheKey);
+  if (cached) {
+    return Response.json(cached);
+  }
   const rows = await env.DB.prepare(`
     SELECT c.*, (SELECT COUNT(*) FROM master_products p WHERE p.organization_id = c.organization_id AND p.category_id = c.id) AS product_count
     FROM master_categories c
     WHERE c.organization_id = ?
     ORDER BY c.sort_order ASC, c.name ASC
   `).bind(orgId).all<any>();
-  return Response.json({ categories: (rows.results || []).map(categoryView) });
+  const payload = { categories: (rows.results || []).map(categoryView) };
+  await putCachedJson(env, cacheKey, payload, CATALOG_CACHE_TTL_SECONDS);
+  return Response.json(payload);
 }
 
 async function createCategory(request: Request, env: Env, orgId: string): Promise<Response> {
@@ -231,6 +244,11 @@ async function deleteCategory(request: Request, env: Env, orgId: string, categor
 }
 
 async function listProducts(env: Env, orgId: string): Promise<Response> {
+  const cacheKey = cloudCatalogCacheKey(orgId, 'products');
+  const cached = await getCachedJson<{ products: any[] }>(env, cacheKey);
+  if (cached) {
+    return Response.json(cached);
+  }
   const rows = await env.DB.prepare(`
     SELECT p.*, c.name AS category_name
     FROM master_products p
@@ -240,9 +258,11 @@ async function listProducts(env: Env, orgId: string): Promise<Response> {
   `).bind(orgId).all<any>();
   const productRows = rows.results || [];
   const addonGroups = await loadProductAddonGroups(env.DB, orgId, productRows.map((row: any) => row.id));
-  return Response.json({
+  const payload = {
     products: productRows.map((row: any) => productView(row, addonGroups.get(row.id) || [])),
-  });
+  };
+  await putCachedJson(env, cacheKey, payload, CATALOG_CACHE_TTL_SECONDS);
+  return Response.json(payload);
 }
 
 async function validateAddonGroups(env: Env, orgId: string, raw: unknown): Promise<{ ids: string[] } | { error: Response }> {

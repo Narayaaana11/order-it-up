@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import type { AxiosInstance } from 'axios';
 import { useTranslations, type AppConfig } from 'use-intl';
 import { useConfirm } from '@/hooks/use-confirm';
+import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { getCloudWsUrl, isCloudApiActive } from '@/lib/api';
 
 // Exponential backoff for KDS WebSocket reconnects (1s to 30s)
@@ -317,8 +318,24 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
       restInitialFetchRef.current = null;
       fetchOrdersRest();
     }, 0);
-    restIntervalRef.current = setInterval(fetchOrdersRest, 5000);
+    const intervalMs = isCloudApiActive() ? 30000 : 5000;
+    restIntervalRef.current = setInterval(fetchOrdersRest, intervalMs);
   }, [fetchOrdersRest, stopRestPolling]);
+
+  const { connected: cloudWsConnected } = useCloudRealtime({
+    enabled: Boolean(user) && isCloudApiActive(),
+    types: ['order.created', 'order.updated', 'kds.updated'],
+    onEvent: () => {
+      void fetchOrdersRest();
+    },
+  });
+
+  useEffect(() => {
+    if (isCloudApiActive() && user) {
+      setConnected(cloudWsConnected);
+      setConnectionMode(cloudWsConnected ? 'websocket' : 'rest');
+    }
+  }, [cloudWsConnected, user]);
 
   const updateItemStatus = useCallback(
     async (itemId: number, status: KitchenStatus, opts: { silent?: boolean; expectedStatus?: KitchenStatus } = {}) => {

@@ -66,6 +66,13 @@ import { handlePosParityRequest, handleAggregatorWebhook } from './routes/pos-pa
 import { runScheduledTiering } from './services/archive-tiering';
 import { RealtimeHub } from './durable-objects/realtime-hub';
 import { seedDemoUsersAndWorkspace } from './demo-seed';
+import {
+  AUTH_CACHE_TTL_SECONDS,
+  getCachedJson,
+  orgAccessCacheKey,
+  putCachedJson,
+  userMembershipsCacheKey,
+} from './edge-cache';
 
 export { RealtimeHub };
 
@@ -189,7 +196,7 @@ async function handleReadiness(env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const method = request.method;
 
@@ -199,7 +206,7 @@ export default {
     }
 
     try {
-      const response = await routeRequest(request, env, url, method);
+      const response = await routeRequest(request, env, url, method, ctx);
       if (response.status === 101) {
         return response;
       }
@@ -250,7 +257,7 @@ export default {
   },
 };
 
-async function routeRequest(request: Request, env: Env, url: URL, method: string): Promise<Response> {
+async function routeRequest(request: Request, env: Env, url: URL, method: string, ctx?: ExecutionContext): Promise<Response> {
   const rawPath = url.pathname;
   // Normalize path to always begin with /api/ for uniform routing
   const path = rawPath.startsWith('/api') ? rawPath : `/api${rawPath === '/' ? '' : rawPath}`;
@@ -518,10 +525,39 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
 
   const tokenHash = await hashString(token);
   const nowSeconds = Math.floor(Date.now() / 1000);
-  const revokedToken = await env.DB.prepare(`
+  const orgId = claims.org;
+  const userId = claims.sub;
+
+  const isAuthLifecyclePath =
+    (path === '/api/auth/refresh' || path === '/api/auth/logout') && method === 'POST';
+
+  const loadMembershipsCached = async () => {
+    const key = userMembershipsCacheKey(orgId, userId);
+    const cached = await getCachedJson<Awaited<ReturnType<typeof getUserMemberships>>>(env, key);
+    if (cached) return cached;
+    const fresh = await getUserMemberships(env.DB, orgId, userId);
+    await putCachedJson(env, key, fresh, AUTH_CACHE_TTL_SECONDS);
+    return fresh;
+  };
+
+  const loadOrgAccessCached = async () => {
+    const key = orgAccessCacheKey(orgId);
+    const cached = await getCachedJson<Awaited<ReturnType<typeof resolveOrganizationAccess>>>(env, key);
+    if (cached) return cached;
+    const fresh = await resolveOrganizationAccess(env.DB, orgId);
+    await putCachedJson(env, key, fresh, AUTH_CACHE_TTL_SECONDS);
+    return fresh;
+  };
+
+  const revokedQuery = env.DB.prepare(`
     SELECT 1 AS revoked FROM cloud_token_revocations
     WHERE token_hash = ? AND expires_at > ?
   `).bind(tokenHash, nowSeconds).first<any>();
+
+  const [revokedToken, memberships, subscriptionAccess] = isAuthLifecyclePath
+    ? [await revokedQuery, [], null]
+    : await Promise.all([revokedQuery, loadMembershipsCached(), loadOrgAccessCached()]);
+
   if (revokedToken) {
     return Response.json({ error: 'Unauthorized: cloud user session has been revoked' }, { status: 401 });
   }
@@ -543,14 +579,10 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     return Response.json({ success: true, message: 'Logged out successfully' });
   }
 
-  const orgId = claims.org;
-  const userId = claims.sub;
-  const memberships = await getUserMemberships(env.DB, orgId, userId);
-
   // The D1 subscription row, not JWT role claims, is the source of plan access.
   // Auth session inspection and logout remain available so an expired owner can
   // see the reason and leave the session; ordinary operations are gated below.
-  const subscriptionAccess = await resolveOrganizationAccess(env.DB, orgId);
+  const resolvedAccess = subscriptionAccess!;
   const subscriptionManagementPath =
     path === '/api/auth/me' ||
     path === '/api/auth/logout' ||
@@ -560,24 +592,24 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     path === '/api/subscription/verify-payment' ||
     path === '/api/subscription/invoices' ||
     path.startsWith('/api/subscription/invoices/');
-  if (!subscriptionAccess.allowed && !subscriptionManagementPath) {
-    const statusCode = subscriptionAccess.organizationStatus !== 'active' ? 403 : 402;
+  if (!resolvedAccess.allowed && !subscriptionManagementPath) {
+    const statusCode = resolvedAccess.organizationStatus !== 'active' ? 403 : 402;
     return Response.json({
-      error: subscriptionAccess.reason || 'Subscription access is unavailable.',
+      error: resolvedAccess.reason || 'Subscription access is unavailable.',
       code: statusCode === 402 ? 'SUBSCRIPTION_REQUIRED' : 'ORGANIZATION_UNAVAILABLE',
-      subscription_status: subscriptionAccess.subscriptionStatus,
-      plan: subscriptionAccess.planCode,
+      subscription_status: resolvedAccess.subscriptionStatus,
+      plan: resolvedAccess.planCode,
     }, { status: statusCode });
   }
 
-  if (subscriptionAccess.allowed) {
+  if (resolvedAccess.allowed) {
     const requiredFeature = requiredPlanFeature(path, method);
-    if (requiredFeature && subscriptionAccess.entitlements[requiredFeature] !== true) {
+    if (requiredFeature && resolvedAccess.entitlements[requiredFeature] !== true) {
       return Response.json({
         error: 'This feature is not included in the current subscription plan.',
         code: 'PLAN_FEATURE_REQUIRED',
         feature: requiredFeature,
-        plan: subscriptionAccess.planCode,
+        plan: resolvedAccess.planCode,
       }, { status: 403 });
     }
   }
@@ -657,6 +689,30 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
   // Menu CSV templates, exports and imports for the product dashboard.
   const menuCsvResponse = await handleMenuCsvRequest(request, env, path, method, claims, memberships);
   if (menuCsvResponse) return menuCsvResponse;
+
+  if (path === '/api/pos/bootstrap' && method === 'GET') {
+    const [businessRes, settingsRes, categoriesRes, productsRes, tablesRes] = await Promise.all([
+      handlePosParityRequest(request, env, '/api/settings/business', 'GET', claims, memberships),
+      handlePosParityRequest(request, env, '/api/settings', 'GET', claims, memberships),
+      handleCatalogAdminRequest(request, env, '/api/categories', 'GET', claims, memberships),
+      handleCatalogAdminRequest(request, env, '/api/products', 'GET', claims, memberships),
+      handleListTables(request, env, claims, url, memberships),
+    ]);
+    const [businessData, settingsData, categoriesData, productsData, tablesData] = await Promise.all([
+      businessRes ? businessRes.json() : Promise.resolve({}),
+      settingsRes ? settingsRes.json() : Promise.resolve({ settings: {} }),
+      categoriesRes ? categoriesRes.json() : Promise.resolve({ categories: [] }),
+      productsRes ? productsRes.json() : Promise.resolve({ products: [] }),
+      tablesRes.ok ? tablesRes.json() : Promise.resolve({ tables: [] }),
+    ]);
+    return Response.json({
+      business: businessData,
+      settings: (settingsData as any)?.settings || {},
+      categories: (categoriesData as any)?.categories || [],
+      products: (productsData as any)?.products || [],
+      tables: (tablesData as any)?.tables || [],
+    });
+  }
 
   const posParityResponse = await handlePosParityRequest(request, env, path, method, claims, memberships);
   if (posParityResponse) return posParityResponse;
@@ -835,20 +891,20 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
 
   // 9. Shared Real-Time Orders
   if (path === '/api/orders' && method === 'GET') {
-    return handleListOrders(request, env, claims, url);
+    return handleListOrders(request, env, claims, url, memberships);
   }
   if (path === '/api/orders' && method === 'POST') {
-    return handleCreateOrder(request, env, claims);
+    return handleCreateOrder(request, env, claims, ctx);
   }
   if (path.startsWith('/api/orders/') && path.endsWith('/items') && method === 'POST') {
     const parts = path.split('/');
     const orderId = parts[parts.length - 2];
-    return handleAddOrderItems(request, env, claims, orderId);
+    return handleAddOrderItems(request, env, claims, orderId, ctx);
   }
   if (path.startsWith('/api/orders/') && path.endsWith('/status') && method === 'PATCH') {
     const parts = path.split('/');
     const orderId = parts[parts.length - 2];
-    return handleUpdateOrderStatus(request, env, claims, orderId);
+    return handleUpdateOrderStatus(request, env, claims, orderId, ctx);
   }
   if (path.startsWith('/api/orders/') && path.endsWith('/payment') && method === 'PATCH') {
     const parts = path.split('/');
@@ -860,7 +916,7 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     // /api/orders/:orderId/payments/:paymentId/refund
     const orderId = parts[3];
     const paymentId = parts[5];
-    return handleRefundCustomerPayment(request, env, claims, orderId, paymentId);
+    return handleRefundCustomerPayment(request, env, claims, orderId, paymentId, ctx);
   }
   if (path.startsWith('/api/orders/') && path.endsWith('/payments') && method === 'GET') {
     const parts = path.split('/');
@@ -870,7 +926,7 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
   if (path.startsWith('/api/orders/') && path.endsWith('/payments') && method === 'POST') {
     const parts = path.split('/');
     const orderId = parts[parts.length - 2];
-    return handleRecordCustomerPayment(request, env, claims, orderId);
+    return handleRecordCustomerPayment(request, env, claims, orderId, ctx);
   }
   if (path.startsWith('/api/orders/') && method === 'GET') {
     const orderId = path.split('/').pop() || '';
@@ -879,7 +935,7 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
 
   // 10. Dining Tables
   if (path === '/api/tables' && method === 'GET') {
-    return handleListTables(request, env, claims, url);
+    return handleListTables(request, env, claims, url, memberships);
   }
   if (path === '/api/tables' && method === 'POST') {
     return handleCreateTable(request, env, claims);
@@ -887,7 +943,7 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
   if (path.startsWith('/api/tables/') && path.endsWith('/status') && method === 'PATCH') {
     const parts = path.split('/');
     const tableId = parts[parts.length - 2];
-    return handleUpdateTableStatus(request, env, claims, tableId);
+    return handleUpdateTableStatus(request, env, claims, tableId, ctx);
   }
   const tableActiveMatch = path.match(/^\/api\/tables\/([^/]+)\/(deactivate|reactivate)$/);
   if (tableActiveMatch && method === 'POST') {
@@ -900,12 +956,12 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
 
   // 11. Kitchen Display Tickets
   if (path === '/api/kitchen/tickets' && method === 'GET') {
-    return handleListKitchenTickets(request, env, claims, url);
+    return handleListKitchenTickets(request, env, claims, url, memberships);
   }
   if (path.startsWith('/api/kitchen/tickets/') && path.endsWith('/status') && method === 'PATCH') {
     const parts = path.split('/');
     const ticketId = parts[parts.length - 2];
-    return handleUpdateKitchenTicketStatus(request, env, claims, ticketId);
+    return handleUpdateKitchenTicketStatus(request, env, claims, ticketId, ctx);
   }
 
   // 12. Pairing Token Generation (Owner / Manager)

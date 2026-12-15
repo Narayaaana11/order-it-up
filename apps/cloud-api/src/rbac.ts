@@ -115,3 +115,45 @@ export async function isAuthorizedForBranch(
 
   return { authorized: false };
 }
+
+/**
+ * Resolves all authorized branch IDs for a user in a single D1 query,
+ * avoiding N+1 per-branch authorization queries.
+ */
+export async function getAuthorizedBranchIds(
+  db: any,
+  orgId: string,
+  memberships: UserMembership[],
+  requestedBranchId?: string | null,
+  requiredRoles: string[] = ['owner', 'manager', 'cashier', 'server', 'chef'],
+): Promise<string[]> {
+  const branchQuery = requestedBranchId
+    ? `SELECT id, restaurant_id FROM branches WHERE id = ? AND organization_id = ?`
+    : `SELECT id, restaurant_id FROM branches WHERE organization_id = ? AND status = 'active'`;
+  const branchRows = (
+    requestedBranchId
+      ? await db.prepare(branchQuery).bind(requestedBranchId, orgId).all()
+      : await db.prepare(branchQuery).bind(orgId).all()
+  ).results as Array<{ id: string; restaurant_id: string | null }> | undefined;
+
+  if (!branchRows || branchRows.length === 0) return [];
+  if (isOrgOwnerOrAdmin(memberships)) {
+    return branchRows.map((b) => b.id);
+  }
+
+  return branchRows
+    .filter((branch) => {
+      if (
+        branch.restaurant_id &&
+        memberships.some(
+          (m) => m.restaurant_id === branch.restaurant_id && m.branch_id === null && requiredRoles.includes(m.role),
+        )
+      ) {
+        return true;
+      }
+      return memberships.some(
+        (m) => m.branch_id === branch.id && requiredRoles.includes(m.role),
+      );
+    })
+    .map((b) => b.id);
+}

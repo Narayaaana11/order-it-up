@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import api, { createPollingController, isElectronEnvironment } from '@/lib/api';
+import api, { createPollingController, isCloudApiActive, isElectronEnvironment } from '@/lib/api';
+import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
 import { CreditCard, Trash2, RotateCcw, Clock, MessageCircle, Printer, XCircle, Lock, Percent, Banknote, Search, Plus, ChevronDown, ChevronRight, UserPlus, User, ShoppingBag, Send, Loader2, Ban, Download, LayoutGrid, Table as TableIcon, Calendar, CheckCircle2, Bike } from 'lucide-react';
@@ -357,7 +358,15 @@ export default function OrdersPage() {
     fetchOrders(newBranchId);
   };
 
-  // Visibility-aware live cross-device order polling with exponential backoff (Phase 2-E)
+  const { connected: cloudWsConnected } = useCloudRealtime({
+    enabled: isCloudApiActive(),
+    types: ['order.created', 'order.updated', 'kds.updated'],
+    onEvent: () => {
+      void fetchOrders(activeBranchId);
+    },
+  });
+
+  // Visibility-aware live cross-device order polling with exponential backoff
   useEffect(() => {
     if (!isElectronEnvironment() && !activeBranchId) return;
 
@@ -384,13 +393,13 @@ export default function OrdersPage() {
       } finally {
         setLoading(false);
       }
-    }, 5000);
+    }, cloudWsConnected ? 30000 : 5000);
 
     controller.start();
     return () => {
       controller.stop();
     };
-  }, [activeBranchId]);
+  }, [activeBranchId, cloudWsConnected]);
 
   useEffect(() => {
     if (!activeUserId || appendRecoveryStartedUsersRef.current.has(activeUserId)) return;
@@ -459,8 +468,8 @@ export default function OrdersPage() {
 
     initPage();
 
-    // 10-second backup polling interval (WebSocket handles real-time updates)
-    const interval = setInterval(fetchOrders, 10000);
+    // 10-second backup polling interval for desktop local server (Cloud uses createPollingController + WebSocket)
+    const interval = isElectronEnvironment() ? setInterval(fetchOrders, 10000) : null;
 
     // Live WebSocket connection to trigger immediate updates (desktop local server only)
     let ws: globalThis.WebSocket | null = null;
@@ -507,7 +516,7 @@ export default function OrdersPage() {
     connectWS();
 
     return () => {
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
       if (ws) {
         ws.onclose = null;

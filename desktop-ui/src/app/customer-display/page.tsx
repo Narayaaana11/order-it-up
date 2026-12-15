@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
+import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useAuthStore } from '@/store/auth';
 import type { Order } from '@/lib/types';
 import { Volume2, VolumeX, Bell } from 'lucide-react';
@@ -128,15 +129,23 @@ export default function CustomerDisplayPage() {
     }
   };
 
+  const { connected: cloudWsConnected } = useCloudRealtime({
+    enabled: Boolean(user && currentTenant) && isCloudApiActive(),
+    types: ['order.created', 'order.updated', 'kds.updated'],
+    onEvent: () => {
+      void fetchOrders();
+    },
+  });
+
   useEffect(() => {
     if (!user || !currentTenant) return;
     const initial = setTimeout(fetchOrders, 0);
-    const interval = setInterval(fetchOrders, 3000);
+    const interval = setInterval(fetchOrders, cloudWsConnected ? 30000 : 3000);
     return () => {
       clearTimeout(initial);
       clearInterval(interval);
     };
-  }, [user, currentTenant, soundEnabled, voiceEnabled]);
+  }, [user, currentTenant, soundEnabled, voiceEnabled, cloudWsConnected]);
 
   const preparing = useMemo(
     () => orders.filter((order) => order.status === 'pending' || order.status === 'preparing'),

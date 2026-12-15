@@ -197,6 +197,94 @@ async function run() {
   );
   assert.equal(rtUnbound.status, 503);
 
+  // 6. Test /api/pos/bootstrap returns business, settings, categories, products, tables in one request
+  const bootRes = await cloudWorker.fetch(
+    new Request(`https://api.example/api/pos/bootstrap?branch_id=${branchId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    r2Env,
+  );
+  assert.equal(bootRes.status, 200);
+  const bootJson = await bootRes.json() as any;
+  assert.ok(bootJson.business && typeof bootJson.business === 'object');
+  assert.ok(bootJson.settings && typeof bootJson.settings === 'object');
+  assert.ok(Array.isArray(bootJson.categories));
+  assert.ok(Array.isArray(bootJson.products));
+  assert.ok(Array.isArray(bootJson.tables));
+
+  // 7. Test REALTIME_HUB receives broadcasts on order create, completed, and cancelled
+  const broadcasts: any[] = [];
+  const rtEnv: any = {
+    ...r2Env,
+    REALTIME_HUB: {
+      idFromName: (name: string) => name,
+      get: () => ({
+        fetch: async (_url: string, init?: RequestInit) => {
+          if (init?.body) {
+            broadcasts.push(JSON.parse(String(init.body)));
+          }
+          return Response.json({ ok: true, delivered: 1 });
+        },
+      }),
+    },
+  };
+
+  rawDb.exec(`INSERT OR IGNORE INTO master_products (id, organization_id, name, base_price, tax_rate, is_active, created_at, updated_at) VALUES ('prod-rt-1', '${orgId}', 'Masala Chai', 40, 5, 1, '2026-01-01', '2026-01-01')`);
+
+  const createOrder1 = await cloudWorker.fetch(
+    new Request('https://api.example/api/orders', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        branch_id: branchId,
+        order_type: 'takeaway',
+        items: [{ product_id: 'prod-rt-1', product_name: 'Masala Chai', quantity: 1, unit_price: 40 }],
+      }),
+    }),
+    rtEnv,
+  );
+  assert.equal(createOrder1.status, 201);
+  const order1Id = ((await createOrder1.json()) as any).order.id;
+
+  const completeRes = await cloudWorker.fetch(
+    new Request(`https://api.example/api/orders/${order1Id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'completed', expected_version: 1 }),
+    }),
+    rtEnv,
+  );
+  assert.equal(completeRes.status, 200);
+
+  const createOrder2 = await cloudWorker.fetch(
+    new Request('https://api.example/api/orders', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        branch_id: branchId,
+        order_type: 'takeaway',
+        items: [{ product_id: 'prod-rt-1', product_name: 'Masala Chai', quantity: 1, unit_price: 40 }],
+      }),
+    }),
+    rtEnv,
+  );
+  assert.equal(createOrder2.status, 201);
+  const order2Id = ((await createOrder2.json()) as any).order.id;
+
+  const cancelRes = await cloudWorker.fetch(
+    new Request(`https://api.example/api/orders/${order2Id}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'cancelled', cancellation_reason: 'Customer changed mind', expected_version: 1 }),
+    }),
+    rtEnv,
+  );
+  assert.equal(cancelRes.status, 200);
+
+  assert.ok(broadcasts.some((b) => b.type === 'order.created' && b.entityId === order1Id), `Expected order.created for ${order1Id}, got: ${JSON.stringify(broadcasts)}`);
+  assert.ok(broadcasts.some((b) => b.type === 'order.updated' && b.entityId === order1Id && b.payload?.status === 'completed'), `Expected completed for ${order1Id}, got: ${JSON.stringify(broadcasts)}`);
+  assert.ok(broadcasts.some((b) => b.type === 'order.updated' && b.entityId === order2Id && b.payload?.status === 'cancelled'), `Expected cancelled for ${order2Id}, got: ${JSON.stringify(broadcasts)}`);
+
   console.log('cloud-storage-realtime tests passed');
 }
 

@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
+import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import { Button } from '@/components/ui/button';
@@ -167,11 +168,19 @@ export default function OnlineOrdersPage() {
     }
   }, [selectedDate, selectedPlatform, statusFilter]);
 
+  const { connected: cloudWsConnected } = useCloudRealtime({
+    enabled: isCloudApiActive(),
+    types: ['order.created', 'order.updated'],
+    onEvent: () => {
+      void fetchOnlineOrders(false);
+    },
+  });
+
   useEffect(() => {
     fetchOnlineOrders();
-    const interval = setInterval(() => fetchOnlineOrders(false), 8000); // 8s live polling
+    const interval = setInterval(() => fetchOnlineOrders(false), cloudWsConnected ? 30000 : 8000);
     return () => clearInterval(interval);
-  }, [fetchOnlineOrders]);
+  }, [fetchOnlineOrders, cloudWsConnected]);
 
   const openWebhookModal = async () => {
     setShowWebhookModal(true);

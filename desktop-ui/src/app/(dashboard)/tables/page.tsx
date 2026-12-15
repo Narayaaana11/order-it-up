@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
+import { useCloudRealtime } from '@/hooks/useCloudRealtime';
+import { getPosCacheKey, usePosDataCacheStore } from '@/store/pos-data-cache';
 import { Button } from '@/components/ui/button';
 import toast from 'react-hot-toast';
 import { Plus, X, Search, UserPlus, RotateCcw, Pencil, MapPin, MapPinned, List, QrCode, Download, ExternalLink } from 'lucide-react';
@@ -246,7 +248,31 @@ export default function TablesPage() {
     }
   };
 
+  const { connected: cloudWsConnected } = useCloudRealtime({
+    enabled: isCloudApiActive(),
+    types: ['table.updated', 'order.created', 'order.updated'],
+    onEvent: () => {
+      void fetchTables();
+      if (view === 'plan' || showDetails) {
+        api.get('/orders', { params: { status: isElectronEnvironment() ? 'pending,preparing,ready,served' : 'active', per_page: 500 } })
+          .then(({ data }) => setOrders((data.orders || []).map((order: Order & { kitchen_status?: string }) => ({
+            ...order,
+            status: (order.kitchen_status || order.status) as Order['status'],
+          }))))
+          .catch(() => {});
+      }
+    },
+  });
+
   useEffect(() => {
+    const cached = usePosDataCacheStore.getState().getSnapshot(getPosCacheKey());
+    if (cached && cached.tables.length > 0) {
+      setTables(cached.tables.map((t: Table & { table_number?: string; number?: string }) => ({
+        ...t,
+        name: t.name || t.table_number || t.number || '',
+      })));
+      setLoading(false);
+    }
     const load = () => {
       api.get('/tables?include_inactive=1')
         .then(({ data }) => setTables((data.tables || []).map((t: Table & { table_number?: string; number?: string }) => ({
@@ -257,10 +283,10 @@ export default function TablesPage() {
         .finally(() => setLoading(false));
     };
     load();
-    const interval = setInterval(load, 10000);
+    const interval = setInterval(load, cloudWsConnected ? 30000 : 10000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutMode]);
+  }, [layoutMode, cloudWsConnected]);
 
   // Clear stale order list immediately when details panel is hidden.
   const [syncedShowDetails, setSyncedShowDetails] = useState(showDetails);
@@ -282,9 +308,9 @@ export default function TablesPage() {
         });
     };
     fetchOrders();
-    const interval = setInterval(fetchOrders, 10000);
+    const interval = setInterval(fetchOrders, cloudWsConnected ? 30000 : 10000);
     return () => clearInterval(interval);
-  }, [showDetails, layoutMode, view]);
+  }, [showDetails, layoutMode, view, cloudWsConnected]);
 
   // Group active orders by table_id — always built so both the floorplan
   // editor and the list view can read active orders per table.

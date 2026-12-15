@@ -1,5 +1,14 @@
 import { Env } from './pairing';
 import { UserMembership } from '../rbac';
+import { broadcastBranchEvent } from '../durable-objects/realtime-hub';
+import {
+  SETTINGS_CACHE_TTL_SECONDS,
+  cloudSettingsCacheKey,
+  getCachedJson,
+  invalidateOrgAccessCache,
+  invalidateSettingsCache,
+  putCachedJson,
+} from '../edge-cache';
 
 type Claims = {
   sub?: string;
@@ -90,6 +99,7 @@ async function setSetting(env: Env, orgId: string, key: string, value: unknown, 
   )
     .bind(orgId, branchId, key, strVal)
     .run();
+  await invalidateSettingsCache(env, orgId, branchId);
   return strVal;
 }
 
@@ -119,6 +129,11 @@ export async function handlePosParityRequest(
 
   // ── 1. Settings (/api/settings/*) ────────────────────────────────────────────
   if (path === '/api/settings' && method === 'GET') {
+    const cacheKey = cloudSettingsCacheKey(orgId, branchId);
+    const cached = await getCachedJson<{ settings: Record<string, string | null> }>(env, cacheKey);
+    if (cached) {
+      return Response.json(cached);
+    }
     const rows = await env.DB.prepare(
       `SELECT key, value FROM cloud_settings WHERE organization_id = ? AND branch_id IN ('', ?) ORDER BY branch_id ASC`
     )
@@ -128,7 +143,9 @@ export async function handlePosParityRequest(
     for (const r of rows.results || []) {
       settings[r.key] = r.value;
     }
-    return Response.json({ settings });
+    const payload = { settings };
+    await putCachedJson(env, cacheKey, payload, SETTINGS_CACHE_TTL_SECONDS);
+    return Response.json(payload);
   }
 
   if (path === '/api/settings' && (method === 'PUT' || method === 'POST')) {
@@ -178,6 +195,7 @@ export async function handlePosParityRequest(
           .run();
       }
       await setSetting(env, orgId, 'business_profile', body);
+      await invalidateOrgAccessCache(env, orgId);
       return Response.json({ ok: true, business: body });
     }
   }
@@ -1002,13 +1020,13 @@ export async function handlePosParityRequest(
       return Response.json({ error: 'Invalid status' }, { status: 400 });
     }
     const item = await env.DB.prepare(
-      `SELECT i.id, i.order_id, i.kitchen_status
+      `SELECT i.id, i.order_id, i.kitchen_status, o.branch_id
        FROM synced_order_items i
        JOIN synced_orders o ON o.id = i.order_id
        WHERE i.id = ? AND o.organization_id = ?`
     )
       .bind(itemId, orgId)
-      .first<{ id: string; order_id: string; kitchen_status: string | null }>();
+      .first<{ id: string; order_id: string; kitchen_status: string | null; branch_id: string }>();
     if (!item) {
       return Response.json({ error: 'Order item not found' }, { status: 404 });
     }
@@ -1041,6 +1059,13 @@ export async function handlePosParityRequest(
       env.DB.prepare(`UPDATE synced_orders SET kitchen_status = ?, updated_at = ? WHERE id = ?`).bind(orderKitchenStatus, now, item.order_id),
       env.DB.prepare(`UPDATE kitchen_tickets SET status = ?, updated_at = ? WHERE order_id = ?`).bind(ticketStatus, now, item.order_id),
     ]);
+    await broadcastBranchEvent(env, {
+      type: 'kds.updated',
+      orgId,
+      branchId: item.branch_id,
+      entityId: item.order_id,
+      payload: { item_id: itemId, status: nextStatus, order_kitchen_status: orderKitchenStatus },
+    });
     return Response.json({ ok: true, id: itemId, status: nextStatus, order_kitchen_status: orderKitchenStatus });
   }
   if (path === '/api/kitchen-stations') {
@@ -1086,11 +1111,17 @@ export async function handlePosParityRequest(
   const orderStatusPatchMatch = path.match(/^\/api\/orders\/([^/]+)\/status$/);
   if (orderStatusPatchMatch && (method === 'PATCH' || method === 'POST')) {
     const orderId = decodeURIComponent(orderStatusPatchMatch[1]);
-    const body = await readJson(request);
+    const body = await readJson(request.clone());
     const nextStatus = String(body?.status || '').trim().toLowerCase();
     if (!nextStatus) {
       return Response.json({ error: 'status is required' }, { status: 400 });
     }
+    if (method === 'PATCH' && (nextStatus === 'completed' || nextStatus === 'cancelled' || nextStatus === 'active')) {
+      return null;
+    }
+    const existingOrder = await env.DB.prepare(
+      `SELECT branch_id FROM synced_orders WHERE id = ? AND organization_id = ?`
+    ).bind(orderId, orgId).first<{ branch_id: string }>();
     const now = new Date().toISOString();
     await env.DB.prepare(
       `UPDATE synced_orders
@@ -1101,6 +1132,15 @@ export async function handlePosParityRequest(
     )
       .bind(nextStatus, nextStatus, now, now, orderId, orgId)
       .run();
+    if (existingOrder?.branch_id) {
+      await broadcastBranchEvent(env, {
+        type: 'order.updated',
+        orgId,
+        branchId: existingOrder.branch_id,
+        entityId: orderId,
+        payload: { status: nextStatus },
+      });
+    }
     return Response.json({ ok: true, id: orderId, status: nextStatus });
   }
 
@@ -1117,15 +1157,26 @@ export async function handlePosParityRequest(
       .bind(orgId)
       .all<any>();
 
-    const allOrders = await Promise.all(
-      (rows.results || []).map(async (ord: any) => {
+    const orderRows = rows.results || [];
+    const itemsByOrder = new Map<string, any[]>();
+    if (orderRows.length > 0) {
+      const orderIds = orderRows.map((o: any) => o.id);
+      const placeholders = orderIds.map(() => '?').join(',');
+      const itemsRes = await env.DB.prepare(
+        `SELECT id, order_id, product_id, product_name, quantity, unit_price, subtotal, tax_amount, discount_amount, special_instructions, kitchen_status
+         FROM synced_order_items WHERE order_id IN (${placeholders})`
+      )
+        .bind(...orderIds)
+        .all<any>();
+      for (const item of (itemsRes.results || [])) {
+        const oid = String(item.order_id);
+        if (!itemsByOrder.has(oid)) itemsByOrder.set(oid, []);
+        itemsByOrder.get(oid)!.push(item);
+      }
+    }
+
+    const allOrders = orderRows.map((ord: any) => {
         const meta = metaMap[ord.id] || {};
-        const itemsRes = await env.DB.prepare(
-          `SELECT id, product_id, product_name, quantity, unit_price, subtotal, tax_amount, discount_amount, special_instructions, kitchen_status
-           FROM synced_order_items WHERE order_id = ?`
-        )
-          .bind(ord.id)
-          .all<any>();
         const platform = (meta.online_platform || ord.online_platform || 'direct').toLowerCase();
         return {
           id: ord.id,
@@ -1147,7 +1198,7 @@ export async function handlePosParityRequest(
           rider_status: meta.rider_status || undefined,
           prep_time_minutes: meta.prep_time_minutes || 15,
           created_at: ord.ordered_at || ord.created_at,
-          items: (itemsRes.results || []).map((it: any) => ({
+          items: (itemsByOrder.get(String(ord.id)) || []).map((it: any) => ({
             id: it.id,
             product_name: it.product_name,
             quantity: Number(it.quantity || 1),
@@ -1157,8 +1208,7 @@ export async function handlePosParityRequest(
             status: it.kitchen_status || 'pending',
           })),
         };
-      })
-    );
+      });
 
     const orgRow = await env.DB.prepare(`SELECT timezone FROM organizations WHERE id = ?`).bind(orgId).first<{ timezone?: string }>();
     const orgTz = orgRow?.timezone || 'Asia/Kolkata';

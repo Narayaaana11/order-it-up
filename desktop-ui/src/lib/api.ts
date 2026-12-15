@@ -24,14 +24,18 @@ export const CLOUD_API_BASE = resolveCloudApiBase();
 /**
  * Derives the WebSocket URL for real-time KDS/POS updates on the unified Oracle backend.
  */
-export function getCloudWsUrl(channel: 'kds' | 'pos' = 'kds'): string {
+export function getCloudWsUrl(
+  channel: 'kds' | 'pos' = 'kds',
+  params?: { token?: string; branchId?: string },
+): string {
   const configuredWs = process.env.NEXT_PUBLIC_OIU_WS_URL;
-  if (configuredWs) {
-    return `${configuredWs.replace(/\/$/, '')}/ws/${channel}`;
-  }
-  const base = CLOUD_API_BASE.replace(/\/$/, '');
-  const wsBase = base.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
-  return `${wsBase}/ws/${channel}`;
+  const base = configuredWs
+    ? configuredWs.replace(/\/$/, '')
+    : CLOUD_API_BASE.replace(/\/$/, '').replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+  const url = new URL(`${base}/ws/${channel}`);
+  if (params?.token) url.searchParams.set('token', params.token);
+  if (params?.branchId) url.searchParams.set('branch_id', params.branchId);
+  return url.toString();
 }
 
 /**

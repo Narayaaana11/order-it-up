@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
+import { useCloudRealtime } from '@/hooks/useCloudRealtime';
+import { getPosCacheKey, usePosDataCacheStore } from '@/store/pos-data-cache';
 import { useAuthStore } from '@/store/auth';
 import { useCartStore } from '@/store/cart';
 import { useHeldOrdersStore } from '@/store/held-orders';
@@ -306,7 +308,17 @@ export default function POSPage() {
     return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
 
-  // Multi-terminal LAN sync: poll table state every 10s and support fast POS keyboard shortcuts.
+  const { connected: cloudWsConnected } = useCloudRealtime({
+    enabled: isCloudApiActive(),
+    types: ['table.updated', 'order.created', 'order.updated'],
+    onEvent: () => {
+      void api.get('/tables').then((res) => {
+        if (Array.isArray(res.data?.tables)) setTables(res.data.tables);
+      }).catch(() => {});
+    },
+  });
+
+  // Multi-terminal sync: poll table state (30s safety-net when Cloud WS is live, 10s otherwise) and support fast POS keyboard shortcuts.
   useEffect(() => {
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -314,7 +326,7 @@ export default function POSPage() {
           if (Array.isArray(res.data?.tables)) setTables(res.data.tables);
         }).catch(() => {});
       }
-    }, 10_000);
+    }, cloudWsConnected ? 30_000 : 10_000);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -470,9 +482,90 @@ export default function POSPage() {
   }, [activeUserId]);
 
   useEffect(() => {
+    const applyPosSettings = (s: Record<string, any>) => {
+      const store = usePosSettingsStore.getState();
+      if (s.kot_printing_enabled !== undefined) {
+        setKotPrintingEnabled(s.kot_printing_enabled !== 'false');
+      }
+      if (s.auto_print_kot !== undefined) {
+        store.setAutoPrintKot(s.auto_print_kot === 'true');
+      }
+      if (s.auto_print_bill !== undefined) {
+        store.setAutoPrintBill(s.auto_print_bill !== 'false');
+      }
+      if (s.preorder_flow_mode === 'direct' || s.preorder_flow_mode === 'qr_slip_auto') {
+        store.setPreorderFlowMode(s.preorder_flow_mode);
+      }
+      if (
+        s.place_order_print_mode === 'kot_only'
+        || s.place_order_print_mode === 'bill_only'
+        || s.place_order_print_mode === 'both'
+        || s.place_order_print_mode === 'none'
+      ) {
+        store.setPlaceOrderPrintMode(s.place_order_print_mode);
+      }
+      if (s.kot_print_copies !== undefined) {
+        store.setKotPrintCopies(Number(s.kot_print_copies) || 1);
+      }
+      if (s.bill_print_copies !== undefined) {
+        store.setBillPrintCopies(Number(s.bill_print_copies) || 1);
+      }
+      if (s.bill_show_payment_qr !== undefined) {
+        store.setBillShowPaymentQr(s.bill_show_payment_qr !== 'false');
+      }
+      if (s.bill_template) {
+        store.setBillTemplate(s.bill_template);
+      }
+      if (s.paper_size === '58mm' || s.paper_size === 'thermal58') {
+        store.setPrinterPaperSize('thermal58');
+      } else if (s.paper_size === '80mm' || s.paper_size === 'thermal80') {
+        store.setPrinterPaperSize('thermal80');
+      }
+    };
+
     const fetchData = async () => {
+      const cacheKey = getPosCacheKey();
+      const cached = usePosDataCacheStore.getState().getSnapshot(cacheKey);
+      if (cached) {
+        if (cached.business) {
+          setBillingType(cached.business.billing_type === 'prepaid' ? 'prepaid' : 'postpaid');
+          setTablesRequired(typeof cached.business.tables_required === 'boolean' ? cached.business.tables_required : false);
+        }
+        if (cached.settings) applyPosSettings(cached.settings);
+        if (cached.categories.length > 0) setCategories(cached.categories);
+        if (cached.products.length > 0) setProducts(cached.products);
+        if (cached.tables.length > 0) setTables(cached.tables);
+      }
+
       try {
-        // 1. Fetch business settings first
+        if (isCloudApiActive()) {
+          const { data: boot } = await api.get('/pos/bootstrap');
+          const d = boot?.business || {};
+          setBillingType(d.billing_type === 'prepaid' ? 'prepaid' : 'postpaid');
+          const isTablesRequired = typeof d.tables_required === 'boolean' ? d.tables_required : false;
+          setTablesRequired(isTablesRequired);
+          const s = boot?.settings || {};
+          applyPosSettings(s);
+          const cats = (boot?.categories as Category[]) || [];
+          const prods = (boot?.products as Product[]) || [];
+          const tbls = isTablesRequired ? ((boot?.tables as Table[]) || []) : [];
+          setCategories(cats);
+          setProducts(prods);
+          setTables(tbls);
+          usePosDataCacheStore.getState().setSnapshot(cacheKey, {
+            business: d,
+            settings: s,
+            categories: cats,
+            products: prods,
+            tables: tbls,
+          });
+          if (isTablesRequired) {
+            await heldOrders.fetchHeldOrders();
+          }
+          return;
+        }
+
+        // 1. Fetch business settings first (local Express)
         const settingsRes = await api.get('/settings/business');
         const d = settingsRes.data;
         setBillingType(d.billing_type === 'prepaid' ? 'prepaid' : 'postpaid');
@@ -482,44 +575,7 @@ export default function POSPage() {
         api.get('/settings')
           .then((res) => {
             const s = res.data?.settings || {};
-            const store = usePosSettingsStore.getState();
-            if (s.kot_printing_enabled !== undefined) {
-              setKotPrintingEnabled(s.kot_printing_enabled !== 'false');
-            }
-            if (s.auto_print_kot !== undefined) {
-              store.setAutoPrintKot(s.auto_print_kot === 'true');
-            }
-            if (s.auto_print_bill !== undefined) {
-              store.setAutoPrintBill(s.auto_print_bill !== 'false');
-            }
-            if (s.preorder_flow_mode === 'direct' || s.preorder_flow_mode === 'qr_slip_auto') {
-              store.setPreorderFlowMode(s.preorder_flow_mode);
-            }
-            if (
-              s.place_order_print_mode === 'kot_only'
-              || s.place_order_print_mode === 'bill_only'
-              || s.place_order_print_mode === 'both'
-              || s.place_order_print_mode === 'none'
-            ) {
-              store.setPlaceOrderPrintMode(s.place_order_print_mode);
-            }
-            if (s.kot_print_copies !== undefined) {
-              store.setKotPrintCopies(Number(s.kot_print_copies) || 1);
-            }
-            if (s.bill_print_copies !== undefined) {
-              store.setBillPrintCopies(Number(s.bill_print_copies) || 1);
-            }
-            if (s.bill_show_payment_qr !== undefined) {
-              store.setBillShowPaymentQr(s.bill_show_payment_qr !== 'false');
-            }
-            if (s.bill_template) {
-              store.setBillTemplate(s.bill_template);
-            }
-            if (s.paper_size === '58mm' || s.paper_size === 'thermal58') {
-              store.setPrinterPaperSize('thermal58');
-            } else if (s.paper_size === '80mm' || s.paper_size === 'thermal80') {
-              store.setPrinterPaperSize('thermal80');
-            }
+            applyPosSettings(s);
           })
           .catch(() => {});
 
@@ -534,21 +590,25 @@ export default function POSPage() {
         }
         
         const [catRes, prodRes, tableRes] = await Promise.all(requests);
-        setCategories((catRes.data.categories as Category[]) || []);
-        setProducts((prodRes.data.products as Product[]) || []);
-        
-        if (tableRes) {
-          setTables((tableRes.data.tables as Table[]) || []);
-        } else {
-          setTables([]);
-        }
+        const cats = (catRes.data.categories as Category[]) || [];
+        const prods = (prodRes.data.products as Product[]) || [];
+        const tbls = tableRes ? ((tableRes.data.tables as Table[]) || []) : [];
+        setCategories(cats);
+        setProducts(prods);
+        setTables(tbls);
+        usePosDataCacheStore.getState().setSnapshot(cacheKey, {
+          business: d,
+          categories: cats,
+          products: prods,
+          tables: tbls,
+        });
 
         // 3. Fetch held orders conditionally
         if (isTablesRequired) {
           await heldOrders.fetchHeldOrders();
         }
       } catch {
-        toast.error(t('menuLoadFailed'));
+        if (!cached) toast.error(t('menuLoadFailed'));
       }
     };
     fetchData();
