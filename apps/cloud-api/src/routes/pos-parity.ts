@@ -914,6 +914,135 @@ export async function handlePosParityRequest(
       .all();
     return Response.json({ orders: rows.results || [] });
   }
+  if (path === '/api/kitchen/orders' && method === 'GET') {
+    const url = new URL(request.url);
+    const rawStatus = url.searchParams.get('status') || 'pending,preparing,ready,served';
+    const allowedStatuses = new Set(['pending', 'preparing', 'ready', 'served', 'voided']);
+    const statuses = rawStatus
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => allowedStatuses.has(s));
+    const statusList = statuses.length > 0 ? statuses : ['pending', 'preparing', 'ready', 'served'];
+    const placeholders = statusList.map(() => '?').join(',');
+    const orderRows = await env.DB.prepare(
+      `SELECT id, order_number, order_type, table_id, table_number, customer_name, customer_phone,
+              status, kitchen_status, subtotal, tax_total, grand_total, ordered_at, updated_at
+       FROM synced_orders
+       WHERE organization_id = ? AND status != 'cancelled' AND COALESCE(kitchen_status, 'pending') IN (${placeholders})
+       ORDER BY ordered_at DESC
+       LIMIT 100`
+    )
+      .bind(orgId, ...statusList)
+      .all<Record<string, unknown>>();
+    const rawOrders = orderRows.results || [];
+    const itemsByOrder = new Map<string, Record<string, unknown>[]>();
+    if (rawOrders.length > 0) {
+      const orderIds = rawOrders.map((o) => String(o.id));
+      for (let i = 0; i < orderIds.length; i += 40) {
+        const chunk = orderIds.slice(i, i + 40);
+        const itemPlaceholders = chunk.map(() => '?').join(',');
+        const itemRows = await env.DB.prepare(
+          `SELECT id, order_id, product_id, product_name, quantity, kitchen_status, special_instructions, ordered_at, updated_at
+           FROM synced_order_items
+           WHERE order_id IN (${itemPlaceholders})
+           ORDER BY rowid ASC`
+        )
+          .bind(...chunk)
+          .all<Record<string, unknown>>();
+        for (const it of itemRows.results || []) {
+          const oid = String(it.order_id);
+          const list = itemsByOrder.get(oid) || [];
+          list.push({
+            id: it.id,
+            order_id: it.order_id,
+            product_id: it.product_id,
+            product_name: it.product_name,
+            quantity: Number(it.quantity || 1),
+            status: String(it.kitchen_status || 'pending'),
+            special_instructions: it.special_instructions ?? null,
+            created_at: it.ordered_at,
+            updated_at: it.updated_at,
+          });
+          itemsByOrder.set(oid, list);
+        }
+      }
+    }
+    const counts: Record<string, number> = { pending: 0, preparing: 0, ready: 0, served: 0 };
+    const orders = rawOrders.map((o) => {
+      const ks = String(o.kitchen_status || 'pending');
+      if (ks in counts) counts[ks] += 1;
+      const oid = String(o.id);
+      return {
+        id: o.id,
+        order_number: o.order_number,
+        type: String(o.order_type || 'dine_in'),
+        table_id: o.table_id ?? null,
+        table: o.table_number ? { name: String(o.table_number) } : null,
+        customer_id: null,
+        customer_name: o.customer_name ?? null,
+        customer_phone: o.customer_phone ?? null,
+        status: ks,
+        subtotal: Number(o.subtotal || 0),
+        tax_amount: Number(o.tax_total || 0),
+        total: Number(o.grand_total || 0),
+        created_at: String(o.ordered_at || ''),
+        updated_at: String(o.updated_at || ''),
+        items: itemsByOrder.get(oid) || [],
+      };
+    });
+    return Response.json({ orders, counts });
+  }
+  const orderItemStatusMatch = path.match(/^\/api\/order-items\/([^/]+)\/status$/);
+  if (orderItemStatusMatch && (method === 'PATCH' || method === 'POST')) {
+    const itemId = decodeURIComponent(orderItemStatusMatch[1]);
+    const body = (await readJson(request)) || {};
+    const nextStatus = String(body.status || '').trim().toLowerCase();
+    const allowed = ['pending', 'preparing', 'ready', 'served', 'voided'];
+    if (!allowed.includes(nextStatus)) {
+      return Response.json({ error: 'Invalid status' }, { status: 400 });
+    }
+    const item = await env.DB.prepare(
+      `SELECT i.id, i.order_id, i.kitchen_status
+       FROM synced_order_items i
+       JOIN synced_orders o ON o.id = i.order_id
+       WHERE i.id = ? AND o.organization_id = ?`
+    )
+      .bind(itemId, orgId)
+      .first<{ id: string; order_id: string; kitchen_status: string | null }>();
+    if (!item) {
+      return Response.json({ error: 'Order item not found' }, { status: 404 });
+    }
+    if (body.expected_status && String(item.kitchen_status || 'pending') !== String(body.expected_status)) {
+      return Response.json({ error: 'Item status changed concurrently' }, { status: 409 });
+    }
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `UPDATE synced_order_items SET kitchen_status = ?, updated_at = ? WHERE id = ?`
+    )
+      .bind(nextStatus, now, itemId)
+      .run();
+
+    const siblingRows = await env.DB.prepare(
+      `SELECT kitchen_status FROM synced_order_items WHERE order_id = ?`
+    )
+      .bind(item.order_id)
+      .all<{ kitchen_status: string | null }>();
+    const activeStatuses = (siblingRows.results || [])
+      .map((r) => String(r.kitchen_status || 'pending'))
+      .filter((s) => s !== 'voided');
+    let orderKitchenStatus = 'pending';
+    if (activeStatuses.length > 0) {
+      if (activeStatuses.every((s) => s === 'served')) orderKitchenStatus = 'served';
+      else if (activeStatuses.every((s) => s === 'ready' || s === 'served')) orderKitchenStatus = 'ready';
+      else if (activeStatuses.some((s) => s === 'preparing' || s === 'ready' || s === 'served')) orderKitchenStatus = 'preparing';
+    }
+    const ticketStatus = orderKitchenStatus === 'served' ? 'completed' : orderKitchenStatus;
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE synced_orders SET kitchen_status = ?, updated_at = ? WHERE id = ?`).bind(orderKitchenStatus, now, item.order_id),
+      env.DB.prepare(`UPDATE kitchen_tickets SET status = ?, updated_at = ? WHERE order_id = ?`).bind(ticketStatus, now, item.order_id),
+    ]);
+    return Response.json({ ok: true, id: itemId, status: nextStatus, order_kitchen_status: orderKitchenStatus });
+  }
   if (path === '/api/kitchen-stations') {
     return Response.json({ stations: [{ id: 'main', name: 'Main Kitchen', is_default: 1 }] });
   }

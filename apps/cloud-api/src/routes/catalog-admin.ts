@@ -32,7 +32,7 @@ function numberOrNull(value: unknown): number | null {
 
 function canManageMenu(memberships: UserMembership[]): boolean {
   return isOrgOwnerOrAdmin(memberships) || memberships.some((membership) => (
-    membership.status === 'active' && ['admin', 'manager', 'branch_manager'].includes(membership.role)
+    membership.status === 'active' && ['owner', 'admin', 'manager', 'branch_manager'].includes(membership.role)
   ));
 }
 

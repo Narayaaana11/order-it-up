@@ -17,6 +17,9 @@ export async function fetchServerInfo(
 ): Promise<ServerInfo> {
   const empty: ServerInfo = { language: null, country: null, kdsDefaultView: null };
   if (typeof window === 'undefined') return empty;
+  if (!baseUrl && typeof (window as unknown as { electronAPI?: unknown }).electronAPI === 'undefined') {
+    return empty;
+  }
   try {
     const res = await fetch(`${baseUrl}${infoPath}`, {
       signal: AbortSignal.timeout(timeoutMs),

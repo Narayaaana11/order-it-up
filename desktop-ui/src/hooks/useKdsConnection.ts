@@ -419,6 +419,11 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
       if (wsRef.current) {
         wsRef.current.close();
       }
+      if (isCloudApiActive()) {
+        setConnectionMode('rest');
+        setLoading(false);
+        return;
+      }
 
       const apiBase = api.defaults.baseURL || '';
       // Derive WS host from axios baseURL so dev proxy reaches correct backend;

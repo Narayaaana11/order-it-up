@@ -5,7 +5,7 @@ import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
 import toast from 'react-hot-toast';
-import { Plus, Pencil, Trash2, Package, Folder, Puzzle, FileSpreadsheet, AlertTriangle } from 'lucide-react';
+import { Plus, Pencil, Trash2, Package, Folder, Puzzle, FileSpreadsheet, AlertTriangle, Search } from 'lucide-react';
 import type { Product, Category, AddonGroup } from '@/lib/types';
 import TagBadge from '@/components/pos/DietaryBadge';
 import { parseDbTimestamp } from '@/lib/utils';
@@ -52,6 +52,8 @@ export default function ProductsPage() {
   const [taxCategories, setTaxCategories] = useState<TaxCategoryOption[]>([]);
   const [defaultTaxCategoryId, setDefaultTaxCategoryId] = useState('');
   const [showBulkTaxModal, setShowBulkTaxModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
 
   const currency = getCurrencySymbol(currentTenant?.currency || 'INR', getCountryByCode(currentTenant?.country ?? 'IN')?.locale);
   const unitAdapter = getCurrencyUnitAdapter(currentTenant?.currency || 'INR', currentTenant?.country);
@@ -194,24 +196,49 @@ export default function ProductsPage() {
 
       {activeTab === 'products' && (
         <>
-          <div className="flex justify-end gap-2 mb-4">
-            {isOwnerOrManager && taxCategories.length > 0 && (
-              <Button variant="outline" onClick={() => setShowBulkTaxModal(true)}>
-                {t('assignTaxCategory')}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+              <div className="relative flex-1 max-w-xs">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={tCommon('search') || 'Search products...'}
+                  className="w-full pl-9 pr-3 py-2 text-sm border border-border rounded-lg bg-background outline-none focus:ring-2 focus:ring-brand"
+                />
+              </div>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label={t('columnCategory')}
+                className="px-3 py-2 text-sm border border-border rounded-lg bg-background outline-none focus:ring-2 focus:ring-brand"
+              >
+                <option value="">All Categories</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={String(cat.id)}>{cat.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {isOwnerOrManager && taxCategories.length > 0 && (
+                <Button variant="outline" onClick={() => setShowBulkTaxModal(true)}>
+                  {t('assignTaxCategory')}
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => setShowPriceSchedules(true)}>
+                Happy Hour Pricing
               </Button>
-            )}
-            <Button variant="outline" onClick={() => setShowPriceSchedules(true)}>
-              Happy Hour Pricing
-            </Button>
-            <Button variant="outline" onClick={() => setShowCombos(true)}>
-              Combos
-            </Button>
-            <Button variant="outline" onClick={() => openCsvModal('products')}>
-              <FileSpreadsheet size={16} className="me-1" /> CSV
-            </Button>
-            <Button onClick={openCreate}>
-              <Plus size={16} className="me-1" /> {t('addProduct')}
-            </Button>
+              <Button variant="outline" onClick={() => setShowCombos(true)}>
+                Combos
+              </Button>
+              <Button variant="outline" onClick={() => openCsvModal('products')}>
+                <FileSpreadsheet size={16} className="me-1" /> CSV
+              </Button>
+              <Button onClick={openCreate}>
+                <Plus size={16} className="me-1" /> {t('addProduct')}
+              </Button>
+            </div>
           </div>
 
           <div className="bg-card rounded-xl border border-border overflow-hidden">
@@ -230,7 +257,18 @@ export default function ProductsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {products.map((product) => {
+                {products
+                  .filter((product) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    if (q && !product.name.toLowerCase().includes(q) && !(product.sku || '').toLowerCase().includes(q)) {
+                      return false;
+                    }
+                    if (categoryFilter && String(product.category_id || product.category?.id || '') !== categoryFilter) {
+                      return false;
+                    }
+                    return true;
+                  })
+                  .map((product) => {
                   const parentCat = categories.find((c) => String(c.id) === String(product.category_id || product.category?.id));
                   const isCategoryInactive = Boolean(parentCat && !parentCat.is_active);
                   const matchedTaxCategory = taxCategories.find((tc) => tc.id === product.tax_category_id);

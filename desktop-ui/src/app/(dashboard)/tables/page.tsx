@@ -249,7 +249,10 @@ export default function TablesPage() {
   useEffect(() => {
     const load = () => {
       api.get('/tables?include_inactive=1')
-        .then(({ data }) => setTables(data.tables || []))
+        .then(({ data }) => setTables((data.tables || []).map((t: Table & { table_number?: string; number?: string }) => ({
+          ...t,
+          name: t.name || t.table_number || t.number || '',
+        }))))
         .catch(() => toast.error(tTables('loadFailed')))
         .finally(() => setLoading(false));
     };
@@ -307,10 +310,11 @@ export default function TablesPage() {
   };
 
   const openEdit = (table: Table) => {
+    const rawTable = table as Table & { table_number?: string; number?: string };
     setEditingTable(table);
     setForm({
-      name: table.name,
-      capacity: String(table.capacity),
+      name: rawTable.name || rawTable.table_number || rawTable.number || '',
+      capacity: String(table.capacity ?? ''),
       floor: table.floor || '',
       section: table.section || '',
     });
@@ -339,11 +343,12 @@ export default function TablesPage() {
       };
       if (editingTable) {
         const { data } = await api.put(`/tables/${editingTable.id}`, payload);
-        setTables((current) => current.map((table) => table.id === editingTable.id ? data.table : table));
+        const updated = { ...data.table, name: data.table?.name || data.table?.table_number || data.table?.number || name };
+        setTables((current) => current.map((table) => table.id === editingTable.id ? updated : table));
         toast.success(tTables('tableUpdated'));
       } else {
         const { data } = await api.post('/tables', payload);
-        setTables((current) => [...current, { ...data.table, name: data.table.name || data.table.number }]);
+        setTables((current) => [...current, { ...data.table, name: data.table?.name || data.table?.table_number || data.table?.number || name }]);
         toast.success(tTables('tableCreated'));
       }
       closeTableForm();
