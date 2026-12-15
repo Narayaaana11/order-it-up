@@ -2,6 +2,9 @@ import axios from 'axios';
 import { Capacitor } from '@capacitor/core';
 import { getCloudApiUrl } from '@/lib/urls';
 import { useConnectionModeStore } from '@/store/connection-mode';
+import { getActiveAndroidTransport, getCachedLanGatewayUrl, refreshAndroidOutboxStats } from '@/lib/platform/android-sync';
+import { enqueueOutboxInTransaction } from '@/lib/platform/android-db';
+import { getAndroidDeviceInfo } from '@/lib/platform/android-bridge';
 
 let authRedirectInProgress = false;
 
@@ -12,6 +15,9 @@ function resolveCloudApiBase(): string {
   if (
     typeof window !== 'undefined' &&
     !isElectronEnvironment() &&
+    !isCapacitorEnvironment() &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1' &&
     window.location.port !== '3000'
   ) {
     return window.location.origin;
@@ -70,6 +76,9 @@ export function isCloudApiActive(): boolean {
   }
   if (typeof window === 'undefined') return false;
   const conn = useConnectionModeStore.getState();
+  if (isCapacitorEnvironment()) {
+    return conn.isOnline && getActiveAndroidTransport() === 'cloud';
+  }
   if (conn.mode === 'local' || !conn.isOnline) {
     return false;
   }
@@ -84,6 +93,11 @@ export function isCloudApiActive(): boolean {
 
 function getLocalApiBaseUrl(): string {
   if (typeof window === 'undefined') return '/api';
+  if (isCapacitorEnvironment()) {
+    const gatewayUrl = getCachedLanGatewayUrl();
+    if (gatewayUrl) return `${gatewayUrl}/api`;
+    return CLOUD_API_BASE;
+  }
   return `${window.location.origin}/api`;
 }
 
@@ -265,6 +279,42 @@ api.interceptors.response.use(
           conn.setSyncStats({ pendingOutboxCount: conn.pendingOutboxCount + 1 });
         } catch {
           // Local outbox enqueue best-effort
+        }
+      } else if (isCapacitorEnvironment() && isMutation && !url.includes('/auth/') && !url.startsWith('/system/')) {
+        try {
+          const parsedBody =
+            typeof err?.config?.data === 'string'
+              ? JSON.parse(err.config.data)
+              : err?.config?.data;
+          const idempotencyKey =
+            err?.config?.headers?.['Idempotency-Key'] ||
+            err?.config?.headers?.['idempotency-key'] ||
+            undefined;
+          let orgId = 'unknown';
+          try {
+            const tenantRaw = localStorage.getItem('tenant');
+            if (tenantRaw) orgId = String(JSON.parse(tenantRaw)?.id || 'unknown');
+          } catch {}
+          const branchId = localStorage.getItem('selected_branch_id') || 'default';
+          const deviceInfo = await getAndroidDeviceInfo().catch(() => null);
+          const terminalId = deviceInfo?.deviceId || 'android-terminal';
+          const entityType = url.includes('/payments') ? 'payment' : url.includes('/tables') ? 'table' : 'order';
+          const entityId = String(parsedBody?.id || parsedBody?.order_id || `${entityType}-${Date.now()}`);
+          await enqueueOutboxInTransaction({
+            organizationId: orgId,
+            branchId,
+            terminalId,
+            eventType: `${entityType}.mutation`,
+            entityType,
+            entityId,
+            method: method.toUpperCase(),
+            path: url,
+            payload: parsedBody ?? {},
+            ...(idempotencyKey ? { idempotencyKey: String(idempotencyKey) } : {}),
+          });
+          await refreshAndroidOutboxStats();
+        } catch {
+          // Android SQLite outbox enqueue best-effort
         }
       }
     }

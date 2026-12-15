@@ -1280,16 +1280,16 @@ export default function POSPage() {
           />
         </div>
 
-        {/* Desktop Cart — always open, hidden on mobile */}
-        <div className="hidden md:flex md:w-[300px] xl:w-[340px] md:shrink-0 h-full min-h-0 border-l border-border bg-card">
+        {/* Desktop & Landscape Tablet Cart — always open at lg+ (1024px+), drawer below lg */}
+        <div className="hidden lg:flex lg:w-[300px] xl:w-[340px] lg:shrink-0 h-full min-h-0 border-l border-border bg-card">
           <CartPanel {...cartPanelProps} />
         </div>
       </div>
 
-      {/* Mobile: Floating Cart Button + Bottom Sheet — outside flex container */}
+      {/* Mobile & Portrait Tablet: Floating Cart Button + Bottom Sheet — outside flex container */}
       <Drawer open={mobileCartOpen} onOpenChange={setMobileCartOpen}>
         <DrawerTrigger asChild>
-          <button className="touch-target fixed bottom-5 end-5 z-40 w-14 h-14 bg-brand text-white rounded-full shadow-lg hover:bg-brand-hover active:bg-brand-hover transition-colors md:hidden" aria-label={t('cart')}>
+          <button className="touch-target fixed bottom-20 md:bottom-5 end-5 z-40 w-14 h-14 bg-brand text-white rounded-full shadow-lg hover:bg-brand-hover active:bg-brand-hover transition-colors lg:hidden" aria-label={t('cart')}>
             <ShoppingCart size={22} />
             {itemCount > 0 && (
               <span className="absolute -top-0.5 -end-0.5 bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">

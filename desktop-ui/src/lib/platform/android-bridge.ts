@@ -1,0 +1,116 @@
+import type { AndroidDeviceInfo, HardwareCapabilities } from './types';
+
+interface SqliteStatement {
+  sql: string;
+  params?: unknown[];
+}
+
+interface OrderItUpNativePluginApi {
+  getDeviceInfo(): Promise<AndroidDeviceInfo>;
+  getHardwareCapabilities(): Promise<HardwareCapabilities>;
+  sqliteExec(opts: { sql: string; params?: unknown[] }): Promise<{ success: boolean }>;
+  sqliteQuery<T = Record<string, unknown>>(opts: { sql: string; params?: unknown[] }): Promise<{ rows: T[] }>;
+  sqliteTransaction(opts: { statements: SqliteStatement[] }): Promise<{ success: boolean; count: number }>;
+  secureSet(opts: { key: string; value: string }): Promise<{ success: boolean }>;
+  secureGet(opts: { key: string }): Promise<{ value: string | null }>;
+  secureRemove(opts: { key: string }): Promise<{ success: boolean }>;
+  printEscPosTcp(opts: { host: string; port?: number; data: string; timeoutMs?: number }): Promise<{ success: boolean }>;
+  listBluetoothPrinters(): Promise<{ devices: Array<{ name: string; address: string }> }>;
+  printEscPosBluetooth(opts: { address: string; data: string }): Promise<{ success: boolean }>;
+}
+
+interface CapacitorPluginsMap {
+  OrderItUpNative?: OrderItUpNativePluginApi;
+  App?: {
+    addListener(event: 'backButton', cb: (data: { canGoBack: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
+    addListener(event: 'appStateChange', cb: (state: { isActive: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
+    minimizeApp(): Promise<void>;
+  };
+  Network?: {
+    getStatus(): Promise<{ connected: boolean; connectionType: string }>;
+    addListener(
+      event: 'networkStatusChange',
+      cb: (status: { connected: boolean; connectionType: string }) => void,
+    ): Promise<{ remove: () => Promise<void> }>;
+  };
+  StatusBar?: {
+    setBackgroundColor(opts: { color: string }): Promise<void>;
+    setStyle(opts: { style: 'DARK' | 'LIGHT' | 'DEFAULT' }): Promise<void>;
+  };
+  SplashScreen?: {
+    hide(): Promise<void>;
+  };
+}
+
+function getCapacitorPlugins(): CapacitorPluginsMap {
+  if (typeof window === 'undefined') return {};
+  return ((window as unknown as { Capacitor?: { Plugins?: CapacitorPluginsMap } }).Capacitor?.Plugins) || {};
+}
+
+export function getNativePlugin(): OrderItUpNativePluginApi | null {
+  return getCapacitorPlugins().OrderItUpNative || null;
+}
+
+export function getCapacitorAppPlugin() {
+  return getCapacitorPlugins().App || null;
+}
+
+export function getCapacitorNetworkPlugin() {
+  return getCapacitorPlugins().Network || null;
+}
+
+export async function getAndroidDeviceInfo(): Promise<AndroidDeviceInfo | null> {
+  const native = getNativePlugin();
+  if (!native) return null;
+  return native.getDeviceInfo();
+}
+
+export async function getAndroidHardwareCapabilities(): Promise<HardwareCapabilities> {
+  const native = getNativePlugin();
+  if (!native) {
+    return {
+      camera: false,
+      bluetooth: false,
+      bluetoothPermissionGranted: false,
+      usbHost: false,
+      networkPrinter: false,
+      sqlite: false,
+      secureStorage: false,
+    };
+  }
+  return native.getHardwareCapabilities();
+}
+
+export async function secureStorageSet(key: string, value: string): Promise<void> {
+  const native = getNativePlugin();
+  if (native) {
+    await native.secureSet({ key, value });
+    return;
+  }
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(key, value);
+  }
+}
+
+export async function secureStorageGet(key: string): Promise<string | null> {
+  const native = getNativePlugin();
+  if (native) {
+    const res = await native.secureGet({ key });
+    return res?.value ?? null;
+  }
+  if (typeof window !== 'undefined') {
+    return localStorage.getItem(key);
+  }
+  return null;
+}
+
+export async function secureStorageRemove(key: string): Promise<void> {
+  const native = getNativePlugin();
+  if (native) {
+    await native.secureRemove({ key });
+    return;
+  }
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem(key);
+  }
+}

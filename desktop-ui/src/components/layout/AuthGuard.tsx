@@ -19,10 +19,7 @@ export function getLandingPage(): string {
   }
 
   if (isCapacitorEnvironment()) {
-    // Waiters and hosts land on tables; cashiers, owners and managers land on POS.
-    const role = String((storedUser as { role?: string } | null)?.role || '').toLowerCase();
-    if (['server', 'waiter', 'host'].includes(role)) return '/tables';
-    return '/pos';
+    return getRoleDefaultRoute(storedUser, false);
   }
 
   if (storedUser) return getRoleDefaultRoute(storedUser, isElectron);

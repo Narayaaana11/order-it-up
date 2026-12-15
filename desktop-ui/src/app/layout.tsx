@@ -7,6 +7,7 @@ import { HtmlLangSync } from "@/components/layout/HtmlLangSync";
 import { ThemeSync } from "@/components/layout/ThemeSync";
 import { DirectionalToaster } from "@/components/layout/DirectionalToaster";
 import DesktopDragSurface from "@/components/layout/DesktopDragSurface";
+import CapacitorShellBridge from "@/components/layout/CapacitorShellBridge";
 import { I18nProvider } from "@/components/providers/I18nProvider";
 
 const geistSans = Geist({
@@ -74,6 +75,7 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <I18nProvider>
+          <CapacitorShellBridge />
           <DesktopDragSurface />
           <MenuActionHandler />
           <HtmlLangSync />

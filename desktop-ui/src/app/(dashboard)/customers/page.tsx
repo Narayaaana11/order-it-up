@@ -149,7 +149,7 @@ export default function CustomersPage() {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <div className="flex items-center gap-4">
           <h1 className="text-2xl font-bold text-foreground">{tNav('customers')}</h1>
           {filter === 'invalid_phones' && (
@@ -161,7 +161,7 @@ export default function CustomersPage() {
             </span>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setShowGiftCards(true)}>
             <CreditCard size={16} className="me-1" /> Gift Cards
           </Button>
@@ -188,7 +188,7 @@ export default function CustomersPage() {
         )}
       </div>
 
-      <div className="bg-card rounded-xl border border-border overflow-hidden">
+      <div className="bg-card rounded-xl border border-border overflow-x-auto">
         <table className="w-full">
           <thead className="bg-muted">
             <tr>

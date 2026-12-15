@@ -44,7 +44,7 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
   const isRestaurant = (currentTenant?.business_type ?? 'restaurant') === 'restaurant';
 
   return (
-    <div className="flex items-center gap-3 border-b bg-card shrink-0 px-4 py-2.5 shadow-sm z-10 relative">
+    <div className="flex flex-wrap items-center gap-2 md:gap-3 border-b bg-card shrink-0 px-3 md:px-4 py-2 shadow-sm z-10 relative">
       
       {/* Order Types */}
       <div className="flex gap-1 bg-muted/60 p-1 rounded-xl shrink-0">
@@ -59,7 +59,7 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
                 key={type}
                 onClick={() => cart.setOrderType(type)}
                 className={cn(
-                  "touch-target flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium transition-all",
+                  "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-medium transition-all",
                   isActive
                     ? "bg-background text-brand shadow-sm"
                     : "text-muted-foreground hover:text-foreground hover:bg-background/50"
@@ -73,7 +73,7 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
       </div>
 
       {/* Search */}
-      <div className="relative flex-1 max-w-sm ms-auto">
+      <div className="relative flex-1 min-w-[140px] max-w-sm">
         <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
         <input
           type="text"
@@ -87,11 +87,11 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
         />
       </div>
 
-      <div className="w-48 shrink-0">
+      <div className="w-full sm:w-64 lg:w-72 shrink-0">
         <CustomerSearch variant="topbar" />
       </div>
 
-      <div className="shrink-0 flex items-center gap-1.5">
+      <div className="shrink-0 flex flex-wrap items-center gap-1.5 ms-auto">
         <button type="button" onClick={() => setShowDrawer(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Cash Drawer & Shift">
           <Vault size={15} />
         </button>

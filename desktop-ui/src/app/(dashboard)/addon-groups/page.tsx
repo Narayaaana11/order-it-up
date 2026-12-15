@@ -200,7 +200,7 @@ export default function AddonGroupsPage() {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <h1 className="text-2xl font-bold text-foreground">{t('title')}</h1>
         <Button onClick={() => { resetForm(); setShowForm(true); }}>
           <Plus size={16} className="me-1" /> {t('addGroup')}

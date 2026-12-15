@@ -94,7 +94,7 @@ export default function TitleBar() {
         <div className="oiu-title-bar__interactive flo-title-bar__interactive pointer-events-auto flex items-center translate-y-[1.5px]">
           <SidebarTrigger
             aria-label={tNav('toggleSidebar')}
-            className="size-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors hidden md:flex"
+            className="touch-target size-8 md:size-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors flex"
           />
         </div>
 
@@ -106,7 +106,7 @@ export default function TitleBar() {
       </div>
 
       {/* Centered business name and user identity */}
-      <div className="pointer-events-none absolute inset-0 m-auto flex h-fit w-fit flex-col items-center justify-center leading-tight text-center max-w-[min(60vw,32rem)] select-none">
+      <div className="pointer-events-none absolute inset-0 m-auto flex h-fit w-fit flex-col items-center justify-center leading-tight text-center max-w-[calc(100vw-11rem)] md:max-w-[min(60vw,32rem)] select-none">
         <span className="truncate text-xs font-semibold text-foreground max-w-full" title={businessName}>
           {businessName}
         </span>

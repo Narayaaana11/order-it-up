@@ -3,7 +3,8 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { Server, HardDrive, Clock, AlertCircle, CheckCircle, Cloud, WifiOff, RefreshCw, AlertTriangle } from 'lucide-react';
 import { useTranslations } from 'use-intl';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api, { isCapacitorEnvironment, isElectronEnvironment } from '@/lib/api';
+import { refreshAndroidOutboxStats, synchronizeAndroidOutbox } from '@/lib/platform';
 import { useConnectionModeStore, checkCloudReachable, TWO_HOUR_SYNC_MS, CLOUD_RECOVERY_PROBE_MS } from '@/store/connection-mode';
 import UpdateBadge from './UpdateBadge';
 
@@ -29,6 +30,10 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
   }, []);
 
   const refreshSyncStatus = useCallback(async () => {
+    if (isCapacitorEnvironment()) {
+      await refreshAndroidOutboxStats();
+      return;
+    }
     if (!isElectronEnvironment()) return;
     try {
       const { data } = await api.get('/system/sync-status');
@@ -45,6 +50,10 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
 
   const runCloudSync = useCallback(async () => {
     if (syncing) return;
+    if (isCapacitorEnvironment()) {
+      await synchronizeAndroidOutbox();
+      return;
+    }
     const reachable = await checkCloudReachable();
     setOnline(reachable);
     if (!reachable) {
@@ -151,6 +160,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
   }
 
   const hasElectronStatus = mounted && typeof window !== 'undefined' && Boolean(window.electronAPI?.getStatus);
+  const isOfflineCapable = mounted && (hasElectronStatus || isCapacitorEnvironment());
   const displayMode = mounted ? mode : 'cloud';
   const displayOnline = mounted ? isOnline : true;
   const displaySyncState = mounted ? syncState : 'online';
@@ -204,7 +214,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
             : displaySyncState === 'sync_error'
               ? `Sync error (${displayFailedCount} failed): ${displayLastSyncError || 'Will retry automatically'}`
               : displaySyncState === 'offline'
-                ? (hasElectronStatus
+                ? (isOfflineCapable
                     ? `Offline — Local SQLite operations active${displayPendingCount > 0 ? ` (${displayPendingCount} waiting to sync)` : ''}`
                     : 'Cloud connection unavailable — Please reconnect')
                 : `Connected — All changes synchronized${displayLastSyncAt ? ` (Last: ${displayLastSyncAt})` : ''}`

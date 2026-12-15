@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Grid3X3,
   Settings,
+  ChefHat,
 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { useAuthStore } from '@/store/auth';
@@ -18,7 +19,7 @@ import { isElectronEnvironment } from '@/lib/api';
 import { shouldHideInCloud } from '@/lib/cloud-surface';
 import { useIsClient } from '@/hooks/useIsClient';
 
-type NavLabelKey = 'pos' | 'orders' | 'tables' | 'dashboard' | 'settings';
+type NavLabelKey = 'pos' | 'orders' | 'tables' | 'kds' | 'dashboard' | 'settings';
 
 interface NavItem {
   href: string;
@@ -30,8 +31,9 @@ interface NavItem {
 
 const ALL_NAV_ITEMS: readonly NavItem[] = [
   { href: '/pos', labelKey: 'pos', icon: ShoppingCart, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
-  { href: '/orders', labelKey: 'orders', icon: ClipboardList, roles: ROLE_ACCESS.ownerManagerCashier, businessTypes: null },
-  { href: '/tables', labelKey: 'tables', icon: Grid3X3, roles: ROLE_ACCESS.ownerManager, businessTypes: ['restaurant'] },
+  { href: '/orders', labelKey: 'orders', icon: ClipboardList, roles: ROLE_ACCESS.sales, businessTypes: null },
+  { href: '/tables', labelKey: 'tables', icon: Grid3X3, roles: ROLE_ACCESS.sales, businessTypes: ['restaurant'] },
+  { href: '/kds', labelKey: 'kds', icon: ChefHat, roles: ROLE_ACCESS.kitchen, businessTypes: ['restaurant'] },
   { href: '/dashboard', labelKey: 'dashboard', icon: LayoutDashboard, roles: ROLE_ACCESS.owner, businessTypes: null },
   { href: '/settings', labelKey: 'settings', icon: Settings, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
 ];
@@ -55,7 +57,7 @@ export default function BottomNav() {
   });
 
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 flex h-16 items-center justify-around border-t border-border bg-card/95 backdrop-blur-md pb-safe shadow-[0_-1px_12px_rgba(0,0,0,0.08)]">
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 flex min-h-16 items-center justify-around border-t border-border bg-card/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_12px_rgba(0,0,0,0.08)]">
       {navItems.map((item) => {
         const [hrefPath, hrefQuery] = item.href.split('?');
         const isActive = !hrefQuery && (pathname === hrefPath || pathname?.startsWith(hrefPath + '/'));
