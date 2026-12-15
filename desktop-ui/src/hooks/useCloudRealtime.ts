@@ -6,8 +6,14 @@ import { cloudApi, getCloudWsUrl, isCloudApiActive } from '@/lib/api';
 export type CloudRealtimeEventType =
   | 'order.created'
   | 'order.updated'
+  | 'order.cancelled'
+  | 'payment.updated'
+  | 'kds.ticket.created'
   | 'kds.updated'
   | 'table.updated'
+  | 'dashboard.metrics.updated'
+  | 'inventory.updated'
+  | 'inventory.low_stock'
   | 'entitlements.updated'
   | 'ping'
   | 'pong'
@@ -16,10 +22,17 @@ export type CloudRealtimeEventType =
 
 export interface CloudRealtimeEvent {
   type: CloudRealtimeEventType;
+  event?: CloudRealtimeEventType;
+  eventId?: string;
+  seq?: number;
+  version?: number;
   orgId?: string;
+  restaurantId?: string;
   branchId?: string;
   entityId?: string;
   payload?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  latestSeq?: number;
   timestamp?: string;
 }
 
@@ -33,8 +46,54 @@ let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectAttempt = 0;
 let activeBranchId: string | null = null;
 let branchResolvePromise: Promise<string | null> | null = null;
+let lastEventSeq = 0;
+let hasConnectedOnce = false;
+const seenEventIds = new Set<string>();
 const eventListeners = new Set<EventListener>();
 const statusListeners = new Set<StatusListener>();
+
+function trackAndDedupeEvent(event: CloudRealtimeEvent): boolean {
+  if (typeof event.seq === 'number' && event.seq > lastEventSeq) {
+    lastEventSeq = event.seq;
+  }
+  if (event.eventId) {
+    if (seenEventIds.has(event.eventId)) {
+      return false;
+    }
+    seenEventIds.add(event.eventId);
+    if (seenEventIds.size > 250) {
+      const oldest = seenEventIds.values().next().value;
+      if (oldest) seenEventIds.delete(oldest);
+    }
+  }
+  return true;
+}
+
+async function reconcileMissedEvents(branchId: string) {
+  if (!branchId || lastEventSeq <= 0 || eventListeners.size === 0) return;
+  try {
+    const res = await cloudApi.get('/api/realtime/events', {
+      params: { branch_id: branchId, since: lastEventSeq },
+    });
+    const events = (res.data?.events || []) as Array<{ seq?: number; data?: CloudRealtimeEvent | null }>;
+    for (const row of events) {
+      const evt = row?.data;
+      if (!evt) continue;
+      const eventType = evt.event || evt.type;
+      if (!eventType || eventType === 'ping' || eventType === 'pong' || eventType === 'connected') continue;
+      const normalized: CloudRealtimeEvent = {
+        ...evt,
+        type: eventType,
+        seq: typeof row.seq === 'number' ? row.seq : evt.seq,
+      };
+      if (trackAndDedupeEvent(normalized)) {
+        notifyEvent(normalized);
+      }
+    }
+  } catch {
+    // Reconciliation is best-effort; fallback polling handles recovery if offline.
+  }
+}
 
 function notifyStatus(connected: boolean) {
   sharedConnected = connected;
@@ -159,13 +218,18 @@ async function ensureSharedConnection() {
     sharedWs = ws;
 
     ws.onopen = () => {
-      if (sharedWs !== ws) {
+      if (ws !== sharedWs) {
         ws.close();
         return;
       }
+      const isReconnect = hasConnectedOnce;
+      hasConnectedOnce = true;
       reconnectAttempt = 0;
       notifyStatus(true);
       clearTimers();
+      if (isReconnect) {
+        void reconcileMissedEvents(branchId);
+      }
       heartbeatTimer = setInterval(() => {
         if (sharedWs?.readyState === WebSocket.OPEN) {
           try {
@@ -180,8 +244,17 @@ async function ensureSharedConnection() {
     ws.onmessage = (msg) => {
       try {
         const parsed = JSON.parse(msg.data) as CloudRealtimeEvent;
-        if (parsed && parsed.type && parsed.type !== 'pong' && parsed.type !== 'ping') {
-          notifyEvent(parsed);
+        const eventType = parsed?.event || parsed?.type;
+        if (!parsed || !eventType || eventType === 'pong' || eventType === 'ping') return;
+        if (eventType === 'connected') {
+          if (typeof parsed.latestSeq === 'number' && lastEventSeq === 0) {
+            lastEventSeq = parsed.latestSeq;
+          }
+          return;
+        }
+        const normalized: CloudRealtimeEvent = { ...parsed, type: eventType };
+        if (trackAndDedupeEvent(normalized)) {
+          notifyEvent(normalized);
         }
       } catch {
         // Ignore malformed messages
@@ -194,7 +267,8 @@ async function ensureSharedConnection() {
       clearTimers();
       notifyStatus(false);
       if (eventListeners.size > 0 && isCloudApiActive()) {
-        const delay = Math.min(1000 * Math.pow(2, reconnectAttempt++), 30000);
+        const jitter = Math.floor(Math.random() * 400);
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttempt++), 30000) + jitter;
         reconnectTimer = setTimeout(() => {
           void ensureSharedConnection();
         }, delay);
@@ -230,7 +304,7 @@ export function useCloudRealtime({
   types,
   onEvent,
 }: UseCloudRealtimeOptions): { connected: boolean } {
-  const [connected, setConnected] = useState<boolean>(() => sharedConnected);
+  const [connected, setConnected] = useState<boolean>(false);
   const onEventRef = useRef(onEvent);
   const typesRef = useRef(types);
 
@@ -249,7 +323,8 @@ export function useCloudRealtime({
 
     const handleEvent: EventListener = (event) => {
       const allowed = typesRef.current;
-      if (allowed && allowed.length > 0 && !allowed.includes(event.type)) {
+      const eventType = event.event || event.type;
+      if (allowed && allowed.length > 0 && !allowed.includes(eventType)) {
         return;
       }
       onEventRef.current(event);

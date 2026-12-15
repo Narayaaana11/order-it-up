@@ -14,6 +14,8 @@ import {
 } from '../rbac';
 import { loadProductAddonGroups } from './addons';
 import { dispatchBranchEvent } from '../durable-objects/realtime-hub';
+import { invalidateReportCache } from '../edge-cache';
+import { enqueueBackgroundJob } from '../services/background-jobs';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -863,6 +865,19 @@ export async function handleCreateOrder(
     branchId,
     entityId: orderId,
     payload: { order_number: orderNumber, kitchen_ticket_id: ticketId, table_id: tableId || null },
+  });
+  const invalidateReports = invalidateReportCache(env, orgId);
+  if (ctx?.waitUntil) {
+    ctx.waitUntil(invalidateReports);
+  } else {
+    await invalidateReports;
+  }
+  await enqueueBackgroundJob(env, ctx, {
+    organizationId: orgId,
+    branchId,
+    jobType: 'analytics.rollup',
+    idempotencyKey: `order_created:${orderId}`,
+    payload: { orderId, orderNumber, grandTotal },
   });
 
   return Response.json(

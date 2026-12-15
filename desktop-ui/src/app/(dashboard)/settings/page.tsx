@@ -17,7 +17,7 @@ import { Settings, Building2, CreditCard, Monitor, Users, Gift, Printer, Share2,
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { COUNTRIES, getCountryByCode, getLocalizedCountryName, sortCountriesByLocalizedName, type CurrencyDisplay, type DigitMode, type CalendarMode } from '@/lib/countries';
@@ -497,6 +497,7 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
+    if (isCloudApiActive()) return;
     api.get('/db-tools/master-pin/status')
       .then(({ data }) => setMasterPinStatus(data))
       .catch(() => {
@@ -840,6 +841,7 @@ export default function SettingsPage() {
   const [revflo, setRevflo] = useState<MoreApp | null>(null);
 
   useEffect(() => {
+    if (isCloudApiActive()) return;
     api.get('/more-apps/revflo').then((res) => {
       setRevflo(res.data.app || null);
     }).catch(() => {
@@ -1648,6 +1650,179 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
+    if (isCloudApiActive()) {
+      setDetectingPrinters(false);
+      setKdsInfoLoading(false);
+      api.get('/settings/bundle').then(({ data: bundle }) => {
+        if (!bundle) return;
+        setHwPrinters(bundle.printers || []);
+        setStations(bundle.kitchen_stations || []);
+        setStationCategories(bundle.categories || []);
+        setStationStaff(bundle.staff || []);
+
+        const loy = bundle.loyalty || {};
+        setLoyaltyEnabled(!!loy.loyalty_enabled);
+        setSavedLoyaltyEnabled(!!loy.loyalty_enabled);
+        setGlobalCashbackPercent(String(loy.global_cashback_percent ?? 0));
+        setSavedGlobalCashbackPercent(String(loy.global_cashback_percent ?? 0));
+
+        const disc = bundle.discount || {};
+        if (disc.discount_max_percentage !== undefined) {
+          const val = normalizeDiscountPercentage(disc.discount_max_percentage);
+          setDiscountMaxPct(val);
+          setSavedDiscountMaxPct(val);
+        }
+        if (disc.discount_max_amount !== undefined) {
+          const val = normalizeDiscountAmount(disc.discount_max_amount);
+          setDiscountMaxAmount(val);
+          setSavedDiscountMaxAmount(val);
+        }
+        if (disc.discount_mode) { setDiscountMode(disc.discount_mode); setSavedDiscountMode(disc.discount_mode); }
+        if (disc.discount_requires_approval !== undefined) {
+          setDiscountRequiresApproval(!!disc.discount_requires_approval);
+          setSavedDiscountRequiresApproval(!!disc.discount_requires_approval);
+        }
+
+        const kv = bundle.settings || {};
+        setTelemetryEnabled(kv.telemetry_enabled === 'true');
+        setDiagnosticsConsent(kv.diagnostics_consent !== 'false');
+
+        const kdsEn = typeof bundle.kds_enabled === 'boolean' ? bundle.kds_enabled : kv.kds_enabled !== 'false';
+        setKdsEnabledSetting(kdsEn);
+        posSettings.setKdsEnabled(kdsEn);
+        setServerAppEnabledSetting(kv.server_app_enabled !== 'false');
+        const kotEn = kv.kot_printing_enabled !== 'false';
+        setKotPrintingEnabledSetting(kotEn);
+        posSettings.setKotPrintingEnabled(kotEn);
+
+        const trimDec = kv.printer_trim_decimals === 'true';
+        posSettings.setPrinterTrimDecimals(trimDec);
+        const pulseEn = kv.cash_drawer_pulse_enabled === 'true';
+        let pulseMethods: string[] = ['cash', 'card'];
+        try {
+          const parsed = JSON.parse(kv.cash_drawer_pulse_methods || '[]');
+          if (Array.isArray(parsed)) {
+            const valid = parsed.filter((m: unknown): m is string => typeof m === 'string');
+            pulseMethods = parsed.length > 0 && valid.length === 0 ? ['cash', 'card'] : valid;
+          }
+        } catch { /* keep default */ }
+
+        const billLang = parseStoredReceiptLanguagePolicy(kv.bill_language_policy);
+        if (billLang) posSettings.setBillLanguagePolicy(billLang);
+        const kotLang = parseStoredKotLanguagePolicy(kv.kot_language_policy);
+        if (kotLang) posSettings.setKotLanguagePolicy(kotLang);
+        const zLang = parseStoredReceiptLanguagePolicy(kv.z_report_language_policy);
+        setZReportLanguagePolicyLoaded(true);
+
+        const d = bundle.business || {};
+        const loadedBiz: BusinessForm = {
+          businessName: d.business_name || '',
+          countryCode: d.country || '',
+          timezone: d.timezone || '',
+          currency: d.currency || '',
+          billingType: d.billing_type === 'prepaid' ? 'prepaid' : 'postpaid',
+          tablesRequired: typeof d.tables_required === 'boolean' ? d.tables_required : true,
+          taxRegistered: d.tax_registered === 'true' || d.tax_registered === true || d.tax_registered === 1,
+          taxRegistrationNumber: d.tax_registration_number || '',
+          businessAddress: d.business_address || '',
+          businessPhone: d.business_phone || '',
+          instagramHandle: d.instagram_handle || '',
+          currencyDisplay: d.currency_display === 'toman' ? 'toman' : d.currency_display === 'toman_short' ? 'toman_short' : 'rial',
+          numberDigits: d.number_digits === 'latin' ? 'latin' : 'locale',
+          calendar: d.calendar === 'persian' ? 'persian' : d.calendar === 'gregorian' ? 'gregorian' : 'locale',
+        };
+        setSavedBusiness(loadedBiz);
+        setForm(loadedBiz);
+        setTaxIdFormat(d.tax_id_format || null);
+        setTaxIdFormatCountryCode(loadedBiz.countryCode);
+        posSettings.setBillingType(d.billing_type === 'prepaid' ? 'prepaid' : 'postpaid');
+        posSettings.setTablesRequired(typeof d.tables_required === 'boolean' ? d.tables_required : true);
+        if (d.tax_registration_number) posSettings.setBillTaxRegistrationNumber(d.tax_registration_number);
+        if (d.business_address) posSettings.setBillAddress(d.business_address);
+        if (d.business_phone) posSettings.setBillPhone(d.business_phone);
+
+        const billDisplay = {
+          billShowName: d.bill_show_name !== false,
+          billShowAddress: d.bill_show_address !== false,
+          billShowPhone: d.bill_show_phone !== false,
+          billShowTaxId: d.bill_show_tax_id === true,
+          billShowTaxBreakdown: d.bill_show_tax_breakdown !== false,
+          billShowCustomerName: d.bill_show_customer_name !== false,
+          billShowCustomerPhone: d.bill_show_customer_phone !== false,
+          billShowTableNumber: d.bill_show_table_number !== false,
+        };
+        posSettings.setBillShowName(billDisplay.billShowName);
+        posSettings.setBillShowAddress(billDisplay.billShowAddress);
+        posSettings.setBillShowPhone(billDisplay.billShowPhone);
+        posSettings.setBillShowTaxId(billDisplay.billShowTaxId);
+        posSettings.setBillShowTaxBreakdown(billDisplay.billShowTaxBreakdown);
+        posSettings.setBillShowCustomerName(billDisplay.billShowCustomerName);
+        posSettings.setBillShowCustomerPhone(billDisplay.billShowCustomerPhone);
+        posSettings.setBillShowTableNumber(billDisplay.billShowTableNumber);
+
+        const printingPatch = {
+          printerTrimDecimals: trimDec,
+          cashDrawerPulseEnabled: pulseEn,
+          cashDrawerPulseMethods: pulseMethods,
+          ...(billLang ? {
+            receiptPrimaryLanguage: billLang.primary.mode === 'fixed' ? billLang.primary.language : 'inherit',
+            receiptSecondLanguage: billLang.additional[0] ?? 'none',
+          } : {}),
+          ...(kotLang ? {
+            kotLanguage: kotLang.primary.mode === 'fixed' ? kotLang.primary.language : 'inherit',
+          } : {}),
+          ...(zLang ? {
+            zReportPrimaryLanguage: zLang.primary.mode === 'fixed' ? zLang.primary.language : 'inherit',
+            zReportSecondLanguage: zLang.additional[0] ?? 'none',
+          } : {}),
+          ...billDisplay,
+        };
+        setPrintingForm((p) => ({ ...p, ...printingPatch }));
+        setSavedPrinting((p) => ({ ...p, ...printingPatch }));
+
+        const ord = bundle.order_numbering || {};
+        const loadedOrd: OrderNumberForm = {
+          prefix: ord.order_number_prefix == null ? 'ORD' : sanitizeStoredNumberPrefix(ord.order_number_prefix),
+          includeDate: ord.order_number_include_date !== false,
+          resetDaily: ord.order_number_reset_daily !== false,
+          invoicePrefix: ord.invoice_number_prefix == null ? 'INV' : sanitizeStoredNumberPrefix(ord.invoice_number_prefix),
+          invoiceIncludePeriod: ord.invoice_number_include_period !== false,
+          invoiceResetPeriod: (ord.invoice_number_reset_period || 'daily') as InvoiceResetPeriod,
+          invoiceFinancialYearStartMonth: Number(ord.invoice_financial_year_start_month) || 4,
+          invoiceFinancialYearStartDay: Number(ord.invoice_financial_year_start_day) || 1,
+        };
+        setOrderNumberForm(loadedOrd);
+        setSavedOrderNumberForm(loadedOrd);
+
+        const cld = bundle.cloud || {};
+        const cldSettings = {
+          cloud_api_key: cld.cloud_api_key || '',
+          cloud_store_id: cld.cloud_store_id || '',
+          cloud_sync_enabled: !!cld.cloud_sync_enabled,
+          cloud_orders_enabled: !!cld.cloud_orders_enabled,
+          cloud_last_sync: cld.cloud_last_sync || null,
+          cloud_catalog_last_sync: cld.cloud_catalog_last_sync || null,
+        };
+        setCloudSettings(cldSettings);
+        setSavedCloudSettings(cldSettings);
+        setCloudStatus({
+          cloud_registration_status: cld.cloud_registration_status || 'unregistered',
+          cloud_services_disabled_by_user: !!cld.cloud_services_disabled_by_user,
+          cloud_connected: !!cld.cloud_connected,
+          cloud_relay_mode: cld.cloud_relay_mode || 'disconnected',
+          cloud_last_heartbeat: cld.cloud_last_heartbeat || null,
+          cloud_last_error: cld.cloud_last_error || null,
+          cloud_catalog_sync_error: cld.cloud_catalog_sync_error || null,
+          cloud_qr_sync_error: cld.cloud_qr_sync_error || null,
+          cloud_deletion_status: cld.cloud_deletion_status || '',
+          cloud_terminal_connected: !!cld.cloud_terminal_connected,
+          cloud_terminal_branch_name: cld.cloud_terminal_branch_name || null,
+        });
+        setPairingUnavailable(cld.cloud_registration_status !== 'registered');
+      }).catch(() => {});
+      return;
+    }
+
     fetchPrinters();
     // Inlined rather than calling fetchDetectedPrinters() (used by the manual "refresh"
     // button too) â€” detectingPrinters already starts true for this initial detection.

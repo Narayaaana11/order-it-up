@@ -1,11 +1,12 @@
 import { Env } from './pairing';
-import { UserMembership } from '../rbac';
+import { UserMembership, getAuthorizedBranchIds } from '../rbac';
 import { broadcastBranchEvent } from '../durable-objects/realtime-hub';
 import {
   SETTINGS_CACHE_TTL_SECONDS,
   cloudSettingsCacheKey,
   getCachedJson,
   invalidateOrgAccessCache,
+  invalidateReportCache,
   invalidateSettingsCache,
   putCachedJson,
 } from '../edge-cache';
@@ -934,6 +935,15 @@ export async function handlePosParityRequest(
   }
   if (path === '/api/kitchen/orders' && method === 'GET') {
     const url = new URL(request.url);
+    const requestedBranchId = url.searchParams.get('branch_id');
+    const branchIds = await getAuthorizedBranchIds(env.DB, orgId, memberships, requestedBranchId);
+    if (requestedBranchId && branchIds.length === 0) {
+      return Response.json({ error: 'Forbidden: branch access denied' }, { status: 403 });
+    }
+    if (branchIds.length === 0) {
+      return Response.json({ orders: [], counts: { pending: 0, preparing: 0, ready: 0, served: 0 } });
+    }
+    const branchPlaceholders = branchIds.map(() => '?').join(',');
     const rawStatus = url.searchParams.get('status') || 'pending,preparing,ready,served';
     const allowedStatuses = new Set(['pending', 'preparing', 'ready', 'served', 'voided']);
     const statuses = rawStatus
@@ -946,11 +956,11 @@ export async function handlePosParityRequest(
       `SELECT id, order_number, order_type, table_id, table_number, customer_name, customer_phone,
               status, kitchen_status, subtotal, tax_total, grand_total, ordered_at, updated_at
        FROM synced_orders
-       WHERE organization_id = ? AND status != 'cancelled' AND COALESCE(kitchen_status, 'pending') IN (${placeholders})
+       WHERE organization_id = ? AND branch_id IN (${branchPlaceholders}) AND status != 'cancelled' AND COALESCE(kitchen_status, 'pending') IN (${placeholders})
        ORDER BY ordered_at DESC
        LIMIT 100`
     )
-      .bind(orgId, ...statusList)
+      .bind(orgId, ...branchIds, ...statusList)
       .all<Record<string, unknown>>();
     const rawOrders = orderRows.results || [];
     const itemsByOrder = new Map<string, Record<string, unknown>[]>();
@@ -1059,13 +1069,16 @@ export async function handlePosParityRequest(
       env.DB.prepare(`UPDATE synced_orders SET kitchen_status = ?, updated_at = ? WHERE id = ?`).bind(orderKitchenStatus, now, item.order_id),
       env.DB.prepare(`UPDATE kitchen_tickets SET status = ?, updated_at = ? WHERE order_id = ?`).bind(ticketStatus, now, item.order_id),
     ]);
-    await broadcastBranchEvent(env, {
-      type: 'kds.updated',
-      orgId,
-      branchId: item.branch_id,
-      entityId: item.order_id,
-      payload: { item_id: itemId, status: nextStatus, order_kitchen_status: orderKitchenStatus },
-    });
+    await Promise.all([
+      broadcastBranchEvent(env, {
+        type: 'kds.updated',
+        orgId,
+        branchId: item.branch_id,
+        entityId: item.order_id,
+        payload: { item_id: itemId, status: nextStatus, order_kitchen_status: orderKitchenStatus },
+      }),
+      invalidateReportCache(env, orgId),
+    ]);
     return Response.json({ ok: true, id: itemId, status: nextStatus, order_kitchen_status: orderKitchenStatus });
   }
   if (path === '/api/kitchen-stations') {

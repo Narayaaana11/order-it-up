@@ -66,12 +66,18 @@ import { handlePosParityRequest, handleAggregatorWebhook } from './routes/pos-pa
 import { runScheduledTiering } from './services/archive-tiering';
 import { RealtimeHub } from './durable-objects/realtime-hub';
 import { seedDemoUsersAndWorkspace } from './demo-seed';
+import { processDueBackgroundJobs } from './services/background-jobs';
 import {
   AUTH_CACHE_TTL_SECONDS,
+  BOOTSTRAP_CACHE_TTL_SECONDS,
   getCachedJson,
   orgAccessCacheKey,
+  posBootstrapCacheKey,
   putCachedJson,
+  SETTINGS_CACHE_TTL_SECONDS,
+  settingsBundleCacheKey,
   userMembershipsCacheKey,
+  withInFlightDedup,
 } from './edge-cache';
 
 export { RealtimeHub };
@@ -197,6 +203,8 @@ async function handleReadiness(env: Env): Promise<Response> {
 
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+    const startMs = Date.now();
+    const requestId = request.headers.get('X-Request-Id') || crypto.randomUUID();
     const url = new URL(request.url);
     const method = request.method;
 
@@ -210,10 +218,24 @@ export default {
       if (response.status === 101) {
         return response;
       }
-      // Attach CORS
+      const durationMs = Date.now() - startMs;
+      // Attach CORS & observability headers
       const headers = new Headers(response.headers);
       for (const [key, val] of Object.entries(corsHeaders(request, env))) {
         headers.set(key, val);
+      }
+      headers.set('X-Request-Id', requestId);
+      headers.set('Server-Timing', `worker;dur=${durationMs}`);
+      if (durationMs > 800) {
+        console.log(JSON.stringify({
+          level: 'warn',
+          event: 'slow_request',
+          requestId,
+          method,
+          path: url.pathname,
+          status: response.status,
+          durationMs,
+        }));
       }
       if (url.pathname === '/api/pilot-requests' ||
           url.pathname.startsWith('/api/platform-admin/') ||
@@ -229,10 +251,17 @@ export default {
         headers,
       });
     } catch (err: any) {
-      console.error('Unhandled worker error:', err);
+      console.error(JSON.stringify({
+        level: 'error',
+        event: 'unhandled_worker_error',
+        requestId,
+        method,
+        path: url.pathname,
+        message: String(err?.message || err),
+      }));
       return Response.json(
-        { error: 'Internal Server Error' },
-        { status: 500, headers: corsHeaders(request, env) }
+        { error: 'Internal Server Error', requestId },
+        { status: 500, headers: { ...corsHeaders(request, env), 'X-Request-Id': requestId } }
       );
     }
   },
@@ -246,6 +275,7 @@ export default {
       Promise.all([
         purgeExpiredPilotRequests(env),
         runScheduledTiering(env),
+        processDueBackgroundJobs(env, 25),
       ])
         .then(() => pingCron())
         .catch(async (error) => {
@@ -409,10 +439,23 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
       }
     }
 
-    // Update last_login_at
+    // Update last_login_at and warm KV caches non-blockingly
     const nowIso = new Date().toISOString();
-    await env.DB.prepare('UPDATE cloud_users SET last_login_at = ? WHERE id = ?')
-      .bind(nowIso, user.id).run();
+    const postLoginWork = Promise.all([
+      env.DB.prepare('UPDATE cloud_users SET last_login_at = ? WHERE id = ?')
+        .bind(nowIso, user.id).run().catch(() => {}),
+      getUserMemberships(env.DB, user.organization_id, user.id)
+        .then((m) => putCachedJson(env, userMembershipsCacheKey(user.organization_id, user.id), m, AUTH_CACHE_TTL_SECONDS))
+        .catch(() => {}),
+      resolveOrganizationAccess(env.DB, user.organization_id)
+        .then((a) => putCachedJson(env, orgAccessCacheKey(user.organization_id), a, AUTH_CACHE_TTL_SECONDS))
+        .catch(() => {}),
+    ]);
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(postLoginWork);
+    } else {
+      await postLoginWork;
+    }
 
     // Generate JWT (7 days expiration)
     const exp = Math.floor(Date.now() / 1000) + (7 * 86400);
@@ -634,7 +677,9 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     }
     const stub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(`${orgId}:${branchId}`));
     if (path === '/api/realtime/events') {
-      return stub.fetch('https://realtime-hub.internal/events', { method: 'GET' });
+      const since = url.searchParams.get('since') || '';
+      const targetUrl = since ? `https://realtime-hub.internal/events?since=${encodeURIComponent(since)}` : 'https://realtime-hub.internal/events';
+      return stub.fetch(targetUrl, { method: 'GET' });
     }
     return stub.fetch(request);
   }
@@ -690,28 +735,169 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
   const menuCsvResponse = await handleMenuCsvRequest(request, env, path, method, claims, memberships);
   if (menuCsvResponse) return menuCsvResponse;
 
-  if (path === '/api/pos/bootstrap' && method === 'GET') {
-    const [businessRes, settingsRes, categoriesRes, productsRes, tablesRes] = await Promise.all([
-      handlePosParityRequest(request, env, '/api/settings/business', 'GET', claims, memberships),
-      handlePosParityRequest(request, env, '/api/settings', 'GET', claims, memberships),
-      handleCatalogAdminRequest(request, env, '/api/categories', 'GET', claims, memberships),
-      handleCatalogAdminRequest(request, env, '/api/products', 'GET', claims, memberships),
-      handleListTables(request, env, claims, url, memberships),
+  if (path === '/api/app/bootstrap' && method === 'GET') {
+    const [businessRes, kdsEnabledRes, whatsappRes, themeRes, cloudAccRes, cloudRes] = await Promise.all([
+      handlePosParityRequest(request, env, '/api/settings/business', 'GET', claims, memberships).catch(() => null),
+      handlePosParityRequest(request, env, '/api/settings/kds_enabled', 'GET', claims, memberships).catch(() => null),
+      handlePosParityRequest(request, env, '/api/whatsapp/status', 'GET', claims, memberships).catch(() => null),
+      handlePosParityRequest(request, env, '/api/settings/theme_mode', 'GET', claims, memberships).catch(() => null),
+      handlePosParityRequest(request, env, '/api/settings/cloud/account', 'GET', claims, memberships).catch(() => null),
+      handlePosParityRequest(request, env, '/api/settings/cloud', 'GET', claims, memberships).catch(() => null),
     ]);
-    const [businessData, settingsData, categoriesData, productsData, tablesData] = await Promise.all([
-      businessRes ? businessRes.json() : Promise.resolve({}),
-      settingsRes ? settingsRes.json() : Promise.resolve({ settings: {} }),
-      categoriesRes ? categoriesRes.json() : Promise.resolve({ categories: [] }),
-      productsRes ? productsRes.json() : Promise.resolve({ products: [] }),
-      tablesRes.ok ? tablesRes.json() : Promise.resolve({ tables: [] }),
+    const [business, kdsEnabled, whatsapp, themeMode, cloudAccount, cloud] = await Promise.all([
+      businessRes ? businessRes.json().catch(() => ({})) : Promise.resolve({}),
+      kdsEnabledRes ? kdsEnabledRes.json().catch(() => ({})) : Promise.resolve({}),
+      whatsappRes ? whatsappRes.json().catch(() => ({})) : Promise.resolve({}),
+      themeRes ? themeRes.json().catch(() => ({})) : Promise.resolve({}),
+      cloudAccRes ? cloudAccRes.json().catch(() => ({})) : Promise.resolve({}),
+      cloudRes ? cloudRes.json().catch(() => ({})) : Promise.resolve({}),
     ]);
     return Response.json({
-      business: businessData,
-      settings: (settingsData as any)?.settings || {},
-      categories: (categoriesData as any)?.categories || [],
-      products: (productsData as any)?.products || [],
-      tables: (tablesData as any)?.tables || [],
+      subscription: {
+        plan: resolvedAccess.planCode,
+        status: resolvedAccess.subscriptionStatus,
+        entitlements: resolvedAccess.entitlements,
+      },
+      business,
+      kds_enabled: (kdsEnabled as any)?.setting?.value !== 'false',
+      whatsapp_enabled: Boolean((whatsapp as any)?.enabled),
+      whatsapp_status: whatsapp,
+      theme_mode: (themeMode as any)?.setting?.value || null,
+      cloud_account: cloudAccount,
+      cloud,
     });
+  }
+
+  if (path === '/api/settings/bundle' && method === 'GET') {
+    const branchId = (url.searchParams.get('branch_id') || claims.branch || '').trim();
+    const cacheKey = settingsBundleCacheKey(orgId, branchId);
+    const cached = await getCachedJson<Record<string, unknown>>(env, cacheKey);
+    if (cached) {
+      return Response.json(cached, { headers: { 'X-Cache': 'HIT' } });
+    }
+    const bundle = await withInFlightDedup(cacheKey, async () => {
+      const [
+        businessRes, allSettingsRes, kdsRes, kdsEnabledRes, themeRes,
+        loyaltyRes, discountRes, orderNumRes, googleDriveRes,
+        printersRes, stationsRes, whatsappRes, cloudAccRes, cloudRes,
+        categoriesRes, staffRes,
+      ] = await Promise.all([
+        handlePosParityRequest(request, env, '/api/settings/business', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/kds', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/kds_enabled', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/theme_mode', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/loyalty', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/discount', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/order-numbering', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/google-drive', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/printers', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/kitchen-stations', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/whatsapp/status', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/cloud/account', 'GET', claims, memberships).catch(() => null),
+        handlePosParityRequest(request, env, '/api/settings/cloud', 'GET', claims, memberships).catch(() => null),
+        handleCatalogAdminRequest(request, env, '/api/categories', 'GET', claims, memberships).catch(() => null),
+        handleStaffRequest(request, env, '/api/staff', 'GET', claims, memberships).catch(() => null),
+      ]);
+      const [
+        business, allSettings, kds, kdsEnabled, themeMode,
+        loyalty, discount, orderNumbering, googleDrive,
+        printers, stations, whatsapp, cloudAccount, cloud,
+        categories, staff,
+      ] = await Promise.all([
+        businessRes ? businessRes.json().catch(() => ({})) : Promise.resolve({}),
+        allSettingsRes ? allSettingsRes.json().catch(() => ({ settings: {} })) : Promise.resolve({ settings: {} }),
+        kdsRes ? kdsRes.json().catch(() => ({})) : Promise.resolve({}),
+        kdsEnabledRes ? kdsEnabledRes.json().catch(() => ({})) : Promise.resolve({}),
+        themeRes ? themeRes.json().catch(() => ({})) : Promise.resolve({}),
+        loyaltyRes ? loyaltyRes.json().catch(() => ({})) : Promise.resolve({}),
+        discountRes ? discountRes.json().catch(() => ({})) : Promise.resolve({}),
+        orderNumRes ? orderNumRes.json().catch(() => ({})) : Promise.resolve({}),
+        googleDriveRes ? googleDriveRes.json().catch(() => ({})) : Promise.resolve({}),
+        printersRes ? printersRes.json().catch(() => ({ printers: [] })) : Promise.resolve({ printers: [] }),
+        stationsRes ? stationsRes.json().catch(() => ({ stations: [] })) : Promise.resolve({ stations: [] }),
+        whatsappRes ? whatsappRes.json().catch(() => ({})) : Promise.resolve({}),
+        cloudAccRes ? cloudAccRes.json().catch(() => ({})) : Promise.resolve({}),
+        cloudRes ? cloudRes.json().catch(() => ({})) : Promise.resolve({}),
+        categoriesRes ? categoriesRes.json().catch(() => ({ categories: [] })) : Promise.resolve({ categories: [] }),
+        staffRes ? staffRes.json().catch(() => ({ staff: [] })) : Promise.resolve({ staff: [] }),
+      ]);
+      const payload = {
+        business,
+        settings: (allSettings as any)?.settings || {},
+        kds,
+        kds_enabled: (kdsEnabled as any)?.setting?.value !== 'false',
+        theme_mode: (themeMode as any)?.setting?.value || 'system',
+        loyalty,
+        discount,
+        order_numbering: orderNumbering,
+        google_drive: googleDrive,
+        printers: (printers as any)?.printers || [],
+        kitchen_stations: (stations as any)?.stations || (stations as any)?.kitchenStations || [],
+        whatsapp_status: whatsapp,
+        cloud_account: cloudAccount,
+        cloud,
+        categories: (categories as any)?.categories || [],
+        staff: (staff as any)?.staff || [],
+      };
+      await putCachedJson(env, cacheKey, payload, SETTINGS_CACHE_TTL_SECONDS);
+      return payload;
+    });
+    return Response.json(bundle, { headers: { 'X-Cache': 'MISS' } });
+  }
+
+  if (path === '/api/pos/bootstrap' && method === 'GET') {
+    const branchId = (url.searchParams.get('branch_id') || claims.branch || '').trim();
+    const cacheKey = posBootstrapCacheKey(orgId, branchId);
+
+    const loadStaticPosPart = async () => {
+      const cached = await getCachedJson<Record<string, unknown>>(env, cacheKey);
+      if (cached) return { data: cached, hit: true };
+      const fresh = await withInFlightDedup(cacheKey, async () => {
+        const [businessRes, settingsRes, categoriesRes, productsRes, taxRes, payRes] = await Promise.all([
+          handlePosParityRequest(request, env, '/api/settings/business', 'GET', claims, memberships).catch(() => null),
+          handlePosParityRequest(request, env, '/api/settings', 'GET', claims, memberships).catch(() => null),
+          handleCatalogAdminRequest(request, env, '/api/categories', 'GET', claims, memberships).catch(() => null),
+          handleCatalogAdminRequest(request, env, '/api/products', 'GET', claims, memberships).catch(() => null),
+          handlePosParityRequest(request, env, '/api/tax-categories', 'GET', claims, memberships).catch(() => null),
+          handlePosParityRequest(request, env, '/api/payment-methods', 'GET', claims, memberships).catch(() => null),
+        ]);
+        const [businessData, settingsData, categoriesData, productsData, taxData, payData] = await Promise.all([
+          businessRes ? businessRes.json().catch(() => ({})) : Promise.resolve({}),
+          settingsRes ? settingsRes.json().catch(() => ({ settings: {} })) : Promise.resolve({ settings: {} }),
+          categoriesRes ? categoriesRes.json().catch(() => ({ categories: [] })) : Promise.resolve({ categories: [] }),
+          productsRes ? productsRes.json().catch(() => ({ products: [] })) : Promise.resolve({ products: [] }),
+          taxRes ? taxRes.json().catch(() => ({ taxCategories: [] })) : Promise.resolve({ taxCategories: [] }),
+          payRes ? payRes.json().catch(() => ({ paymentMethods: [] })) : Promise.resolve({ paymentMethods: [] }),
+        ]);
+        const assembled = {
+          version: Date.now(),
+          business: businessData,
+          settings: (settingsData as any)?.settings || {},
+          categories: (categoriesData as any)?.categories || [],
+          products: (productsData as any)?.products || [],
+          taxCategories: (taxData as any)?.taxCategories || (taxData as any)?.categories || [],
+          paymentMethods: (payData as any)?.paymentMethods || (payData as any)?.methods || [],
+        };
+        await putCachedJson(env, cacheKey, assembled, BOOTSTRAP_CACHE_TTL_SECONDS);
+        return assembled;
+      });
+      return { data: fresh, hit: false };
+    };
+
+    const [staticPart, tablesRes] = await Promise.all([
+      loadStaticPosPart(),
+      handleListTables(request, env, claims, url, memberships).catch(() => null),
+    ]);
+    const tablesData = tablesRes && tablesRes.ok ? await tablesRes.json().catch(() => ({ tables: [] })) : { tables: [] };
+
+    return Response.json(
+      {
+        ...staticPart.data,
+        tables: (tablesData as any)?.tables || [],
+      },
+      { headers: { 'X-Cache': staticPart.hit ? 'HIT' : 'MISS' } },
+    );
   }
 
   const posParityResponse = await handlePosParityRequest(request, env, path, method, claims, memberships);

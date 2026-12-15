@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
+import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { 
@@ -235,6 +236,14 @@ export default function InventoryPage() {
       console.error('Failed to load purchases');
     }
   };
+
+  useCloudRealtime({
+    enabled: isCloudApiActive(),
+    types: ['inventory.updated', 'inventory.low_stock', 'order.created'],
+    onEvent: () => {
+      void loadData();
+    },
+  });
 
   useEffect(() => {
     loadData();

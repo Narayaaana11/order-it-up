@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getLandingUrl } from '@/lib/urls';
 import { useAuthStore } from '@/store/auth';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
+import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { Banknote, ChefHat, Clock, LayoutGrid, TrendingUp, ClipboardList, ArrowRight, Timer, Trophy, Tags, BarChart3, Wallet, RotateCcw, ReceiptText, Hourglass, CalendarDays, Lock } from 'lucide-react';
 import { useTranslations, useLocale, type AppConfig } from 'use-intl';
 import { Ltr } from '@/components/layout/Ltr';
@@ -230,9 +231,65 @@ export default function DashboardPage() {
     if (isOwnerOrManager) setLoading(true);
   }
 
+  const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useCloudRealtime({
+    enabled: isOwnerOrManager && isCloudApiActive(),
+    types: ['order.created', 'order.updated', 'order.cancelled', 'payment.updated', 'table.updated', 'dashboard.metrics.updated'],
+    onEvent: () => {
+      if (realtimeRefreshTimerRef.current) clearTimeout(realtimeRefreshTimerRef.current);
+      realtimeRefreshTimerRef.current = setTimeout(() => {
+        setReloadReports((v) => v + 1);
+      }, 1500);
+    },
+  });
+
+  useEffect(() => {
+    return () => {
+      if (realtimeRefreshTimerRef.current) clearTimeout(realtimeRefreshTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (!isOwnerOrManager) return;
     const controller = new AbortController();
+    if (isCloudApiActive()) {
+      api.get('/reports/dashboard-bundle', {
+        params: {
+          period_mode: periodMode,
+          is_today: String(isToday),
+          start_date: range.startDate,
+          end_date: range.endDate,
+          recent_start_date: periodMode === 'month' ? range.startDate : selectedDate,
+          recent_end_date: periodMode === 'month' ? range.endDate : selectedDate,
+          days: 30,
+        },
+        signal: controller.signal,
+      })
+        .then(({ data }) => {
+          setReportError(false);
+          setStats(isToday ? (data.stats || null) : null);
+          setDaySummary(!isToday ? (data.summary || null) : null);
+          setFinancialSummary(data.financialSummary || null);
+          setTopProducts(data.topProducts || []);
+          setRecentOrders(data.recentOrders || []);
+          setInsights(data.insights || null);
+        })
+        .catch((err: unknown) => {
+          if (err instanceof Error && (err.name === 'CanceledError' || err.name === 'AbortError')) return;
+          setStats(null);
+          setDaySummary(null);
+          setFinancialSummary(null);
+          setTopProducts([]);
+          setRecentOrders([]);
+          setInsights(null);
+          setReportError(true);
+          toast.error(tCommon('somethingWrong'));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+      return () => controller.abort();
+    }
     const scopedSummary = periodMode === 'month'
       ? Promise.resolve(null)
       : isToday

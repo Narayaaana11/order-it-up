@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import { parseDbTimestamp } from '@/lib/utils';
 
-function formatElapsed(dateStr: string): string {
+function formatElapsed(dateStr: string, nowMs: number): string {
   const timestamp = parseDbTimestamp(dateStr).getTime();
   if (!Number.isFinite(timestamp)) return '—';
-  const totalSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  const totalSeconds = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
@@ -16,13 +16,14 @@ function formatElapsed(dateStr: string): string {
 }
 
 /** Renders elapsed time for an order with a local 1-second tick,
- * avoiding parent re-renders every second. */
+ * avoiding parent re-renders and SSR/CSR hydration mismatches. */
 export function ElapsedTime({ dateStr }: { dateStr: string }) {
-  const [, setTick] = useState(0);
+  const [nowMs, setNowMs] = useState<number | null>(null);
   useEffect(() => {
-    const id = setInterval(() => setTick((v) => v + 1), 1000);
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  return <span>{formatElapsed(dateStr)}</span>;
+  return <span>{nowMs === null ? '00:00' : formatElapsed(dateStr, nowMs)}</span>;
 }

@@ -1,11 +1,31 @@
 import type { Env } from '../routes/pairing';
 
+export type RealtimeEventType =
+  | 'order.created'
+  | 'order.updated'
+  | 'order.cancelled'
+  | 'payment.updated'
+  | 'kds.ticket.created'
+  | 'kds.updated'
+  | 'table.updated'
+  | 'dashboard.metrics.updated'
+  | 'inventory.updated'
+  | 'inventory.low_stock'
+  | 'entitlements.updated'
+  | 'ping';
+
 export interface RealtimeEvent {
-  type: 'order.created' | 'order.updated' | 'kds.updated' | 'table.updated' | 'entitlements.updated' | 'ping';
+  type: RealtimeEventType;
+  event?: RealtimeEventType;
+  eventId?: string;
+  seq?: number;
+  version?: number;
   orgId: string;
+  restaurantId?: string;
   branchId: string;
   entityId?: string;
   payload?: Record<string, unknown>;
+  data?: Record<string, unknown>;
   timestamp: string;
 }
 
@@ -50,31 +70,56 @@ export class RealtimeHub {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.state.acceptWebSocket(server);
+      const latestRow = this.sql?.exec('SELECT MAX(id) AS latest_seq FROM branch_events').toArray?.()?.[0];
+      const latestSeq = Number(latestRow?.latest_seq || 0);
       server.send(JSON.stringify({
         type: 'connected',
+        event: 'connected',
+        version: 1,
+        latestSeq,
         timestamp: new Date().toISOString(),
       }));
       return new Response(null, { status: 101, webSocket: client } as ResponseInit);
     }
 
     if (url.pathname === '/broadcast' && request.method === 'POST') {
-      const event = (await request.json()) as RealtimeEvent;
-      const serialized = JSON.stringify(event);
+      const incoming = (await request.json()) as RealtimeEvent;
+      const eventId = incoming.eventId || crypto.randomUUID();
+      const eventType = incoming.event || incoming.type;
+      const eventData = incoming.data || incoming.payload || (incoming.entityId ? { entityId: incoming.entityId } : {});
+      const baseEvent: RealtimeEvent = {
+        ...incoming,
+        event: eventType,
+        type: eventType,
+        eventId,
+        version: incoming.version || 1,
+        restaurantId: incoming.restaurantId || incoming.orgId,
+        orgId: incoming.orgId,
+        branchId: incoming.branchId,
+        data: eventData,
+        payload: incoming.payload || eventData,
+        timestamp: incoming.timestamp || new Date().toISOString(),
+      };
+
       const sql = this.sql;
+      let seq = 0;
       if (sql) {
         sql.exec(
           'INSERT INTO branch_events (type, entity_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
-          event.type,
-          event.entityId || null,
-          serialized,
-          event.timestamp,
+          eventType,
+          incoming.entityId || null,
+          JSON.stringify(baseEvent),
+          baseEvent.timestamp,
         );
-        // Keep only the latest 100 events per branch hub to bound SQLite storage.
+        const seqRow = sql.exec('SELECT last_insert_rowid() AS seq').toArray?.()?.[0];
+        seq = Number(seqRow?.seq || 0);
+        // Keep only the latest 150 events per branch hub to bound SQLite storage.
         sql.exec(
-          'DELETE FROM branch_events WHERE id NOT IN (SELECT id FROM branch_events ORDER BY id DESC LIMIT 100)',
+          'DELETE FROM branch_events WHERE id NOT IN (SELECT id FROM branch_events ORDER BY id DESC LIMIT 150)',
         );
       }
 
+      const serialized = JSON.stringify({ ...baseEvent, seq });
       for (const ws of this.state.getWebSockets()) {
         try {
           ws.send(serialized);
@@ -89,23 +134,33 @@ export class RealtimeHub {
 
       return Response.json({
         ok: true,
+        eventId,
+        seq,
         delivered: this.state.getWebSockets().length,
       });
     }
 
     if (url.pathname === '/events' && request.method === 'GET') {
+      const sinceParam = Number(url.searchParams.get('since') || '0');
+      const sinceSeq = Number.isFinite(sinceParam) && sinceParam > 0 ? Math.floor(sinceParam) : 0;
       const sql = this.sql;
-      const rows = sql?.exec('SELECT id, type, entity_id, payload_json, created_at FROM branch_events ORDER BY id DESC LIMIT 25').toArray?.() || [];
+      const rows = sinceSeq > 0
+        ? (sql?.exec('SELECT id, type, entity_id, payload_json, created_at FROM branch_events WHERE id > ? ORDER BY id ASC LIMIT 100', sinceSeq).toArray?.() || [])
+        : (sql?.exec('SELECT id, type, entity_id, payload_json, created_at FROM branch_events ORDER BY id DESC LIMIT 25').toArray?.() || []);
       return Response.json({
         ok: true,
         connectedClients: this.state.getWebSockets().length,
-        events: rows.map((row) => ({
-          id: row.id,
-          type: row.type,
-          entity_id: row.entity_id,
-          created_at: row.created_at,
-          data: typeof row.payload_json === 'string' ? JSON.parse(row.payload_json) : null,
-        })),
+        events: rows.map((row) => {
+          const parsed = typeof row.payload_json === 'string' ? JSON.parse(row.payload_json) : null;
+          return {
+            id: row.id,
+            seq: Number(row.id || 0),
+            type: row.type,
+            entity_id: row.entity_id,
+            created_at: row.created_at,
+            data: parsed ? { ...parsed, seq: Number(row.id || 0) } : null,
+          };
+        }),
       });
     }
 

@@ -38,7 +38,8 @@ import { useSubscriptionStore } from '@/store/subscription';
 import { type FeatureKey } from '@shared/feature-catalog';
 import { getLandingPage } from '@/components/layout/AuthGuard';
 import { shouldHideInCloud } from '@/lib/cloud-surface';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
+import { fetchAppBootstrap, invalidateAppBootstrapCache } from '@/store/app-bootstrap';
 import { useIsClient } from '@/hooks/useIsClient';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useThemeModeToggle } from '@/hooks/useThemeModeToggle';
@@ -135,18 +136,51 @@ export default function AppSidebar() {
   });
   const homeHref = getLandingPage();
 
-  useEffect(() => {
-    if (!currentTenant) return;
-    void fetchSubscription();
-  }, [currentTenant, fetchSubscription]);
+  const currentTenantId = currentTenant?.id ? String(currentTenant.id) : '';
+  const currentBusinessName = currentTenant?.business_name;
 
   useEffect(() => {
-    if (!currentTenant) return;
+    if (!currentTenantId) return;
+    if (isCloudApiActive()) {
+      void fetchAppBootstrap(currentTenantId).then((boot) => {
+        if (!boot) {
+          void fetchSubscription();
+          return;
+        }
+        if (boot.business) {
+          setTablesRequired(typeof boot.business.tables_required === 'boolean' ? boot.business.tables_required : false);
+          const resolvedName = boot.business.business_name || boot.business.name;
+          if (resolvedName && resolvedName !== currentBusinessName) {
+            updateCurrentTenant({ business_name: resolvedName, name: resolvedName });
+          }
+        }
+        if (typeof boot.kds_enabled === 'boolean') {
+          setKdsEnabled(boot.kds_enabled);
+        }
+        if (typeof boot.whatsapp_enabled === 'boolean') {
+          setWhatsappEnabled(boot.whatsapp_enabled);
+        }
+        if (hasRole(role, ROLE_ACCESS.owner) && (boot.cloud_account || boot.cloud)) {
+          const deletionStatus = boot.cloud_account?.deletion_request?.status || boot.cloud?.cloud_deletion_status;
+          setEmailNeedsAttention(
+            (boot.cloud_account?.cloud_account_available !== false && Boolean(boot.cloud_account?.email) && !boot.cloud_account?.verified)
+            || ['pending', 'processing', 'failed'].includes(deletionStatus)
+          );
+        }
+      });
+      return;
+    }
+    void fetchSubscription();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTenantId]);
+
+  useEffect(() => {
+    if (!currentTenantId || isCloudApiActive()) return;
     api.get('/settings/business')
       .then((res) => {
         setTablesRequired(typeof res.data.tables_required === 'boolean' ? res.data.tables_required : false);
         const resolvedName = res.data?.business_name || res.data?.name;
-        if (resolvedName && resolvedName !== currentTenant.business_name) {
+        if (resolvedName && resolvedName !== currentBusinessName) {
           updateCurrentTenant({ business_name: resolvedName, name: resolvedName });
         }
       })
@@ -159,13 +193,26 @@ export default function AppSidebar() {
     api.get('/whatsapp/status')
       .then((res) => setWhatsappEnabled(!!res.data?.enabled))
       .catch(() => { });
-  }, [currentTenant, setTablesRequired, setKdsEnabled, setWhatsappEnabled]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTenantId, setTablesRequired, setKdsEnabled, setWhatsappEnabled]);
 
   useEffect(() => {
     if (!hasRole(role, ROLE_ACCESS.owner)) return;
     let active = true;
-    const refreshCloudAttention = async () => {
+    const refreshCloudAttention = async (force = false) => {
       try {
+        if (isCloudApiActive()) {
+          if (force) invalidateAppBootstrapCache();
+          if (!currentTenantId) return;
+          const boot = await fetchAppBootstrap(currentTenantId, force);
+          if (!active || !boot) return;
+          const deletionStatus = boot.cloud_account?.deletion_request?.status || boot.cloud?.cloud_deletion_status;
+          setEmailNeedsAttention(
+            (boot.cloud_account?.cloud_account_available !== false && Boolean(boot.cloud_account?.email) && !boot.cloud_account?.verified)
+            || ['pending', 'processing', 'failed'].includes(deletionStatus)
+          );
+          return;
+        }
         const [accountResponse, cloudResponse] = await Promise.all([
           api.get('/settings/cloud/account'),
           api.get('/settings/cloud'),
@@ -180,15 +227,18 @@ export default function AppSidebar() {
         if (active) setEmailNeedsAttention(false);
       }
     };
-    void refreshCloudAttention();
-    window.addEventListener('oiu:cloud-account-status-changed', refreshCloudAttention);
-    window.addEventListener('flo:cloud-account-status-changed', refreshCloudAttention);
+    if (!isCloudApiActive()) {
+      void refreshCloudAttention();
+    }
+    const onStatusChanged = () => { void refreshCloudAttention(true); };
+    window.addEventListener('oiu:cloud-account-status-changed', onStatusChanged);
+    window.addEventListener('flo:cloud-account-status-changed', onStatusChanged);
     return () => {
       active = false;
-      window.removeEventListener('oiu:cloud-account-status-changed', refreshCloudAttention);
-      window.removeEventListener('flo:cloud-account-status-changed', refreshCloudAttention);
+      window.removeEventListener('oiu:cloud-account-status-changed', onStatusChanged);
+      window.removeEventListener('flo:cloud-account-status-changed', onStatusChanged);
     };
-  }, [role]);
+  }, [role, currentTenantId]);
 
   return (
     <Sidebar collapsible="icon">

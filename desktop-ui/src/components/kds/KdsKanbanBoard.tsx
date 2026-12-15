@@ -294,16 +294,19 @@ function KanbanOrderCard({
 
 // Urgency-aware elapsed time badge — turns amber after 10 min, red after 20 min.
 function ElapsedTimeBadge({ dateStr }: { dateStr: string }) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 10000);
     return () => clearInterval(id);
   }, []);
   const start = new Date(dateStr).getTime();
-  const minutes = Math.floor((now - start) / 60000);
-  const display = minutes < 60
-    ? `${minutes}m`
-    : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  const minutes = now !== null && Number.isFinite(start) ? Math.max(0, Math.floor((now - start) / 60000)) : 0;
+  const display = now === null
+    ? '0m'
+    : minutes < 60
+      ? `${minutes}m`
+      : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 
   const urgencyClass = minutes >= 20
     ? 'bg-red-500 text-white'

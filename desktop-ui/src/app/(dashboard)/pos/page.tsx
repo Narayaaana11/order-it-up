@@ -560,7 +560,7 @@ export default function POSPage() {
             tables: tbls,
           });
           if (isTablesRequired) {
-            await heldOrders.fetchHeldOrders();
+            void heldOrders.fetchHeldOrders();
           }
           return;
         }
@@ -762,39 +762,44 @@ export default function POSPage() {
         clearPostpaidAttempt();
       }
 
-      if (cart.tableId) {
-        try {
-          const deleted = await heldOrders.removeHeldOrder(cart.tableId, cart.heldOrderId || undefined);
-          if (!deleted) await heldOrders.fetchHeldOrders();
-        } catch (heldOrderError) {
-          // The order has already been placed. Do not turn a cleanup failure
-          // into a failed sale or leave an unhandled promise in the console.
-          console.error('Failed to clear held order after placing order', heldOrderError);
-        }
-      }
+      const tableIdToClear = cart.tableId;
+      const heldIdToClear = cart.heldOrderId || undefined;
       cart.clearCart();
       setMobileCartOpen(false);
-      await refreshTables();
       setSubmitting(false);
 
-      const { placeOrderPrintMode, kotPrintingEnabled: ktEnabled } = usePosSettingsStore.getState();
-      const shouldPrintKotOnOrder = ktEnabled && (placeOrderPrintMode === 'kot_only' || placeOrderPrintMode === 'both');
-      const shouldPrintBillOnOrder = placeOrderPrintMode === 'bill_only' || placeOrderPrintMode === 'both';
-
-      if (shouldPrintKotOnOrder) {
-        await printKotIfEnabled(orderForKot, true);
-      }
-
-      if (shouldPrintBillOnOrder) {
-        try {
-          const { data: generatedBillData } = await api.post('/bills/generate', { order_id: orderForKot.id });
-          if (generatedBillData?.bill) {
-            await printBillForTenant(generatedBillData.bill, true);
+      // Run secondary cleanup, table refresh, and auto-printing in the background
+      // so slow secondary calls never leave the Place Order button stuck on "Placing...".
+      void (async () => {
+        if (tableIdToClear) {
+          try {
+            const deleted = await heldOrders.removeHeldOrder(tableIdToClear, heldIdToClear);
+            if (!deleted) await heldOrders.fetchHeldOrders();
+          } catch (heldOrderError) {
+            console.error('Failed to clear held order after placing order', heldOrderError);
           }
-        } catch (billErr) {
-          console.error('Auto-bill generation/print failed on Place Order', billErr);
         }
-      }
+        await refreshTables().catch(() => {});
+
+        const { placeOrderPrintMode, kotPrintingEnabled: ktEnabled } = usePosSettingsStore.getState();
+        const shouldPrintKotOnOrder = ktEnabled && (placeOrderPrintMode === 'kot_only' || placeOrderPrintMode === 'both');
+        const shouldPrintBillOnOrder = placeOrderPrintMode === 'bill_only' || placeOrderPrintMode === 'both';
+
+        if (shouldPrintKotOnOrder) {
+          await printKotIfEnabled(orderForKot, true).catch(() => {});
+        }
+
+        if (shouldPrintBillOnOrder) {
+          try {
+            const { data: generatedBillData } = await api.post('/bills/generate', { order_id: orderForKot.id });
+            if (generatedBillData?.bill) {
+              await printBillForTenant(generatedBillData.bill, true);
+            }
+          } catch (billErr) {
+            console.error('Auto-bill generation/print failed on Place Order', billErr);
+          }
+        }
+      })();
     } catch {
       toast.error(t('placeOrderFailed'));
     } finally {
@@ -987,23 +992,26 @@ export default function POSPage() {
         ? t('orderPaidWithPoints', { number: orderData.order.order_number, points: pointsEarned })
         : t('orderPaid', { number: orderData.order.order_number });
       toast.success(successMsg);
-      if (cart.tableId) {
-        try {
-          const deleted = await heldOrders.removeHeldOrder(cart.tableId, cart.heldOrderId || undefined);
-          if (!deleted) await heldOrders.fetchHeldOrders();
-        } catch (heldOrderError) {
-          // The payment is complete; clearing the held-order record is cleanup.
-          console.error('Failed to clear held order after payment', heldOrderError);
-        }
-      }
+      const tableIdToClear = cart.tableId;
+      const heldIdToClear = cart.heldOrderId || undefined;
       cart.clearCart();
       clearPrepaidAttempt();
       setMobileCartOpen(false);
-      await refreshTables();
+      setSubmitting(false);
 
-      await printKotIfEnabled(orderData.order);
-
-      await printBillForTenant(paidBill, isPrepaidCheckout);
+      void (async () => {
+        if (tableIdToClear) {
+          try {
+            const deleted = await heldOrders.removeHeldOrder(tableIdToClear, heldIdToClear);
+            if (!deleted) await heldOrders.fetchHeldOrders();
+          } catch (heldOrderError) {
+            console.error('Failed to clear held order after payment', heldOrderError);
+          }
+        }
+        await refreshTables().catch(() => {});
+        await printKotIfEnabled(orderData.order).catch(() => {});
+        await printBillForTenant(paidBill, isPrepaidCheckout).catch(() => {});
+      })();
     } catch {
       toast.error(t('processOrderFailed'));
     } finally {
