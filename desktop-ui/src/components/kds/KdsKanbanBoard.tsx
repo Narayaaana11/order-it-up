@@ -23,8 +23,8 @@ import { Ltr } from '@/components/layout/Ltr';
 
 export interface KdsKanbanBoardProps {
   orders: KdsOrder[];
-  updating: number | null;
-  updateItemStatus: (itemId: number, status: KitchenStatus, opts?: { silent?: boolean; expectedStatus?: KitchenStatus }) => Promise<boolean>;
+  updating: string | number | null;
+  updateItemStatus: (itemId: string | number, status: KitchenStatus, opts?: { silent?: boolean; expectedStatus?: KitchenStatus }) => Promise<boolean>;
 }
 
 interface DropData {
@@ -32,7 +32,7 @@ interface DropData {
 }
 
 interface DragData {
-  itemIds: number[];
+  itemIds: Array<string | number>;
   fromStatus: KitchenStatus;
 }
 
@@ -187,7 +187,7 @@ function KanbanOrderCard({
   order: KdsOrder;
   status: KitchenStatus;
   items: KdsOrderItem[];
-  updating: number | null;
+  updating: string | number | null;
   onItemOpen: (item: KdsOrderItem) => void;
 }) {
   const t = useTranslations('kds');

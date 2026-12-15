@@ -14,7 +14,7 @@ export interface CancelModalState {
 
 interface Props {
   cancelModal: CancelModalState;
-  cancellingOrderId: number | null;
+  cancellingOrderId: string | number | null;
   onUpdate: (patch: Partial<CancelModalState>) => void;
   onCancel: () => void;
   onConfirm: () => void;

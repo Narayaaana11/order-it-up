@@ -15,7 +15,7 @@ export interface KdsItemModalProps {
   orderNumber: string;
   updating: boolean;
   onClose: () => void;
-  onUpdateStatus: (itemId: number, status: KitchenStatus) => void;
+  onUpdateStatus: (itemId: string | number, status: KitchenStatus) => void;
 }
 
 export function KdsItemModal({ item, orderNumber, updating, onClose, onUpdateStatus }: KdsItemModalProps) {

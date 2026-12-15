@@ -5,7 +5,7 @@ import api, { createPollingController, isCloudApiActive, isElectronEnvironment }
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
-import { CreditCard, Trash2, RotateCcw, Clock, MessageCircle, Printer, XCircle, Lock, Percent, Banknote, Search, Plus, ChevronDown, ChevronRight, UserPlus, User, ShoppingBag, Send, Loader2, Ban, Download, LayoutGrid, Table as TableIcon, Calendar, CheckCircle2, Bike } from 'lucide-react';
+import { CreditCard, Trash2, RotateCcw, Clock, MessageCircle, Printer, XCircle, Lock, Percent, Banknote, Search, Plus, ChevronDown, ChevronRight, UserPlus, User, ShoppingBag, Send, Loader2, Ban, Download, LayoutGrid, Table as TableIcon, Calendar, CheckCircle2, Bike, Eye, FileText, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PaymentModal from '@/components/pos/PaymentModal';
 import CreateCustomerModal from '@/components/pos/CreateCustomerModal';
@@ -185,8 +185,10 @@ export default function OrdersPage() {
 
   // Consolidated cancel modal state
   const [cancelModal, setCancelModal] = useState<CancelModal | null>(null);
-  const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | number | null>(null);
   const [convertingOrderId, setConvertingOrderId] = useState<number | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [receiptPreviewOrder, setReceiptPreviewOrder] = useState<Order | null>(null);
 
   // Void (in-progress item) modal state
   const [voidItemModal, setVoidItemModal] = useState<VoidItemModal | null>(null);
@@ -236,6 +238,7 @@ export default function OrdersPage() {
             const chosen = branches[0].id;
             if (typeof window !== 'undefined') {
               localStorage.setItem('selected_branch_id', chosen);
+              window.dispatchEvent(new Event('selected_branch_changed'));
             }
             return chosen;
           });
@@ -352,6 +355,7 @@ export default function OrdersPage() {
     setActiveBranchId(newBranchId);
     if (typeof window !== 'undefined') {
       localStorage.setItem('selected_branch_id', newBranchId);
+      window.dispatchEvent(new Event('selected_branch_changed'));
     }
     setOrders([]);
     fetchedBillIdsRef.current.clear();
@@ -360,6 +364,7 @@ export default function OrdersPage() {
 
   const { connected: cloudWsConnected } = useCloudRealtime({
     enabled: isCloudApiActive(),
+    branchId: activeBranchId || undefined,
     types: ['order.created', 'order.updated', 'kds.updated'],
     onEvent: () => {
       void fetchOrders(activeBranchId);
@@ -1064,6 +1069,21 @@ export default function OrdersPage() {
     }
   };
 
+  const canCancelOrder = (order: Order) => {
+    const role = String(user?.role || '').toLowerCase();
+    const allowedRole = ['owner', 'super_admin', 'manager', 'branch_manager', 'cashier'].includes(role);
+    return allowedRole && !isOrderPaid(order) && order.status !== 'cancelled' && order.status !== 'completed';
+  };
+
+  const openCancelModal = (order: Order) => {
+    setCancelModal({
+      order,
+      reason: '',
+      freeTable: Boolean(order.table_id || order.table),
+      overridePin: '',
+    });
+  };
+
   const handleCancelOrder = async () => {
     if (!cancelModal) return;
 
@@ -1072,13 +1092,16 @@ export default function OrdersPage() {
       await api.patch(`/orders/${cancelModal.order.id}/status`, {
         status: 'cancelled',
         reason: cancelModal.reason || undefined,
+        cancellation_reason: cancelModal.reason || undefined,
         free_table: cancelModal.freeTable,
         override_pin: cancelModal.overridePin || undefined,
       });
       toast.success(tOrders('orderCancelled'));
-      fetchOrders();
-    } catch {
-      toast.error(tOrders('cancelOrderFailed'));
+      setSelectedOrder(null);
+      fetchOrders(activeBranchId);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      toast.error(msg || tOrders('cancelOrderFailed'));
     } finally {
       setCancellingOrderId(null);
       setCancelModal(null);
@@ -1376,6 +1399,7 @@ export default function OrdersPage() {
                   <th className="py-3.5 px-4">Amount</th>
                   <th className="py-3.5 px-4">Payment</th>
                   <th className="py-3.5 px-4">Status</th>
+                  <th className="py-3.5 px-4 text-end">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1392,7 +1416,11 @@ export default function OrdersPage() {
                   const statusBadge = orderStatusBadge[order.status];
 
                   return (
-                    <tr key={order.id} className="hover:bg-muted/40 transition-colors">
+                    <tr
+                      key={order.id}
+                      onClick={() => setSelectedOrder(order)}
+                      className="hover:bg-muted/40 transition-colors cursor-pointer"
+                    >
                       <td className="py-3 px-4">
                         <div className="font-bold text-foreground flex items-center gap-1.5">
                           #{order.order_number}
@@ -1492,6 +1520,36 @@ export default function OrdersPage() {
                           <span className="text-xs text-muted-foreground">{order.status}</span>
                         )}
                       </td>
+                      <td className="py-3 px-4 text-end" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(order)}
+                            className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                            title="Order details"
+                          >
+                            <Eye size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReceiptPreviewOrder(order)}
+                            className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                            title="Receipt preview"
+                          >
+                            <FileText size={14} />
+                          </button>
+                          {canCancelOrder(order) && (
+                            <button
+                              type="button"
+                              onClick={() => openCancelModal(order)}
+                              className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors"
+                              title={tOrders('cancel')}
+                            >
+                              <Ban size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
@@ -1568,6 +1626,32 @@ export default function OrdersPage() {
                         title={isWhatsAppReady ? tCommon('sendViaFlo') : tCommon('shareViaWhatsApp')}
                       >
                         {sendingWaOrderId === order.id ? <Loader2 className="size-4 animate-spin" /> : isWhatsAppReady ? <Send size={14} /> : <MessageCircle size={14} />}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrder(order)}
+                      className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                      title="Order details"
+                    >
+                      <Eye size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReceiptPreviewOrder(order)}
+                      className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                      title="Receipt preview"
+                    >
+                      <FileText size={14} />
+                    </button>
+                    {canCancelOrder(order) && (
+                      <button
+                        type="button"
+                        onClick={() => openCancelModal(order)}
+                        className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors"
+                        title={tOrders('cancel')}
+                      >
+                        <Ban size={14} />
                       </button>
                     )}
                     {order.bill && (
@@ -1895,6 +1979,192 @@ export default function OrdersPage() {
                   : (printHistory[confirmPrintBillId]?.length ?? 0) > 0
                     ? tOrders('confirmReprint')
                     : tOrders('confirmPrint')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/50"
+          onClick={() => setSelectedOrder(null)}
+        >
+          <div
+            className="bg-card w-full max-w-md h-full shadow-2xl border-s border-border flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+              <div>
+                <h2 className="text-lg font-bold text-foreground">
+                  #<Ltr>{selectedOrder.order_number}</Ltr>
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {selectedOrder.table?.name ? `${selectedOrder.table.name} • ` : ''}
+                  {selectedOrder.status} • {paymentStatusOf(selectedOrder) || 'unpaid'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted"
+                aria-label="Close order details"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {selectedOrder.customer && (
+                <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+                  <div className="font-semibold text-foreground">{selectedOrder.customer.name}</div>
+                  {selectedOrder.customer.phone && (
+                    <div className="text-xs text-muted-foreground font-mono">{selectedOrder.customer.phone}</div>
+                  )}
+                </div>
+              )}
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Items</h3>
+                {(selectedOrder.items || []).map((item, idx) => (
+                  <div key={`${item.id ?? idx}`} className="flex items-start justify-between gap-2 py-2 border-b border-border/60 text-sm">
+                    <div className="min-w-0">
+                      <div className={`font-medium ${item.status === 'cancelled' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                        {item.quantity}× {item.product_name || 'Item'}
+                      </div>
+                      {item.special_instructions && (
+                        <div className="text-xs text-amber-600 mt-0.5">{item.special_instructions}</div>
+                      )}
+                    </div>
+                    <div className="font-mono text-foreground shrink-0">
+                      {fmt(Number(item.subtotal ?? (Number(item.unit_price || 0) * Number(item.quantity || 1))))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1.5 text-sm">
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Subtotal</span>
+                  <span className="font-mono">{fmt(Number(selectedOrder.bill?.subtotal ?? selectedOrder.subtotal ?? 0))}</span>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Tax</span>
+                  <span className="font-mono">{fmt(Number(selectedOrder.bill?.tax_amount ?? selectedOrder.tax_amount ?? 0))}</span>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Discount</span>
+                  <span className="font-mono">-{fmt(Number(selectedOrder.bill?.discount_amount ?? selectedOrder.discount_amount ?? 0))}</span>
+                </div>
+                <div className="flex justify-between font-bold text-foreground pt-1.5 border-t border-border">
+                  <span>Total</span>
+                  <span className="font-mono">{fmt(Number(selectedOrder.bill?.total ?? selectedOrder.total ?? (selectedOrder as unknown as { grand_total?: number }).grand_total ?? 0))}</span>
+                </div>
+              </div>
+            </div>
+            <div className="p-4 border-t border-border flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                onClick={() => {
+                  setReceiptPreviewOrder(selectedOrder);
+                }}
+              >
+                <FileText size={14} className="me-1.5" /> Receipt Preview
+              </Button>
+              {canCancelOrder(selectedOrder) && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="flex-1"
+                  onClick={() => {
+                    const target = selectedOrder;
+                    setSelectedOrder(null);
+                    openCancelModal(target);
+                  }}
+                >
+                  <Ban size={14} className="me-1.5" /> {tOrders('cancel')}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {receiptPreviewOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setReceiptPreviewOrder(null)}
+        >
+          <div
+            className="bg-card rounded-xl shadow-2xl w-full max-w-sm border border-border overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <h2 className="font-bold text-sm text-foreground">
+                Receipt Preview — #<Ltr>{receiptPreviewOrder.order_number}</Ltr>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setReceiptPreviewOrder(null)}
+                className="p-1 rounded-lg text-muted-foreground hover:bg-muted"
+                aria-label="Close receipt preview"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-4 font-mono text-xs space-y-3 bg-muted/20 max-h-[60vh] overflow-y-auto">
+              <div className="text-center border-b border-dashed border-border pb-2">
+                <div className="font-bold text-sm text-foreground">{currentTenant?.name || 'Order It Up'}</div>
+                <div className="text-muted-foreground">Order #{receiptPreviewOrder.order_number}</div>
+                {receiptPreviewOrder.table?.name && (
+                  <div className="text-muted-foreground">Table: {receiptPreviewOrder.table.name}</div>
+                )}
+              </div>
+              <div className="space-y-1.5 border-b border-dashed border-border pb-2">
+                {(receiptPreviewOrder.items || []).filter((i) => i.status !== 'cancelled').map((item, idx) => (
+                  <div key={`${item.id ?? idx}`} className="flex justify-between gap-2">
+                    <span className="truncate">{item.quantity}x {item.product_name || 'Item'}</span>
+                    <span className="shrink-0">
+                      {fmt(Number(item.subtotal ?? (Number(item.unit_price || 0) * Number(item.quantity || 1))))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <span>Subtotal</span>
+                  <span>{fmt(Number(receiptPreviewOrder.bill?.subtotal ?? receiptPreviewOrder.subtotal ?? 0))}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Tax</span>
+                  <span>{fmt(Number(receiptPreviewOrder.bill?.tax_amount ?? receiptPreviewOrder.tax_amount ?? 0))}</span>
+                </div>
+                <div className="flex justify-between font-bold text-sm pt-1 border-t border-border">
+                  <span>TOTAL</span>
+                  <span>{fmt(Number(receiptPreviewOrder.bill?.total ?? receiptPreviewOrder.total ?? (receiptPreviewOrder as unknown as { grand_total?: number }).grand_total ?? 0))}</span>
+                </div>
+                <div className="text-center text-[11px] text-muted-foreground pt-2">
+                  Status: {(paymentStatusOf(receiptPreviewOrder) || 'unpaid').toUpperCase()}
+                </div>
+              </div>
+            </div>
+            <div className="p-3 border-t border-border flex items-center gap-2">
+              <Button type="button" variant="outline" className="flex-1" onClick={() => setReceiptPreviewOrder(null)}>
+                Close
+              </Button>
+              <Button
+                type="button"
+                className="flex-1"
+                onClick={() => {
+                  if (receiptPreviewOrder.bill?.id) {
+                    const billId = receiptPreviewOrder.bill.id;
+                    setReceiptPreviewOrder(null);
+                    setConfirmPrintBillId(billId);
+                  } else {
+                    window.print();
+                  }
+                }}
+              >
+                <Printer size={14} className="me-1.5" /> Print
               </Button>
             </div>
           </div>

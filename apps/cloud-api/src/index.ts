@@ -156,7 +156,7 @@ const REQUIRED_READINESS_TABLES = [
   'reservations', 'ingredients', 'inventory_transactions', 'recipes', 'delivery_jobs',
   'customers', 'held_orders', 'payment_intents', 'payment_webhook_events',
   'purchase_orders', 'purchase_order_items', 'stock_counts', 'stock_count_items',
-  'subscription_invoices', 'invoice_sequence',
+  'subscription_invoices', 'invoice_sequence', 'background_jobs', 'order_idempotency',
 ] as const;
 
 function hasRequiredAuthenticationConfiguration(env: Env): boolean {

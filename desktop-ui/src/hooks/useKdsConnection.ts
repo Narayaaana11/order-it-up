@@ -91,8 +91,8 @@ export interface KdsOrderItemAddon {
 }
 
 export interface KdsOrderItem {
-  id: number;
-  order_id: number;
+  id: string | number;
+  order_id: string | number;
   product_id: string | number;
   product_name: string;
   quantity: number;
@@ -104,7 +104,7 @@ export interface KdsOrderItem {
 }
 
 export interface KdsOrder {
-  id: number;
+  id: string | number;
   order_number: string;
   type: string;
   table_id?: string | number | null;
@@ -167,7 +167,7 @@ export interface UseKdsConnectionResult {
   loading: boolean;
   connected: boolean;
   connectionMode: ConnectionMode;
-  updating: number | null;
+  updating: string | number | null;
   loginEmail: string;
   loginPassword: string;
   loginError: string;
@@ -178,7 +178,7 @@ export interface UseKdsConnectionResult {
   setRememberMe: (v: boolean) => void;
   handleLogin: (e: React.FormEvent) => Promise<void>;
   handleLogout: () => Promise<void>;
-  updateItemStatus: (itemId: number, status: KitchenStatus, opts?: { silent?: boolean; expectedStatus?: KitchenStatus }) => Promise<boolean>;
+  updateItemStatus: (itemId: string | number, status: KitchenStatus, opts?: { silent?: boolean; expectedStatus?: KitchenStatus }) => Promise<boolean>;
   ConfirmDialog: ReactNode;
 }
 
@@ -221,7 +221,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
   const [connectionMode, setConnectionMode] = useState<ConnectionMode>(null);
-  const [updating, setUpdating] = useState<number | null>(null);
+  const [updating, setUpdating] = useState<string | number | null>(null);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -235,7 +235,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptRef = useRef(0);
   const sessionGenerationRef = useRef(0);
-  const updatingIdsRef = useRef(new Set<number>());
+  const updatingIdsRef = useRef(new Set<string | number>());
   // Mutable ref allowing reconnect timer to invoke latest tryWebSocket recursively.
   const tryWebSocketRef = useRef<(token: string, retryDuringMaintenance?: boolean) => void>(() => {});
 
@@ -248,18 +248,28 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
       clearTimeout(restInitialFetchRef.current);
       restInitialFetchRef.current = null;
     }
-    restRequestSequenceRef.current += 1;
   }, []);
 
   const fetchOrdersRest = useCallback(async () => {
     const generation = sessionGenerationRef.current;
     const requestSequence = ++restRequestSequenceRef.current;
     try {
-      const { data } = await api.get(`${ordersPath}?status=pending,preparing,ready,served`);
+      const selectedBranchId =
+        isCloudApiActive() && typeof window !== 'undefined'
+          ? window.localStorage.getItem('selected_branch_id')
+          : null;
+      const query = new URLSearchParams({ status: 'pending,preparing,ready,served' });
+      if (selectedBranchId) query.set('branch_id', selectedBranchId);
+      const { data } = await api.get(`${ordersPath}?${query.toString()}`);
+      const hasToken = typeof window !== 'undefined' && Boolean(
+        isCloudApiActive()
+          ? (window.localStorage.getItem('cloud_token') || window.localStorage.getItem('token'))
+          : window.localStorage.getItem('token'),
+      );
       if (
         generation !== sessionGenerationRef.current ||
         requestSequence !== restRequestSequenceRef.current ||
-        (typeof window !== 'undefined' && !window.localStorage.getItem('token'))
+        (typeof window !== 'undefined' && !hasToken)
       ) return;
       setOrders(data.orders || []);
       setCounts(data.counts || {});
@@ -337,8 +347,24 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
     }
   }, [cloudWsConnected, user]);
 
+  // Ensure Cloud KDS always fetches an initial REST snapshot upon authentication
+  // and whenever the selected branch changes, even if WebSocket connects first.
+  useEffect(() => {
+    if (!isCloudApiActive() || !user) return;
+    void fetchOrdersRest();
+    const onBranchChange = () => {
+      void fetchOrdersRest();
+    };
+    window.addEventListener('selected_branch_changed', onBranchChange);
+    window.addEventListener('storage', onBranchChange);
+    return () => {
+      window.removeEventListener('selected_branch_changed', onBranchChange);
+      window.removeEventListener('storage', onBranchChange);
+    };
+  }, [user, fetchOrdersRest]);
+
   const updateItemStatus = useCallback(
-    async (itemId: number, status: KitchenStatus, opts: { silent?: boolean; expectedStatus?: KitchenStatus } = {}) => {
+    async (itemId: string | number, status: KitchenStatus, opts: { silent?: boolean; expectedStatus?: KitchenStatus } = {}) => {
       const generation = sessionGenerationRef.current;
       updatingIdsRef.current.add(itemId);
       setUpdating(itemId);
@@ -677,7 +703,9 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const savedToken = window.localStorage.getItem('token');
+    const savedToken = isCloudApiActive()
+      ? (window.localStorage.getItem('cloud_token') || window.localStorage.getItem('token'))
+      : window.localStorage.getItem('token');
     if (!savedToken || isKdsAuthBlocked()) {
       const resetTimer = window.setTimeout(() => setLoading(false), 0);
       return () => window.clearTimeout(resetTimer);

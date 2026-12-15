@@ -17,11 +17,16 @@ interface StatusInfo {
 export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?: boolean }) {
   const tNav = useTranslations('nav');
   const tCommon = useTranslations('common');
+  const [mounted, setMounted] = useState(false);
   const [status, setStatus] = useState<StatusInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const inFlightRef = useRef(false);
   const { mode, manualOffline, isOnline, syncing, pendingOutboxCount, lastSyncAt, setMode, setOnline, setSyncing, setSyncStats } = useConnectionModeStore();
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const refreshSyncStatus = useCallback(async () => {
     if (!isElectronEnvironment()) return;
@@ -132,7 +137,12 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
     return tCommon('timeMinutes', { m: minutes });
   }
 
-  const hasElectronStatus = typeof window !== 'undefined' && Boolean(window.electronAPI?.getStatus);
+  const hasElectronStatus = mounted && typeof window !== 'undefined' && Boolean(window.electronAPI?.getStatus);
+  const displayMode = mounted ? mode : 'cloud';
+  const displayOnline = mounted ? isOnline : true;
+  const displayManualOffline = mounted ? manualOffline : false;
+  const displayPendingCount = mounted ? pendingOutboxCount : 0;
+  const displayLastSyncAt = mounted ? lastSyncAt : null;
   const isRunning = status?.server === 'running';
   const isPending = !status && !error;
 
@@ -183,22 +193,22 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
           }
         }}
         title={
-          mode === 'cloud'
+          displayMode === 'cloud'
             ? 'Connected to Cloud DB. Click to switch to Offline (Local) mode. Auto-syncs every 2h.'
-            : manualOffline
+            : displayManualOffline
               ? 'Manual Offline (Local) mode. Click to switch back to Cloud. Auto-syncs every 2h.'
               : 'Auto Offline (Local) mode. Click to retry Cloud connection.'
         }
         className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium ring-1 ring-inset transition-colors ${
-          mode === 'cloud' && isOnline
+          displayMode === 'cloud' && displayOnline
             ? 'bg-sky-50 text-sky-700 ring-sky-200/80 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800'
             : 'bg-amber-50 text-amber-700 ring-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-800'
         }`}
       >
-        {mode === 'cloud' && isOnline ? <Cloud size={12} /> : <WifiOff size={12} />}
+        {displayMode === 'cloud' && displayOnline ? <Cloud size={12} /> : <WifiOff size={12} />}
         <span>
-          {mode === 'cloud' && isOnline ? 'Cloud' : 'Offline (Local)'}
-          {pendingOutboxCount > 0 ? ` • ${pendingOutboxCount} pending` : ''}
+          {displayMode === 'cloud' && displayOnline ? 'Cloud' : 'Offline (Local)'}
+          {displayPendingCount > 0 ? ` • ${displayPendingCount} pending` : ''}
         </span>
       </button>
 
@@ -206,7 +216,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
         type="button"
         onClick={() => { void runCloudSync(); }}
         disabled={syncing}
-        title={lastSyncAt ? `Sync with Cloud now (Last: ${lastSyncAt})` : 'Sync with Cloud now (Auto every 2h)'}
+        title={displayLastSyncAt ? `Sync with Cloud now (Last: ${displayLastSyncAt})` : 'Sync with Cloud now (Auto every 2h)'}
         className="inline-flex h-6 items-center gap-1 rounded-full px-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
       >
         <RefreshCw size={11} className={syncing ? 'animate-spin' : ''} />

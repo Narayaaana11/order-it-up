@@ -82,7 +82,47 @@ async function processSingleJob(env: Env, jobId: string, job: BackgroundJobPaylo
 
     // Job execution hooks (idempotent by idempotencyKey)
     if (job.jobType === 'analytics.rollup') {
-      // Future incremental rollup hook; currently report cache invalidation handles freshness
+      const targetBranchId = job.branchId || '';
+      const today = now.slice(0, 10);
+      if (targetBranchId) {
+        const agg = await env.DB.prepare(
+          `SELECT COUNT(*) AS orders_count, COALESCE(SUM(grand_total), 0) AS total_revenue,
+                  COALESCE(SUM(tax_total), 0) AS total_tax, COALESCE(SUM(discount_total), 0) AS total_discount
+           FROM synced_orders
+           WHERE organization_id = ? AND branch_id = ? AND status != 'cancelled' AND substr(ordered_at, 1, 10) = ?`
+        ).bind(job.organizationId, targetBranchId, today).first<{ orders_count: number; total_revenue: number; total_tax: number; total_discount: number }>();
+        if (agg) {
+          await env.DB.prepare(
+            `INSERT INTO daily_sales_summary (
+               organization_id, branch_id, summary_date, orders_count, total_revenue, total_tax, total_discount, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(organization_id, branch_id, summary_date) DO UPDATE SET
+               orders_count = excluded.orders_count,
+               total_revenue = excluded.total_revenue,
+               total_tax = excluded.total_tax,
+               total_discount = excluded.total_discount,
+               updated_at = excluded.updated_at`
+          ).bind(
+            job.organizationId,
+            targetBranchId,
+            today,
+            Number(agg.orders_count || 0),
+            Number(agg.total_revenue || 0),
+            Number(agg.total_tax || 0),
+            Number(agg.total_discount || 0),
+            now,
+          ).run().catch(() => {});
+        }
+      }
+    } else if (job.jobType === 'webhook.notify') {
+      const targetUrl = typeof job.payload?.url === 'string' ? job.payload.url : '';
+      if (targetUrl.startsWith('https://')) {
+        await fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': job.idempotencyKey },
+          body: JSON.stringify(job.payload),
+        });
+      }
     }
 
     await env.DB.prepare(

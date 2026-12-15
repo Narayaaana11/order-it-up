@@ -45,16 +45,44 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectAttempt = 0;
 let activeBranchId: string | null = null;
+let activeConnectionKey: string | null = null;
 let branchResolvePromise: Promise<string | null> | null = null;
-let lastEventSeq = 0;
-let hasConnectedOnce = false;
+const branchSeqCursors = new Map<string, number>();
+const branchConnectedOnce = new Set<string>();
 const seenEventIds = new Set<string>();
 const eventListeners = new Set<EventListener>();
 const statusListeners = new Set<StatusListener>();
 
-function trackAndDedupeEvent(event: CloudRealtimeEvent): boolean {
-  if (typeof event.seq === 'number' && event.seq > lastEventSeq) {
-    lastEventSeq = event.seq;
+function getConnectionKey(orgId: string | null, branchId: string): string {
+  return `${orgId || 'default'}:${branchId}`;
+}
+
+function readStoredOrgId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const rawUser = localStorage.getItem('user');
+    if (rawUser) {
+      const parsedUser = JSON.parse(rawUser) as { organization_id?: string | null };
+      if (parsedUser?.organization_id) return String(parsedUser.organization_id);
+    }
+    const rawTenant = localStorage.getItem('tenant');
+    if (rawTenant) {
+      const parsedTenant = JSON.parse(rawTenant) as { organization_id?: string | null; id?: string | null };
+      if (parsedTenant?.organization_id) return String(parsedTenant.organization_id);
+      if (parsedTenant?.id) return String(parsedTenant.id);
+    }
+  } catch {
+    // Ignore storage parse failures
+  }
+  return null;
+}
+
+function trackAndDedupeEvent(connectionKey: string, event: CloudRealtimeEvent): boolean {
+  if (typeof event.seq === 'number') {
+    const current = branchSeqCursors.get(connectionKey) ?? 0;
+    if (event.seq > current) {
+      branchSeqCursors.set(connectionKey, event.seq);
+    }
   }
   if (event.eventId) {
     if (seenEventIds.has(event.eventId)) {
@@ -69,25 +97,36 @@ function trackAndDedupeEvent(event: CloudRealtimeEvent): boolean {
   return true;
 }
 
-async function reconcileMissedEvents(branchId: string) {
-  if (!branchId || lastEventSeq <= 0 || eventListeners.size === 0) return;
+async function reconcileMissedEvents(connectionKey: string, branchId: string) {
+  let cursor = branchSeqCursors.get(connectionKey) ?? 0;
+  if (!branchId || cursor <= 0 || eventListeners.size === 0) return;
   try {
-    const res = await cloudApi.get('/api/realtime/events', {
-      params: { branch_id: branchId, since: lastEventSeq },
-    });
-    const events = (res.data?.events || []) as Array<{ seq?: number; data?: CloudRealtimeEvent | null }>;
-    for (const row of events) {
-      const evt = row?.data;
-      if (!evt) continue;
-      const eventType = evt.event || evt.type;
-      if (!eventType || eventType === 'ping' || eventType === 'pong' || eventType === 'connected') continue;
-      const normalized: CloudRealtimeEvent = {
-        ...evt,
-        type: eventType,
-        seq: typeof row.seq === 'number' ? row.seq : evt.seq,
-      };
-      if (trackAndDedupeEvent(normalized)) {
-        notifyEvent(normalized);
+    for (let page = 0; page < 5; page += 1) {
+      const res = await cloudApi.get('/api/realtime/events', {
+        params: { branch_id: branchId, since: cursor },
+      });
+      const events = (res.data?.events || []) as Array<{ seq?: number; data?: CloudRealtimeEvent | null }>;
+      if (events.length === 0) break;
+      for (const row of events) {
+        const evt = row?.data;
+        if (!evt) continue;
+        const eventType = evt.event || evt.type;
+        if (!eventType || eventType === 'ping' || eventType === 'pong' || eventType === 'connected') continue;
+        const seq = typeof row.seq === 'number' ? row.seq : evt.seq;
+        const normalized: CloudRealtimeEvent = {
+          ...evt,
+          type: eventType,
+          seq,
+        };
+        if (typeof seq === 'number' && seq > cursor) {
+          cursor = seq;
+        }
+        if (trackAndDedupeEvent(connectionKey, normalized)) {
+          notifyEvent(normalized);
+        }
+      }
+      if (!res.data?.hasMore && events.length < 100) {
+        break;
       }
     }
   } catch {
@@ -119,6 +158,8 @@ function notifyEvent(event: CloudRealtimeEvent) {
 function readStoredBranchId(): string | null {
   if (typeof window === 'undefined') return null;
   try {
+    const selectedBranch = localStorage.getItem('selected_branch_id');
+    if (selectedBranch && selectedBranch.trim()) return selectedBranch.trim();
     const rawUser = localStorage.getItem('user');
     if (rawUser) {
       const parsedUser = JSON.parse(rawUser) as { assigned_branch_id?: string | null; branch_id?: string | null };
@@ -138,13 +179,15 @@ function readStoredBranchId(): string | null {
   return null;
 }
 
-async function resolveBranchId(): Promise<string | null> {
-  if (activeBranchId) return activeBranchId;
+async function resolveBranchId(preferredBranchId?: string | null): Promise<string | null> {
+  if (preferredBranchId && preferredBranchId.trim()) {
+    return preferredBranchId.trim();
+  }
   const stored = readStoredBranchId();
   if (stored) {
-    activeBranchId = stored;
     return stored;
   }
+  if (activeBranchId) return activeBranchId;
   if (!branchResolvePromise) {
     branchResolvePromise = cloudApi
       .get('/api/branches')
@@ -199,18 +242,31 @@ function disconnectSharedSocket() {
   }
 }
 
-async function ensureSharedConnection() {
+async function ensureSharedConnection(preferredBranchId?: string | null) {
   if (typeof window === 'undefined' || !isCloudApiActive()) return;
   if (eventListeners.size === 0) return;
-  if (sharedWs && (sharedWs.readyState === WebSocket.OPEN || sharedWs.readyState === WebSocket.CONNECTING)) {
-    return;
-  }
 
   const token = localStorage.getItem('cloud_token') || localStorage.getItem('token');
   if (!token) return;
 
-  const branchId = await resolveBranchId();
+  const branchId = await resolveBranchId(preferredBranchId);
   if (!branchId || eventListeners.size === 0) return;
+
+  const orgId = readStoredOrgId();
+  const connectionKey = getConnectionKey(orgId, branchId);
+  const branchChanged = activeConnectionKey !== null && activeConnectionKey !== connectionKey;
+
+  if (branchChanged) {
+    disconnectSharedSocket();
+    reconnectAttempt = 0;
+  }
+
+  activeBranchId = branchId;
+  activeConnectionKey = connectionKey;
+
+  if (sharedWs && (sharedWs.readyState === WebSocket.OPEN || sharedWs.readyState === WebSocket.CONNECTING)) {
+    return;
+  }
 
   try {
     const wsUrl = getCloudWsUrl('pos', { token, branchId });
@@ -222,13 +278,13 @@ async function ensureSharedConnection() {
         ws.close();
         return;
       }
-      const isReconnect = hasConnectedOnce;
-      hasConnectedOnce = true;
+      const isReconnect = branchConnectedOnce.has(connectionKey);
+      branchConnectedOnce.add(connectionKey);
       reconnectAttempt = 0;
       notifyStatus(true);
       clearTimers();
       if (isReconnect) {
-        void reconcileMissedEvents(branchId);
+        void reconcileMissedEvents(connectionKey, branchId);
       }
       heartbeatTimer = setInterval(() => {
         if (sharedWs?.readyState === WebSocket.OPEN) {
@@ -247,13 +303,18 @@ async function ensureSharedConnection() {
         const eventType = parsed?.event || parsed?.type;
         if (!parsed || !eventType || eventType === 'pong' || eventType === 'ping') return;
         if (eventType === 'connected') {
-          if (typeof parsed.latestSeq === 'number' && lastEventSeq === 0) {
-            lastEventSeq = parsed.latestSeq;
+          if (typeof parsed.latestSeq === 'number') {
+            const currentCursor = branchSeqCursors.get(connectionKey) ?? 0;
+            if (currentCursor === 0) {
+              branchSeqCursors.set(connectionKey, parsed.latestSeq);
+            } else if (parsed.latestSeq > currentCursor) {
+              void reconcileMissedEvents(connectionKey, branchId);
+            }
           }
           return;
         }
         const normalized: CloudRealtimeEvent = { ...parsed, type: eventType };
-        if (trackAndDedupeEvent(normalized)) {
+        if (trackAndDedupeEvent(connectionKey, normalized)) {
           notifyEvent(normalized);
         }
       } catch {
@@ -291,6 +352,7 @@ async function ensureSharedConnection() {
 
 export interface UseCloudRealtimeOptions {
   enabled?: boolean;
+  branchId?: string | null;
   types?: CloudRealtimeEventType[];
   onEvent: (event: CloudRealtimeEvent) => void;
 }
@@ -301,6 +363,7 @@ export interface UseCloudRealtimeOptions {
  */
 export function useCloudRealtime({
   enabled = true,
+  branchId,
   types,
   onEvent,
 }: UseCloudRealtimeOptions): { connected: boolean } {
@@ -337,24 +400,31 @@ export function useCloudRealtime({
     eventListeners.add(handleEvent);
     statusListeners.add(handleStatus);
     setConnected(sharedConnected);
-    void ensureSharedConnection();
+    void ensureSharedConnection(branchId);
 
     const handleVisibility = () => {
       if (!document.hidden) {
-        void ensureSharedConnection();
+        void ensureSharedConnection(branchId);
       }
     };
+    const handleBranchChange = () => {
+      void ensureSharedConnection(branchId);
+    };
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('selected_branch_changed', handleBranchChange);
+    window.addEventListener('storage', handleBranchChange);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('selected_branch_changed', handleBranchChange);
+      window.removeEventListener('storage', handleBranchChange);
       eventListeners.delete(handleEvent);
       statusListeners.delete(handleStatus);
       if (eventListeners.size === 0) {
         disconnectSharedSocket();
       }
     };
-  }, [enabled]);
+  }, [enabled, branchId]);
 
   return { connected };
 }

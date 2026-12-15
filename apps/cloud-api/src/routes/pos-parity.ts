@@ -1,5 +1,5 @@
 import { Env } from './pairing';
-import { UserMembership, getAuthorizedBranchIds } from '../rbac';
+import { UserMembership, getAuthorizedBranchIds, isOrgOwnerOrAdmin } from '../rbac';
 import { broadcastBranchEvent } from '../durable-objects/realtime-hub';
 import {
   SETTINGS_CACHE_TTL_SECONDS,
@@ -956,7 +956,8 @@ export async function handlePosParityRequest(
       `SELECT id, order_number, order_type, table_id, table_number, customer_name, customer_phone,
               status, kitchen_status, subtotal, tax_total, grand_total, ordered_at, updated_at
        FROM synced_orders
-       WHERE organization_id = ? AND branch_id IN (${branchPlaceholders}) AND status != 'cancelled' AND COALESCE(kitchen_status, 'pending') IN (${placeholders})
+       WHERE organization_id = ? AND branch_id IN (${branchPlaceholders}) AND status != 'cancelled'
+         AND COALESCE(NULLIF(LOWER(TRIM(kitchen_status)), ''), 'pending') IN (${placeholders})
        ORDER BY ordered_at DESC
        LIMIT 100`
     )
@@ -980,13 +981,14 @@ export async function handlePosParityRequest(
         for (const it of itemRows.results || []) {
           const oid = String(it.order_id);
           const list = itemsByOrder.get(oid) || [];
+          const normalizedItemStatus = String(it.kitchen_status || 'pending').trim().toLowerCase() || 'pending';
           list.push({
             id: it.id,
             order_id: it.order_id,
             product_id: it.product_id,
             product_name: it.product_name,
             quantity: Number(it.quantity || 1),
-            status: String(it.kitchen_status || 'pending'),
+            status: normalizedItemStatus,
             special_instructions: it.special_instructions ?? null,
             created_at: it.ordered_at,
             updated_at: it.updated_at,
@@ -994,10 +996,52 @@ export async function handlePosParityRequest(
           itemsByOrder.set(oid, list);
         }
       }
+      // Fallback: if any order has no synced_order_items rows, synthesize from kitchen_tickets.items_json
+      const missingItemOrderIds = orderIds.filter((oid) => (itemsByOrder.get(oid) || []).length === 0);
+      if (missingItemOrderIds.length > 0) {
+        for (let i = 0; i < missingItemOrderIds.length; i += 40) {
+          const chunk = missingItemOrderIds.slice(i, i + 40);
+          const ticketPlaceholders = chunk.map(() => '?').join(',');
+          const ticketRows = await env.DB.prepare(
+            `SELECT id, order_id, status, items_json, created_at, updated_at
+             FROM kitchen_tickets
+             WHERE order_id IN (${ticketPlaceholders}) AND organization_id = ?`
+          )
+            .bind(...chunk, orgId)
+            .all<Record<string, unknown>>();
+          for (const tk of ticketRows.results || []) {
+            const oid = String(tk.order_id);
+            if ((itemsByOrder.get(oid) || []).length > 0) continue;
+            let parsedItems: Array<Record<string, unknown>> = [];
+            try {
+              const raw = typeof tk.items_json === 'string' ? JSON.parse(tk.items_json) : tk.items_json;
+              if (Array.isArray(raw)) parsedItems = raw;
+            } catch {
+              parsedItems = [];
+            }
+            const tkStatusRaw = String(tk.status || 'pending').trim().toLowerCase();
+            const tkStatus = tkStatusRaw === 'completed' ? 'served' : (tkStatusRaw || 'pending');
+            itemsByOrder.set(
+              oid,
+              parsedItems.map((pi, idx) => ({
+                id: `${tk.id}:${idx}`,
+                order_id: oid,
+                product_id: String(pi.product_id || `ticket-item-${idx}`),
+                product_name: String(pi.product_name || 'Item'),
+                quantity: Number(pi.quantity || 1),
+                status: String(pi.status || tkStatus).trim().toLowerCase() || 'pending',
+                special_instructions: (pi.instructions ?? pi.special_instructions ?? null) as string | null,
+                created_at: tk.created_at,
+                updated_at: tk.updated_at,
+              })),
+            );
+          }
+        }
+      }
     }
     const counts: Record<string, number> = { pending: 0, preparing: 0, ready: 0, served: 0 };
     const orders = rawOrders.map((o) => {
-      const ks = String(o.kitchen_status || 'pending');
+      const ks = String(o.kitchen_status || 'pending').trim().toLowerCase() || 'pending';
       if (ks in counts) counts[ks] += 1;
       const oid = String(o.id);
       return {
@@ -1081,8 +1125,204 @@ export async function handlePosParityRequest(
     ]);
     return Response.json({ ok: true, id: itemId, status: nextStatus, order_kitchen_status: orderKitchenStatus });
   }
-  if (path === '/api/kitchen-stations') {
-    return Response.json({ stations: [{ id: 'main', name: 'Main Kitchen', is_default: 1 }] });
+  if (path === '/api/kitchen-stations' && method === 'GET') {
+    const url = new URL(request.url);
+    const requestedBranchId = url.searchParams.get('branch_id');
+    const branchIds = await getAuthorizedBranchIds(env.DB, orgId, memberships, requestedBranchId);
+    if (requestedBranchId && branchIds.length === 0) {
+      return Response.json({ error: 'Forbidden: branch access denied' }, { status: 403 });
+    }
+    const targetBranchId = branchIds[0] || '';
+    const row = await env.DB.prepare(
+      `SELECT value FROM cloud_settings WHERE organization_id = ? AND branch_id = ? AND key = 'kitchen_stations'`
+    ).bind(orgId, targetBranchId).first<{ value?: string }>();
+    let stations: Array<Record<string, unknown>> = [];
+    try {
+      const parsed = row?.value ? JSON.parse(row.value) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) stations = parsed;
+    } catch {
+      stations = [];
+    }
+    if (stations.length === 0) {
+      stations = [{ id: 'main', name: 'Main Kitchen', category_ids: '[]', printer_id: null, user_ids: [], is_default: 1 }];
+    }
+    return Response.json({ kitchenStations: stations, stations });
+  }
+  if (path === '/api/kitchen-stations' && method === 'POST') {
+    const role = String(claims.role || '').toLowerCase();
+    const canManage = isOrgOwnerOrAdmin(memberships) || ['owner', 'super_admin', 'manager', 'branch_manager'].includes(role);
+    if (!canManage) {
+      return Response.json({ error: 'Forbidden: manager or owner role required' }, { status: 403 });
+    }
+    const body = (await readJson(request)) || {};
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name) {
+      return Response.json({ error: 'Station name is required' }, { status: 400 });
+    }
+    const requestedBranchId = typeof body.branch_id === 'string' ? body.branch_id.trim() : null;
+    const branchIds = await getAuthorizedBranchIds(env.DB, orgId, memberships, requestedBranchId);
+    if (requestedBranchId && branchIds.length === 0) {
+      return Response.json({ error: 'Forbidden: branch access denied' }, { status: 403 });
+    }
+    const targetBranchId = branchIds[0] || '';
+    const row = await env.DB.prepare(
+      `SELECT value FROM cloud_settings WHERE organization_id = ? AND branch_id = ? AND key = 'kitchen_stations'`
+    ).bind(orgId, targetBranchId).first<{ value?: string }>();
+    let stations: Array<Record<string, unknown>> = [];
+    try {
+      const parsed = row?.value ? JSON.parse(row.value) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) stations = parsed;
+    } catch {
+      stations = [];
+    }
+    if (stations.length === 0) {
+      stations = [{ id: 'main', name: 'Main Kitchen', category_ids: '[]', printer_id: null, user_ids: [], is_default: 1 }];
+    }
+    const categoryIds = Array.isArray(body.category_ids) ? body.category_ids.map(String) : [];
+    const now = new Date().toISOString();
+    const newStation = {
+      id: crypto.randomUUID(),
+      name,
+      category_ids: JSON.stringify(categoryIds),
+      printer_id: typeof body.printer_id === 'string' && body.printer_id.trim() ? body.printer_id.trim() : null,
+      user_ids: [] as string[],
+      is_default: 0,
+      created_at: now,
+      updated_at: now,
+    };
+    stations.push(newStation);
+    await env.DB.prepare(
+      `INSERT INTO cloud_settings (organization_id, branch_id, key, value, updated_at)
+       VALUES (?, ?, 'kitchen_stations', ?, ?)
+       ON CONFLICT(organization_id, branch_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    ).bind(orgId, targetBranchId, JSON.stringify(stations), now).run();
+    return Response.json({ kitchenStation: newStation }, { status: 201 });
+  }
+  const stationUsersMatch = path.match(/^\/api\/kitchen-stations\/([^/]+)\/users$/);
+  if (stationUsersMatch && method === 'PUT') {
+    const stationId = decodeURIComponent(stationUsersMatch[1]);
+    const role = String(claims.role || '').toLowerCase();
+    const canManage = isOrgOwnerOrAdmin(memberships) || ['owner', 'super_admin', 'manager', 'branch_manager'].includes(role);
+    if (!canManage) {
+      return Response.json({ error: 'Forbidden: manager or owner role required' }, { status: 403 });
+    }
+    const body = (await readJson(request)) || {};
+    const requestedBranchId = typeof body.branch_id === 'string' ? body.branch_id.trim() : null;
+    const branchIds = await getAuthorizedBranchIds(env.DB, orgId, memberships, requestedBranchId);
+    const targetBranchId = branchIds[0] || '';
+    const row = await env.DB.prepare(
+      `SELECT value FROM cloud_settings WHERE organization_id = ? AND branch_id = ? AND key = 'kitchen_stations'`
+    ).bind(orgId, targetBranchId).first<{ value?: string }>();
+    let stations: Array<Record<string, unknown>> = [];
+    try {
+      const parsed = row?.value ? JSON.parse(row.value) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) stations = parsed;
+    } catch {
+      stations = [];
+    }
+    if (stations.length === 0) {
+      stations = [{ id: 'main', name: 'Main Kitchen', category_ids: '[]', printer_id: null, user_ids: [], is_default: 1 }];
+    }
+    const idx = stations.findIndex((s) => String(s.id) === stationId);
+    if (idx === -1) {
+      return Response.json({ error: 'Kitchen station not found' }, { status: 404 });
+    }
+    const rawUserIds = Array.isArray(body.user_ids) ? body.user_ids.map(String) : [];
+    const validUsers: Array<Record<string, unknown>> = [];
+    if (rawUserIds.length > 0) {
+      const placeholders = rawUserIds.map(() => '?').join(',');
+      const userRows = await env.DB.prepare(
+        `SELECT id, name, email, role FROM cloud_users WHERE organization_id = ? AND id IN (${placeholders})`
+      ).bind(orgId, ...rawUserIds).all<Record<string, unknown>>();
+      validUsers.push(...(userRows.results || []));
+    }
+    const now = new Date().toISOString();
+    stations[idx] = { ...stations[idx], user_ids: validUsers.map((u) => String(u.id)), updated_at: now };
+    await env.DB.prepare(
+      `INSERT INTO cloud_settings (organization_id, branch_id, key, value, updated_at)
+       VALUES (?, ?, 'kitchen_stations', ?, ?)
+       ON CONFLICT(organization_id, branch_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    ).bind(orgId, targetBranchId, JSON.stringify(stations), now).run();
+    return Response.json({ ok: true, users: validUsers });
+  }
+  const stationDetailMatch = path.match(/^\/api\/kitchen-stations\/([^/]+)$/);
+  if (stationDetailMatch) {
+    const stationId = decodeURIComponent(stationDetailMatch[1]);
+    const url = new URL(request.url);
+    const requestedBranchId = url.searchParams.get('branch_id');
+    const branchIds = await getAuthorizedBranchIds(env.DB, orgId, memberships, requestedBranchId);
+    if (requestedBranchId && branchIds.length === 0) {
+      return Response.json({ error: 'Forbidden: branch access denied' }, { status: 403 });
+    }
+    const targetBranchId = branchIds[0] || '';
+    const row = await env.DB.prepare(
+      `SELECT value FROM cloud_settings WHERE organization_id = ? AND branch_id = ? AND key = 'kitchen_stations'`
+    ).bind(orgId, targetBranchId).first<{ value?: string }>();
+    let stations: Array<Record<string, unknown>> = [];
+    try {
+      const parsed = row?.value ? JSON.parse(row.value) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) stations = parsed;
+    } catch {
+      stations = [];
+    }
+    if (stations.length === 0) {
+      stations = [{ id: 'main', name: 'Main Kitchen', category_ids: '[]', printer_id: null, user_ids: [], is_default: 1 }];
+    }
+    const idx = stations.findIndex((s) => String(s.id) === stationId);
+    if (idx === -1) {
+      return Response.json({ error: 'Kitchen station not found' }, { status: 404 });
+    }
+    if (method === 'GET') {
+      const station = stations[idx];
+      const userIds = Array.isArray(station.user_ids) ? station.user_ids.map(String) : [];
+      let users: Array<Record<string, unknown>> = [];
+      if (userIds.length > 0) {
+        const placeholders = userIds.map(() => '?').join(',');
+        const userRows = await env.DB.prepare(
+          `SELECT id, name, email, role FROM cloud_users WHERE organization_id = ? AND id IN (${placeholders})`
+        ).bind(orgId, ...userIds).all<Record<string, unknown>>();
+        users = userRows.results || [];
+      }
+      return Response.json({ kitchenStation: { ...station, users } });
+    }
+    const role = String(claims.role || '').toLowerCase();
+    const canManage = isOrgOwnerOrAdmin(memberships) || ['owner', 'super_admin', 'manager', 'branch_manager'].includes(role);
+    if (!canManage) {
+      return Response.json({ error: 'Forbidden: manager or owner role required' }, { status: 403 });
+    }
+    const now = new Date().toISOString();
+    if (method === 'PUT') {
+      const body = (await readJson(request)) || {};
+      const name = typeof body.name === 'string' ? body.name.trim() : String(stations[idx].name || '');
+      if (!name) {
+        return Response.json({ error: 'Station name is required' }, { status: 400 });
+      }
+      const categoryIds = Array.isArray(body.category_ids)
+        ? JSON.stringify(body.category_ids.map(String))
+        : stations[idx].category_ids;
+      const printerId = body.printer_id !== undefined
+        ? (typeof body.printer_id === 'string' && body.printer_id.trim() ? body.printer_id.trim() : null)
+        : stations[idx].printer_id;
+      stations[idx] = { ...stations[idx], name, category_ids: categoryIds, printer_id: printerId, updated_at: now };
+      await env.DB.prepare(
+        `INSERT INTO cloud_settings (organization_id, branch_id, key, value, updated_at)
+         VALUES (?, ?, 'kitchen_stations', ?, ?)
+         ON CONFLICT(organization_id, branch_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      ).bind(orgId, targetBranchId, JSON.stringify(stations), now).run();
+      return Response.json({ kitchenStation: stations[idx] });
+    }
+    if (method === 'DELETE') {
+      if (stationId === 'main' || stations[idx].is_default === 1) {
+        return Response.json({ error: 'Cannot delete the default kitchen station' }, { status: 400 });
+      }
+      stations.splice(idx, 1);
+      await env.DB.prepare(
+        `INSERT INTO cloud_settings (organization_id, branch_id, key, value, updated_at)
+         VALUES (?, ?, 'kitchen_stations', ?, ?)
+         ON CONFLICT(organization_id, branch_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      ).bind(orgId, targetBranchId, JSON.stringify(stations), now).run();
+      return Response.json({ ok: true });
+    }
   }
   if (path === '/api/customers/alerts') {
     return Response.json({ alerts: [] });

@@ -10,10 +10,11 @@ export default function GlobalNotifications() {
   const tCustomers = useTranslations('customers');
   const tCommon = useTranslations('common');
   const [invalidPhonesCount, setInvalidPhonesCount] = useState(0);
-  const [isOnline, setIsOnline] = useState(() => typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [isOnline, setIsOnline] = useState(true);
 
-  // Offline detection
+  // Offline detection (sync after mount to avoid SSR/CSR hydration mismatch)
   useEffect(() => {
+    setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);

@@ -205,12 +205,110 @@ async function main() {
   const createdOrder = await createOrderRes.json() as any;
   assert.equal(createdOrder.order.kitchen_status, 'pending');
 
-  // Org A KDS sees the ticket; Org B KDS does NOT; Org A requesting Org B branch gets 403
+  // Org A KDS sees the ticket with full item-level contract; Org B KDS does NOT; Org A requesting Org B branch gets 403
   const kdsA = await req('/api/kitchen/orders?branch_id=br-a1', tokenA);
   assert.equal(kdsA.status, 200);
   const kdsAJson = await kdsA.json() as any;
   assert.equal(kdsAJson.orders.length, 1);
   assert.equal(kdsAJson.orders[0].id, createdOrder.order.id);
+  assert.equal(kdsAJson.orders[0].items.length, 1);
+  assert.equal(typeof kdsAJson.orders[0].items[0].id, 'string');
+  assert.ok(kdsAJson.orders[0].items[0].id.length > 0);
+  assert.equal(kdsAJson.orders[0].items[0].product_name, 'Paneer Tikka');
+  assert.equal(kdsAJson.orders[0].items[0].status, 'pending');
+
+  // KDS item status transition: pending -> preparing -> ready -> served
+  const kdsItemId = kdsAJson.orders[0].items[0].id;
+  for (const nextStatus of ['preparing', 'ready', 'served'] as const) {
+    const patchRes = await req(`/api/order-items/${encodeURIComponent(kdsItemId)}/status`, tokenA, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patchJson = await patchRes.json() as any;
+    assert.equal(patchJson.status, nextStatus);
+    assert.equal(patchJson.order_kitchen_status, nextStatus);
+  }
+  const kdsAfterTransitions = await (await req('/api/kitchen/orders?branch_id=br-a1', tokenA)).json() as any;
+  assert.equal(kdsAfterTransitions.orders[0].items[0].status, 'served');
+
+  // Idempotency-Key replay (same payload -> 200 idempotent; different payload -> 409; concurrent retries -> 1 order)
+  const retrySameRes = await req('/api/orders', tokenA, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'idem-perf-1' },
+    body: JSON.stringify({
+      branch_id: 'br-a1',
+      type: 'dine_in',
+      table_id: 'tbl-a1',
+      items: [{ product_id: 'prod-a1', quantity: 2 }],
+    }),
+  });
+  assert.equal(retrySameRes.status, 200);
+  const retrySameJson = await retrySameRes.json() as any;
+  assert.equal(retrySameJson.idempotent, true);
+  assert.equal(retrySameJson.order.id, createdOrder.order.id);
+
+  const retryConflictRes = await req('/api/orders', tokenA, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'idem-perf-1' },
+    body: JSON.stringify({
+      branch_id: 'br-a1',
+      type: 'dine_in',
+      table_id: 'tbl-a1',
+      items: [{ product_id: 'prod-a1', quantity: 5 }],
+    }),
+  });
+  assert.equal(retryConflictRes.status, 409);
+
+  const concurrentResults = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      req('/api/orders', tokenA, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'idem-concurrent-1' },
+        body: JSON.stringify({
+          branch_id: 'br-a1',
+          type: 'takeaway',
+          items: [{ product_id: 'prod-a1', quantity: 1 }],
+        }),
+      }),
+    ),
+  );
+  const concurrentBodies = await Promise.all(concurrentResults.map((r) => r.json() as Promise<any>));
+  const uniqueConcurrentOrderIds = new Set(concurrentBodies.map((b) => b.order?.id).filter(Boolean));
+  assert.equal(uniqueConcurrentOrderIds.size, 1);
+  assert.ok(concurrentResults.every((r) => r.status === 200 || r.status === 201));
+
+  // Kitchen Station CRUD & RBAC
+  const stationsListRes = await req('/api/kitchen-stations?branch_id=br-a1', tokenA);
+  assert.equal(stationsListRes.status, 200);
+  const stationsListJson = await stationsListRes.json() as any;
+  assert.ok(Array.isArray(stationsListJson.kitchenStations));
+  assert.equal(stationsListJson.kitchenStations[0].id, 'main');
+
+  const createStationRes = await req('/api/kitchen-stations', tokenA, {
+    method: 'POST',
+    body: JSON.stringify({ branch_id: 'br-a1', name: 'Tandoor Grill', category_ids: ['cat-a'] }),
+  });
+  assert.equal(createStationRes.status, 201);
+  const createdStation = (await createStationRes.json() as any).kitchenStation;
+  assert.equal(createdStation.name, 'Tandoor Grill');
+
+  const getStationRes = await req(`/api/kitchen-stations/${createdStation.id}?branch_id=br-a1`, tokenA);
+  assert.equal(getStationRes.status, 200);
+  const assignUsersRes = await req(`/api/kitchen-stations/${createdStation.id}/users`, tokenA, {
+    method: 'PUT',
+    body: JSON.stringify({ branch_id: 'br-a1', user_ids: ['usr-a'] }),
+  });
+  assert.equal(assignUsersRes.status, 200);
+  const assignUsersJson = await assignUsersRes.json() as any;
+  assert.equal(assignUsersJson.users.length, 1);
+
+  const deleteStationRes = await req(`/api/kitchen-stations/${createdStation.id}?branch_id=br-a1`, tokenA, {
+    method: 'DELETE',
+  });
+  assert.equal(deleteStationRes.status, 200);
+  const deleteMainRes = await req('/api/kitchen-stations/main?branch_id=br-a1', tokenA, { method: 'DELETE' });
+  assert.equal(deleteMainRes.status, 400);
 
   const kdsB = await req('/api/kitchen/orders?branch_id=br-b1', tokenB);
   assert.equal(kdsB.status, 200);

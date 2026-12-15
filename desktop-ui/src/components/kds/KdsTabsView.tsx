@@ -19,8 +19,8 @@ import { Ltr } from '@/components/layout/Ltr';
 
 export interface KdsTabsViewProps {
   orders: KdsOrder[];
-  updating: number | null;
-  updateItemStatus: (itemId: number, status: KitchenStatus, opts?: { expectedStatus?: KitchenStatus }) => Promise<boolean>;
+  updating: string | number | null;
+  updateItemStatus: (itemId: string | number, status: KitchenStatus, opts?: { expectedStatus?: KitchenStatus }) => Promise<boolean>;
 }
 
 interface ModalItem {

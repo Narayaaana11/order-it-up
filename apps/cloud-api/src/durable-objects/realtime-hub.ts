@@ -147,8 +147,12 @@ export class RealtimeHub {
       const rows = sinceSeq > 0
         ? (sql?.exec('SELECT id, type, entity_id, payload_json, created_at FROM branch_events WHERE id > ? ORDER BY id ASC LIMIT 100', sinceSeq).toArray?.() || [])
         : (sql?.exec('SELECT id, type, entity_id, payload_json, created_at FROM branch_events ORDER BY id DESC LIMIT 25').toArray?.() || []);
+      const latestRow = sql?.exec('SELECT MAX(id) AS latest_seq FROM branch_events').toArray?.()?.[0];
+      const latestSeq = Number(latestRow?.latest_seq || 0);
       return Response.json({
         ok: true,
+        latestSeq,
+        hasMore: sinceSeq > 0 && rows.length === 100,
         connectedClients: this.state.getWebSockets().length,
         events: rows.map((row) => {
           const parsed = typeof row.payload_json === 'string' ? JSON.parse(row.payload_json) : null;

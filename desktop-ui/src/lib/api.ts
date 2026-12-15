@@ -136,6 +136,52 @@ function attachAuthToken(instance: typeof api, forceCloud = false) {
 attachAuthToken(api, false);
 attachAuthToken(cloudApi, true);
 
+const inflightGetRequests = new Map<string, Promise<any>>();
+const shortLivedGetCache = new Map<string, { expiresAt: number; response: any }>();
+
+function installGetDeduplication(instance: typeof api) {
+  const originalGet = instance.get.bind(instance);
+  instance.get = ((url: string, config?: any) => {
+    if (typeof window === 'undefined' || config?.signal) {
+      return originalGet(url, config);
+    }
+    const useCloud = instance === cloudApi || isCloudApiActive();
+    const token = useCloud
+      ? (localStorage.getItem('cloud_token') || localStorage.getItem('token') || '')
+      : (localStorage.getItem('token') || localStorage.getItem('cloud_token') || '');
+    const branch = localStorage.getItem('selected_branch_id') || '';
+    const paramsKey = config?.params ? JSON.stringify(config.params) : '';
+    const key = `${useCloud ? 'cloud' : 'local'}:${branch}:${token.slice(-12)}:${url}:${paramsKey}`;
+
+    const isBootstrapMetadata = url === '/auth/me' || url === '/branches' || url === '/settings/kds_enabled' || url === '/settings/kds';
+    if (isBootstrapMetadata) {
+      const cached = shortLivedGetCache.get(key);
+      if (cached && cached.expiresAt > Date.now()) {
+        return Promise.resolve(cached.response);
+      }
+    }
+
+    const inflight = inflightGetRequests.get(key);
+    if (inflight) return inflight;
+
+    const promise = originalGet(url, config)
+      .then((res) => {
+        if (isBootstrapMetadata) {
+          shortLivedGetCache.set(key, { expiresAt: Date.now() + 2000, response: res });
+        }
+        return res;
+      })
+      .finally(() => {
+        inflightGetRequests.delete(key);
+      });
+    inflightGetRequests.set(key, promise);
+    return promise;
+  }) as typeof instance.get;
+}
+
+installGetDeduplication(api);
+installGetDeduplication(cloudApi);
+
 function handleAuthError(error: any, isCloudClient = false) {
   if (error.response?.status === 401 && typeof window !== 'undefined') {
     const reqUrl = String(error.config?.url || '');

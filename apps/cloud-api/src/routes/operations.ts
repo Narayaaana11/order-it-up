@@ -28,13 +28,54 @@ function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
-async function resolveCloudOrderModifiers(db: any, orgId: string, productId: string | null, rawModifiers: unknown): Promise<{ modifiers?: Array<{ id?: string; name: string; price: number; quantity: number }>; error?: string }> {
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function buildOrderRequestFingerprint(branchId: string, body: any): string {
+  const rawItems = Array.isArray(body?.items) ? body.items : [];
+  const normalizedItems = rawItems.map((it: any) => ({
+    product_id: typeof it?.product_id === 'string' ? it.product_id.trim() : (it?.product_id ?? null),
+    product_name: typeof it?.product_name === 'string' ? it.product_name.trim() : null,
+    quantity: Number(it?.quantity ?? 1),
+    unit_price: it?.unit_price !== undefined ? Number(it.unit_price) : null,
+    discount_amount: it?.discount_amount !== undefined ? Number(it.discount_amount) : 0,
+    special_instructions: typeof it?.special_instructions === 'string' ? it.special_instructions.trim() : null,
+    modifiers: Array.isArray(it?.modifiers) ? it.modifiers : [],
+  }));
+  return JSON.stringify({
+    branch_id: branchId,
+    order_type: typeof body?.order_type === 'string' ? body.order_type : (typeof body?.type === 'string' ? body.type : 'dine_in'),
+    table_id: typeof body?.table_id === 'string' && body.table_id.trim() ? body.table_id.trim() : null,
+    table_number: typeof body?.table_number === 'string' ? body.table_number.trim() : null,
+    customer_name: typeof body?.customer_name === 'string' ? body.customer_name.trim() : null,
+    customer_phone: typeof body?.customer_phone === 'string' ? body.customer_phone.trim() : null,
+    delivery_address: typeof body?.delivery_address === 'string' ? body.delivery_address.trim() : null,
+    notes: typeof body?.notes === 'string' ? body.notes.trim() : (typeof body?.special_instructions === 'string' ? body.special_instructions.trim() : null),
+    payment_method: typeof body?.payment_method === 'string' ? body.payment_method : 'cash',
+    order_discount: typeof body?.order_discount === 'number' ? body.order_discount : (typeof body?.discount_total === 'number' ? body.discount_total : 0),
+    discount_reason: typeof body?.discount_reason === 'string' ? body.discount_reason.trim() : '',
+    items: normalizedItems,
+  });
+}
+
+async function resolveCloudOrderModifiers(
+  db: any,
+  orgId: string,
+  productId: string | null,
+  rawModifiers: unknown,
+  preloadedGroupsByProduct?: Map<string, any[]>,
+): Promise<{ modifiers?: Array<{ id?: string; name: string; price: number; quantity: number }>; error?: string }> {
   if (rawModifiers === undefined || rawModifiers === null) rawModifiers = [];
   if (!Array.isArray(rawModifiers) || rawModifiers.length > 100) return { error: 'Invalid modifier selection' };
 
-  const groupsByProduct = productId
-    ? await loadProductAddonGroups(db, orgId, [productId])
-    : new Map<string, any[]>();
+  const groupsByProduct = preloadedGroupsByProduct
+    ? preloadedGroupsByProduct
+    : (productId ? await loadProductAddonGroups(db, orgId, [productId]) : new Map<string, any[]>());
   const groups = productId ? groupsByProduct.get(productId) || [] : [];
   const addons = new Map<string, { name: string; price: number; group: any }>();
   for (const group of groups) {
@@ -575,6 +616,39 @@ export async function handleCreateOrder(
     return Response.json({ error: 'Branch does not exist in this organization' }, { status: 404 });
   }
 
+  const idempotencyKey = (typeof body?.idempotency_key === 'string' && body.idempotency_key.trim())
+    ? body.idempotency_key.trim()
+    : request.headers.get('Idempotency-Key')?.trim() || null;
+  const idempotencyKeyHash = idempotencyKey ? await sha256Hex(idempotencyKey) : null;
+  const requestHash = idempotencyKey ? await sha256Hex(buildOrderRequestFingerprint(branchId, body)) : null;
+
+  if (idempotencyKeyHash && requestHash) {
+    const existingIdem = await env.DB.prepare(`
+      SELECT order_id, request_hash
+      FROM order_idempotency
+      WHERE organization_id = ? AND branch_id = ? AND idempotency_key_hash = ?
+    `).bind(orgId, branchId, idempotencyKeyHash).first<{ order_id: string; request_hash: string }>();
+
+    if (existingIdem) {
+      if (existingIdem.request_hash !== requestHash) {
+        return Response.json({
+          error: `Conflict: Idempotency key "${idempotencyKey}" was previously used for a different order payload`,
+        }, { status: 409 });
+      }
+      const existingByIdem = await env.DB.prepare(`
+        SELECT * FROM synced_orders WHERE id = ? AND organization_id = ? AND branch_id = ?
+      `).bind(existingIdem.order_id, orgId, branchId).first<any>();
+      if (existingByIdem) {
+        return Response.json({
+          success: true,
+          idempotent: true,
+          message: 'Order already exists; acknowledged idempotently',
+          order: existingByIdem,
+        }, { status: 200 });
+      }
+    }
+  }
+
   const orderId = typeof body?.id === 'string' && body.id.trim() ? body.id.trim() : crypto.randomUUID();
 
   // Idempotency check: if an order with this ID already exists
@@ -647,18 +721,41 @@ export async function handleCreateOrder(
   let taxTotal = 0;
   let discountTotal = 0;
 
+  const uniqueProductIds = Array.from(
+    new Set(
+      rawItems
+        .map((it: any) => (typeof it?.product_id === 'string' && it.product_id.trim() ? it.product_id.trim() : null))
+        .filter((id: string | null): id is string => Boolean(id)),
+    ),
+  );
+  const preloadedAddonGroups = uniqueProductIds.length > 0
+    ? await loadProductAddonGroups(env.DB, orgId, uniqueProductIds)
+    : new Map<string, any[]>();
+
+  const itemValidations = await Promise.all(
+    rawItems.map(async (rawItem: any) => {
+      const pid = typeof rawItem?.product_id === 'string' ? rawItem.product_id : null;
+      const modifierResolution = await resolveCloudOrderModifiers(env.DB, orgId, pid, rawItem?.modifiers, preloadedAddonGroups);
+      if (modifierResolution.error) {
+        return { error: modifierResolution.error };
+      }
+      const valResult = await validateAndPriceItem(env.DB, orgId, branchId, { ...rawItem, modifiers: modifierResolution.modifiers }, userRole, {
+        managerAuthorized: isManagerApproved,
+        catalogModifiersValidated: true,
+      });
+      if (!valResult.valid || !valResult.item) {
+        return { error: valResult.error || 'Invalid order item' };
+      }
+      return { item: valResult.item };
+    }),
+  );
+
   const processedItems: any[] = [];
-  for (const rawItem of rawItems) {
-    const modifierResolution = await resolveCloudOrderModifiers(env.DB, orgId, typeof rawItem?.product_id === 'string' ? rawItem.product_id : null, rawItem?.modifiers);
-    if (modifierResolution.error) return Response.json({ error: modifierResolution.error }, { status: 400 });
-    const valResult = await validateAndPriceItem(env.DB, orgId, branchId, { ...rawItem, modifiers: modifierResolution.modifiers }, userRole, {
-      managerAuthorized: isManagerApproved,
-      catalogModifiersValidated: true,
-    });
-    if (!valResult.valid || !valResult.item) {
-      return Response.json({ error: valResult.error || 'Invalid order item' }, { status: 400 });
+  for (const res of itemValidations) {
+    if ('error' in res && res.error) {
+      return Response.json({ error: res.error }, { status: 400 });
     }
-    const item = valResult.item;
+    const item = res.item!;
     if (!taxesEnabled) {
       item.tax_amount = 0;
     }
@@ -826,7 +923,48 @@ export async function handleCreateOrder(
     )
   );
 
-  await env.DB.batch(batchStatements);
+  // 5. Persist idempotency record atomically with the order
+  if (idempotencyKeyHash && requestHash) {
+    batchStatements.push(
+      env.DB.prepare(`
+        INSERT INTO order_idempotency (
+          organization_id, branch_id, idempotency_key_hash, request_hash, order_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+      `).bind(orgId, branchId, idempotencyKeyHash, requestHash, orderId, now)
+    );
+  }
+
+  try {
+    await env.DB.batch(batchStatements);
+  } catch (err) {
+    // Handle concurrent duplicate retries racing past the initial lookup
+    if (idempotencyKeyHash && requestHash) {
+      const winner = await env.DB.prepare(`
+        SELECT order_id, request_hash
+        FROM order_idempotency
+        WHERE organization_id = ? AND branch_id = ? AND idempotency_key_hash = ?
+      `).bind(orgId, branchId, idempotencyKeyHash).first<{ order_id: string; request_hash: string }>();
+      if (winner) {
+        if (winner.request_hash !== requestHash) {
+          return Response.json({
+            error: `Conflict: Idempotency key "${idempotencyKey}" was previously used for a different order payload`,
+          }, { status: 409 });
+        }
+        const winningOrder = await env.DB.prepare(`
+          SELECT * FROM synced_orders WHERE id = ? AND organization_id = ? AND branch_id = ?
+        `).bind(winner.order_id, orgId, branchId).first<any>();
+        if (winningOrder) {
+          return Response.json({
+            success: true,
+            idempotent: true,
+            message: 'Order already exists; acknowledged idempotently',
+            order: winningOrder,
+          }, { status: 200 });
+        }
+      }
+    }
+    throw err;
+  }
 
   if (orderType === 'online') {
     try {
@@ -1197,31 +1335,39 @@ export async function handleUpdateOrderStatus(
       }, { status: 400 });
     }
 
-    const reason = typeof body?.cancellation_reason === 'string' && body.cancellation_reason.trim()
+    const reason = (typeof body?.cancellation_reason === 'string' && body.cancellation_reason.trim())
       ? body.cancellation_reason.trim()
-      : 'Voided by cashier';
+      : (typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'Voided by cashier');
 
-    await env.DB.prepare(`
-      UPDATE synced_orders
-      SET status = 'cancelled', kitchen_status = 'cancelled',
-          cancellation_reason = ?, cancelled_by_user_id = ?, cancelled_at = ?,
-          version = ?, updated_at = ?
-      WHERE id = ?
-    `).bind(reason, userId, now, newVersion, now, orderId).run();
+    const cancelBatch: any[] = [
+      env.DB.prepare(`
+        UPDATE synced_orders
+        SET status = 'cancelled', kitchen_status = 'cancelled',
+            cancellation_reason = ?, cancelled_by_user_id = ?, cancelled_at = ?,
+            version = ?, updated_at = ?
+        WHERE id = ?
+      `).bind(reason, userId, now, newVersion, now, orderId),
+      env.DB.prepare(`
+        UPDATE synced_order_items SET kitchen_status = 'voided', updated_at = ?
+        WHERE order_id = ? AND COALESCE(kitchen_status, 'pending') != 'voided'
+      `).bind(now, orderId),
+      env.DB.prepare(`
+        UPDATE kitchen_tickets SET status = 'cancelled', updated_at = ?
+        WHERE order_id = ? AND status IN ('pending', 'preparing', 'ready')
+      `).bind(now, orderId),
+    ];
 
     // Release table if order was dine-in
     if (order.table_id) {
-      await env.DB.prepare(`
-        UPDATE dining_tables SET status = 'available', current_order_id = NULL, updated_at = ?
-        WHERE id = ?
-      `).bind(now, order.table_id).run();
+      cancelBatch.push(
+        env.DB.prepare(`
+          UPDATE dining_tables SET status = 'available', current_order_id = NULL, updated_at = ?
+          WHERE id = ?
+        `).bind(now, order.table_id),
+      );
     }
 
-    // Cancel all open kitchen tickets for this order
-    await env.DB.prepare(`
-      UPDATE kitchen_tickets SET status = 'cancelled', updated_at = ?
-      WHERE order_id = ? AND status IN ('pending', 'preparing')
-    `).bind(now, orderId).run();
+    await env.DB.batch(cancelBatch);
 
     await dispatchBranchEvent(env, ctx, {
       type: 'order.updated',
