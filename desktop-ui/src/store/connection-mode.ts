@@ -2,35 +2,43 @@ import { create } from 'zustand';
 import { getCloudApiUrl } from '@/lib/urls';
 
 export type DesktopConnectionMode = 'cloud' | 'local';
+export type ConnectivitySyncState = 'online' | 'syncing' | 'offline' | 'sync_error';
 
-const MODE_STORAGE_KEY = 'oiu_connection_mode';
-const MANUAL_OFFLINE_KEY = 'oiu_manual_offline';
 const LAST_SYNC_KEY = 'oiu_last_cloud_sync_at';
 export const TWO_HOUR_SYNC_MS = 2 * 60 * 60 * 1000;
+export const CLOUD_RECOVERY_PROBE_MS = 30_000;
 
 interface ConnectionModeState {
   mode: DesktopConnectionMode;
   manualOffline: boolean;
   isOnline: boolean;
   syncing: boolean;
+  syncState: ConnectivitySyncState;
   lastSyncAt: string | null;
+  lastSyncError: string | null;
   pendingOutboxCount: number;
+  failedOutboxCount: number;
   setMode: (mode: DesktopConnectionMode, manual?: boolean) => void;
   setOnline: (online: boolean) => void;
   setSyncing: (syncing: boolean) => void;
-  setSyncStats: (stats: { pendingOutboxCount?: number; lastSyncAt?: string | null }) => void;
+  setSyncStats: (stats: {
+    pendingOutboxCount?: number;
+    failedOutboxCount?: number;
+    lastSyncAt?: string | null;
+    lastSyncError?: string | null;
+  }) => void;
 }
 
-function readStoredMode(): DesktopConnectionMode {
-  if (typeof window === 'undefined') return 'cloud';
-  const stored = localStorage.getItem(MODE_STORAGE_KEY);
-  if (stored === 'local' || stored === 'cloud') return stored;
-  return localStorage.getItem('oiu_auth_mode') === 'local' ? 'local' : 'cloud';
-}
-
-function readStoredBool(key: string): boolean {
-  if (typeof window === 'undefined') return false;
-  return localStorage.getItem(key) === 'true';
+function deriveSyncState(
+  isOnline: boolean,
+  mode: DesktopConnectionMode,
+  syncing: boolean,
+  failedOutboxCount: number,
+): ConnectivitySyncState {
+  if (syncing) return 'syncing';
+  if (!isOnline || mode === 'local') return 'offline';
+  if (failedOutboxCount > 0) return 'sync_error';
+  return 'online';
 }
 
 function readStoredString(key: string): string | null {
@@ -39,33 +47,50 @@ function readStoredString(key: string): string | null {
 }
 
 export const useConnectionModeStore = create<ConnectionModeState>((set) => ({
-  mode: readStoredMode(),
-  manualOffline: readStoredBool(MANUAL_OFFLINE_KEY),
+  mode: typeof window !== 'undefined' && localStorage.getItem('oiu_auth_mode') === 'local' ? 'local' : 'cloud',
+  manualOffline: false,
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   syncing: false,
+  syncState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'online',
   lastSyncAt: readStoredString(LAST_SYNC_KEY),
+  lastSyncError: null,
   pendingOutboxCount: 0,
+  failedOutboxCount: 0,
 
   setMode: (mode, manual = false) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(MODE_STORAGE_KEY, mode);
-      localStorage.setItem(MANUAL_OFFLINE_KEY, String(manual));
-    }
-    set({ mode, manualOffline: manual });
+    set((prev) => ({
+      mode,
+      manualOffline: manual,
+      syncState: deriveSyncState(prev.isOnline, mode, prev.syncing, prev.failedOutboxCount),
+    }));
   },
 
-  setOnline: (isOnline) => set({ isOnline }),
+  setOnline: (isOnline) =>
+    set((prev) => ({
+      isOnline,
+      syncState: deriveSyncState(isOnline, prev.mode, prev.syncing, prev.failedOutboxCount),
+    })),
 
-  setSyncing: (syncing) => set({ syncing }),
+  setSyncing: (syncing) =>
+    set((prev) => ({
+      syncing,
+      syncState: deriveSyncState(prev.isOnline, prev.mode, syncing, prev.failedOutboxCount),
+    })),
 
-  setSyncStats: ({ pendingOutboxCount, lastSyncAt }) =>
+  setSyncStats: ({ pendingOutboxCount, failedOutboxCount, lastSyncAt, lastSyncError }) =>
     set((prev) => {
       if (typeof window !== 'undefined' && lastSyncAt !== undefined) {
         if (lastSyncAt) localStorage.setItem(LAST_SYNC_KEY, lastSyncAt);
       }
+      const nextPending = pendingOutboxCount ?? prev.pendingOutboxCount;
+      const nextFailed = failedOutboxCount ?? prev.failedOutboxCount;
+      const nextError = lastSyncError !== undefined ? lastSyncError : prev.lastSyncError;
       return {
-        pendingOutboxCount: pendingOutboxCount ?? prev.pendingOutboxCount,
+        pendingOutboxCount: nextPending,
+        failedOutboxCount: nextFailed,
         lastSyncAt: lastSyncAt !== undefined ? lastSyncAt : prev.lastSyncAt,
+        lastSyncError: nextError,
+        syncState: deriveSyncState(prev.isOnline, prev.mode, prev.syncing, nextFailed),
       };
     }),
 }));

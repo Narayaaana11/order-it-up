@@ -239,23 +239,28 @@ api.interceptors.response.use(
     if (isNetworkError && wasCloudRequest) {
       const conn = useConnectionModeStore.getState();
       conn.setOnline(false);
-      if (conn.mode === 'cloud') {
+      if (isElectronEnvironment() && conn.mode === 'cloud') {
         conn.setMode('local', false);
       }
 
       const method = String(err?.config?.method || 'get').toLowerCase();
       const url = String(err?.config?.url || '');
       const isMutation = ['post', 'put', 'patch', 'delete'].includes(method);
-      if (isMutation && !url.includes('/auth/') && !url.startsWith('/system/')) {
+      if (isElectronEnvironment() && isMutation && !url.includes('/auth/') && !url.startsWith('/system/')) {
         try {
           const parsedBody =
             typeof err?.config?.data === 'string'
               ? JSON.parse(err.config.data)
               : err?.config?.data;
+          const idempotencyKey =
+            err?.config?.headers?.['Idempotency-Key'] ||
+            err?.config?.headers?.['idempotency-key'] ||
+            undefined;
           await axios.post(`${getLocalApiBaseUrl()}/system/offline-outbox`, {
             method: method.toUpperCase(),
             path: url,
             payload: parsedBody ?? {},
+            ...(idempotencyKey ? { idempotencyKey: String(idempotencyKey) } : {}),
           });
           conn.setSyncStats({ pendingOutboxCount: conn.pendingOutboxCount + 1 });
         } catch {

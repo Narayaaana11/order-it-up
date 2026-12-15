@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { Server, HardDrive, Clock, AlertCircle, CheckCircle, Cloud, WifiOff, RefreshCw } from 'lucide-react';
+import { Server, HardDrive, Clock, AlertCircle, CheckCircle, Cloud, WifiOff, RefreshCw, AlertTriangle } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import api, { isElectronEnvironment } from '@/lib/api';
-import { useConnectionModeStore, checkCloudReachable, TWO_HOUR_SYNC_MS } from '@/store/connection-mode';
+import { useConnectionModeStore, checkCloudReachable, TWO_HOUR_SYNC_MS, CLOUD_RECOVERY_PROBE_MS } from '@/store/connection-mode';
 import UpdateBadge from './UpdateBadge';
 
 interface StatusInfo {
@@ -22,7 +22,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
   const [error, setError] = useState<string | null>(null);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const inFlightRef = useRef(false);
-  const { mode, manualOffline, isOnline, syncing, pendingOutboxCount, lastSyncAt, setMode, setOnline, setSyncing, setSyncStats } = useConnectionModeStore();
+  const { mode, isOnline, syncing, syncState, pendingOutboxCount, failedOutboxCount, lastSyncAt, lastSyncError, setMode, setOnline, setSyncing, setSyncStats } = useConnectionModeStore();
 
   useEffect(() => {
     setMounted(true);
@@ -34,7 +34,9 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
       const { data } = await api.get('/system/sync-status');
       setSyncStats({
         pendingOutboxCount: Number(data?.pendingCount || 0),
+        failedOutboxCount: Number(data?.failedCount || 0),
         lastSyncAt: data?.lastSyncAt ?? null,
+        lastSyncError: data?.lastError ?? null,
       });
     } catch {
       // Ignore status fetch failure
@@ -46,7 +48,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
     const reachable = await checkCloudReachable();
     setOnline(reachable);
     if (!reachable) {
-      if (useConnectionModeStore.getState().mode === 'cloud') {
+      if (isElectronEnvironment() && useConnectionModeStore.getState().mode === 'cloud') {
         setMode('local', false);
       }
       return;
@@ -54,9 +56,11 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
     if (!isElectronEnvironment()) {
       setSyncStats({
         pendingOutboxCount: 0,
+        failedOutboxCount: 0,
         lastSyncAt: new Date().toISOString(),
+        lastSyncError: null,
       });
-      if (!useConnectionModeStore.getState().manualOffline && useConnectionModeStore.getState().mode === 'local') {
+      if (useConnectionModeStore.getState().mode === 'local') {
         setMode('cloud', false);
       }
       return;
@@ -66,13 +70,15 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
       const { data } = await api.post('/system/sync-now');
       setSyncStats({
         pendingOutboxCount: Number(data?.pendingCount || 0),
+        failedOutboxCount: Number(data?.failedCount || 0),
         lastSyncAt: data?.lastSyncAt || new Date().toISOString(),
+        lastSyncError: data?.lastError ?? null,
       });
-      if (!useConnectionModeStore.getState().manualOffline && useConnectionModeStore.getState().mode === 'local') {
+      if (useConnectionModeStore.getState().mode === 'local') {
         setMode('cloud', false);
       }
     } catch {
-      // Keep local data queued until next 2h sync or manual retry
+      // Keep local data queued until next sync or manual retry
     } finally {
       setSyncing(false);
     }
@@ -81,26 +87,33 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
   useEffect(() => {
     void refreshSyncStatus();
     const conn = useConnectionModeStore.getState();
-    if (!conn.manualOffline && conn.mode === 'local') {
+    if (conn.mode === 'local' || conn.pendingOutboxCount > 0) {
       void runCloudSync();
     }
     const onOnline = () => { void runCloudSync(); };
     const onOffline = () => {
       setOnline(false);
-      if (useConnectionModeStore.getState().mode === 'cloud') {
+      if (isElectronEnvironment() && useConnectionModeStore.getState().mode === 'cloud') {
         setMode('local', false);
       }
     };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
 
-    // Guaranteed 2-hour sync cycle regardless of Cloud or Offline (Local) mode
+    // Guaranteed 2-hour sync cycle + 30s automatic recovery probe when offline
     const twoHourTimer = setInterval(() => { void runCloudSync(); }, TWO_HOUR_SYNC_MS);
+    const recoveryTimer = setInterval(() => {
+      const state = useConnectionModeStore.getState();
+      if (!state.isOnline || state.mode === 'local' || state.pendingOutboxCount > 0) {
+        void runCloudSync();
+      }
+    }, CLOUD_RECOVERY_PROBE_MS);
 
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       clearInterval(twoHourTimer);
+      clearInterval(recoveryTimer);
     };
   }, [refreshSyncStatus, runCloudSync, setOnline, setMode]);
 
@@ -140,9 +153,11 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
   const hasElectronStatus = mounted && typeof window !== 'undefined' && Boolean(window.electronAPI?.getStatus);
   const displayMode = mounted ? mode : 'cloud';
   const displayOnline = mounted ? isOnline : true;
-  const displayManualOffline = mounted ? manualOffline : false;
+  const displaySyncState = mounted ? syncState : 'online';
   const displayPendingCount = mounted ? pendingOutboxCount : 0;
+  const displayFailedCount = mounted ? failedOutboxCount : 0;
   const displayLastSyncAt = mounted ? lastSyncAt : null;
+  const displayLastSyncError = mounted ? lastSyncError : null;
   const isRunning = status?.server === 'running';
   const isPending = !status && !error;
 
@@ -182,45 +197,54 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
         <span className="hidden text-red-600 sm:inline">{error}</span>
       )}
 
-      <button
-        type="button"
-        onClick={() => {
-          if (mode === 'cloud') {
-            setMode('local', true);
-          } else {
-            setMode('cloud', false);
-            void runCloudSync();
-          }
-        }}
+      <div
         title={
-          displayMode === 'cloud'
-            ? 'Connected to Cloud DB. Click to switch to Offline (Local) mode. Auto-syncs every 2h.'
-            : displayManualOffline
-              ? 'Manual Offline (Local) mode. Click to switch back to Cloud. Auto-syncs every 2h.'
-              : 'Auto Offline (Local) mode. Click to retry Cloud connection.'
+          displaySyncState === 'syncing'
+            ? `Uploading ${displayPendingCount} pending transaction(s) to Cloud`
+            : displaySyncState === 'sync_error'
+              ? `Sync error (${displayFailedCount} failed): ${displayLastSyncError || 'Will retry automatically'}`
+              : displaySyncState === 'offline'
+                ? (hasElectronStatus
+                    ? `Offline — Local SQLite operations active${displayPendingCount > 0 ? ` (${displayPendingCount} waiting to sync)` : ''}`
+                    : 'Cloud connection unavailable — Please reconnect')
+                : `Connected — All changes synchronized${displayLastSyncAt ? ` (Last: ${displayLastSyncAt})` : ''}`
         }
         className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium ring-1 ring-inset transition-colors ${
-          displayMode === 'cloud' && displayOnline
-            ? 'bg-sky-50 text-sky-700 ring-sky-200/80 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800'
-            : 'bg-amber-50 text-amber-700 ring-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-800'
+          displaySyncState === 'sync_error'
+            ? 'bg-red-50 text-red-700 ring-red-200/80 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-800'
+            : displaySyncState === 'offline'
+              ? 'bg-amber-50 text-amber-700 ring-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-800'
+              : 'bg-sky-50 text-sky-700 ring-sky-200/80 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800'
         }`}
       >
-        {displayMode === 'cloud' && displayOnline ? <Cloud size={12} /> : <WifiOff size={12} />}
+        {displaySyncState === 'sync_error' ? (
+          <AlertTriangle size={12} />
+        ) : displaySyncState === 'offline' ? (
+          <WifiOff size={12} />
+        ) : (
+          <Cloud size={12} />
+        )}
         <span>
-          {displayMode === 'cloud' && displayOnline ? 'Cloud' : 'Offline (Local)'}
-          {displayPendingCount > 0 ? ` • ${displayPendingCount} pending` : ''}
+          {displaySyncState === 'syncing'
+            ? `Syncing${displayPendingCount > 0 ? ` (${displayPendingCount})` : '...'}`
+            : displaySyncState === 'sync_error'
+              ? `Sync Error (${displayFailedCount})`
+              : displaySyncState === 'offline'
+                ? (displayMode === 'local' || !displayOnline ? 'Offline' : 'Disconnected')
+                : 'Connected'}
+          {displaySyncState !== 'syncing' && displayPendingCount > 0 ? ` • ${displayPendingCount} pending` : ''}
         </span>
-      </button>
+      </div>
 
       <button
         type="button"
         onClick={() => { void runCloudSync(); }}
         disabled={syncing}
-        title={displayLastSyncAt ? `Sync with Cloud now (Last: ${displayLastSyncAt})` : 'Sync with Cloud now (Auto every 2h)'}
+        title={displayLastSyncAt ? `Sync with Cloud now (Last: ${displayLastSyncAt})` : 'Sync with Cloud now'}
         className="inline-flex h-6 items-center gap-1 rounded-full px-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
       >
         <RefreshCw size={11} className={syncing ? 'animate-spin' : ''} />
-        <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync'}</span>
+        <span className="hidden sm:inline">{syncing ? 'Syncing...' : displaySyncState === 'sync_error' ? 'Retry Sync' : 'Sync'}</span>
       </button>
 
       <div className="ms-auto flex h-full items-center divide-x divide-border/70">

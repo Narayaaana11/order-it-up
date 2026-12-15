@@ -208,7 +208,11 @@ router.post('/offline-outbox', asyncHandler(async (req: Request, res: Response) 
   if (!targetPath) {
     return res.status(400).json({ ok: false, error: 'path is required' });
   }
-  const payload = JSON.stringify(req.body?.payload ?? {});
+  const idempotencyKey = typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()
+    ? req.body.idempotencyKey.trim()
+    : `off-${crypto.randomUUID()}`;
+  const rawPayload = req.body?.payload && typeof req.body.payload === 'object' ? req.body.payload : {};
+  const payload = JSON.stringify({ ...rawPayload, idempotency_key: rawPayload.idempotency_key || idempotencyKey });
   const id = `off-${crypto.randomUUID()}`;
   const ts = now();
   const db = getDatabase();
@@ -216,21 +220,28 @@ router.post('/offline-outbox', asyncHandler(async (req: Request, res: Response) 
     INSERT INTO cloud_sync_outbox (id, event_type, entity_type, entity_id, payload, status, attempt_count, created_at, updated_at)
     VALUES (?, 'offline.http', ?, ?, ?, 'pending', 0, ?, ?)
   `).run(id, method, targetPath, payload, ts, ts);
-  res.status(201).json({ ok: true, id });
+  res.status(201).json({ ok: true, id, idempotencyKey });
 }));
 
-// GET /api/system/sync-status — pending outbox count & last synced timestamp
+// GET /api/system/sync-status — pending outbox count, failed count, & last synced timestamp
 router.get('/sync-status', asyncHandler(async (_req: Request, res: Response) => {
   const db = getDatabase();
   const pendingRow = db.prepare(`
     SELECT COUNT(*) AS count FROM cloud_sync_outbox WHERE status != 'synced'
   `).get() as { count: number } | undefined;
+  const failedRow = db.prepare(`
+    SELECT COUNT(*) AS count, MAX(last_error) AS last_error
+    FROM cloud_sync_outbox
+    WHERE status != 'synced' AND attempt_count > 0 AND last_error IS NOT NULL
+  `).get() as { count: number; last_error: string | null } | undefined;
   const lastRow = db.prepare(`
     SELECT MAX(delivered_at) AS last_sync_at FROM cloud_sync_outbox WHERE status = 'synced'
   `).get() as { last_sync_at: string | null } | undefined;
   res.json({
     ok: true,
     pendingCount: Number(pendingRow?.count || 0),
+    failedCount: Number(failedRow?.count || 0),
+    lastError: failedRow?.last_error || null,
     lastSyncAt: lastRow?.last_sync_at || null,
     twoHourIntervalMs: 2 * 60 * 60 * 1000,
   });
@@ -250,15 +261,26 @@ router.post('/sync-now', asyncHandler(async (req: Request, res: Response) => {
 
   let synced = 0;
   let failed = 0;
+  let lastError: string | null = null;
   const ts = now();
 
   for (const row of pending) {
     try {
       const apiPath = row.entity_id.startsWith('/api/') ? row.entity_id : `/api${row.entity_id.startsWith('/') ? '' : '/'}${row.entity_id}`;
+      let parsedPayload: Record<string, unknown> | null = null;
+      try {
+        parsedPayload = JSON.parse(row.payload);
+      } catch {
+        parsedPayload = null;
+      }
+      const idemKey = typeof parsedPayload?.idempotency_key === 'string' && parsedPayload.idempotency_key.trim()
+        ? parsedPayload.idempotency_key.trim()
+        : row.id;
       const resp = await fetch(`${cloudBase}${apiPath}`, {
         method: row.entity_type || 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Idempotency-Key': idemKey,
           ...(authHeader ? { Authorization: authHeader } : {}),
         },
         body: row.entity_type === 'GET' ? undefined : row.payload,
@@ -273,33 +295,52 @@ router.post('/sync-now', asyncHandler(async (req: Request, res: Response) => {
         synced += 1;
       } else {
         const errText = await resp.text().catch(() => `HTTP ${resp.status}`);
+        lastError = errText.slice(0, 300);
         db.prepare(`
           UPDATE cloud_sync_outbox
           SET attempt_count = attempt_count + 1, last_error = ?, updated_at = ?
           WHERE id = ?
-        `).run(errText.slice(0, 300), ts, row.id);
+        `).run(lastError, ts, row.id);
         failed += 1;
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Network error';
+      lastError = msg.slice(0, 300);
       db.prepare(`
         UPDATE cloud_sync_outbox
         SET attempt_count = attempt_count + 1, last_error = ?, updated_at = ?
         WHERE id = ?
-      `).run(String(err?.message || 'Network error').slice(0, 300), ts, row.id);
+      `).run(lastError, ts, row.id);
       failed += 1;
     }
   }
 
+  // Prune only old acknowledged outbox entries (>7 days); retain all business records locally.
+  db.prepare(`
+    DELETE FROM cloud_sync_outbox
+    WHERE status = 'synced' AND delivered_at IS NOT NULL AND delivered_at < datetime('now', '-7 days')
+  `).run();
+
   const remainingRow = db.prepare(`
     SELECT COUNT(*) AS count FROM cloud_sync_outbox WHERE status != 'synced'
   `).get() as { count: number } | undefined;
+  const failedRow = db.prepare(`
+    SELECT COUNT(*) AS count, MAX(last_error) AS last_error
+    FROM cloud_sync_outbox
+    WHERE status != 'synced' AND attempt_count > 0 AND last_error IS NOT NULL
+  `).get() as { count: number; last_error: string | null } | undefined;
+  const lastRow = db.prepare(`
+    SELECT MAX(delivered_at) AS last_sync_at FROM cloud_sync_outbox WHERE status = 'synced'
+  `).get() as { last_sync_at: string | null } | undefined;
 
   res.json({
     ok: true,
     synced,
     failed,
+    failedCount: Number(failedRow?.count || 0),
+    lastError: lastError || failedRow?.last_error || null,
     pendingCount: Number(remainingRow?.count || 0),
-    lastSyncAt: synced > 0 ? ts : null,
+    lastSyncAt: lastRow?.last_sync_at || (synced > 0 ? ts : null),
   });
 }));
 

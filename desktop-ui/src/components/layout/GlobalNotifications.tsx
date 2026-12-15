@@ -4,17 +4,19 @@ import { useEffect, useState } from 'react';
 import { AlertCircle, ChevronRight, WifiOff } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'use-intl';
-import api, { isCloudApiActive } from '@/lib/api';
+import api, { isCapacitorEnvironment, isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 
 export default function GlobalNotifications() {
   const tCustomers = useTranslations('customers');
   const tCommon = useTranslations('common');
   const [invalidPhonesCount, setInvalidPhonesCount] = useState(0);
   const [isOnline, setIsOnline] = useState(true);
+  const [isOfflineCapable, setIsOfflineCapable] = useState(true);
 
   // Offline detection (sync after mount to avoid SSR/CSR hydration mismatch)
   useEffect(() => {
     setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
+    setIsOfflineCapable(isElectronEnvironment() || isCapacitorEnvironment());
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);
@@ -53,13 +55,19 @@ export default function GlobalNotifications() {
               <WifiOff className="w-4 h-4 text-amber-400" />
             </div>
             <div>
-              <p className="text-sm font-bold leading-tight">You&apos;re offline</p>
-              <p className="text-xs text-white/60 leading-tight">Orders will be saved and sync when you reconnect</p>
+              <p className="text-sm font-bold leading-tight">
+                {isOfflineCapable ? 'Offline mode active' : 'Cloud connection unavailable'}
+              </p>
+              <p className="text-xs text-white/60 leading-tight">
+                {isOfflineCapable
+                  ? 'Orders are saved locally and will sync automatically when you reconnect'
+                  : 'Reconnect to the internet to submit new orders. Offline billing is not available in Web POS.'}
+              </p>
             </div>
           </div>
           <span className="flex items-center gap-1.5 text-xs text-amber-400 font-semibold bg-amber-400/10 px-2.5 py-1 rounded-full">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-            Offline Mode
+            {isOfflineCapable ? 'Local Operations Active' : 'Connection Unavailable'}
           </span>
         </div>
       )}
