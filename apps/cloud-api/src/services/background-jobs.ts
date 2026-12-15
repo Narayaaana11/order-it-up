@@ -71,15 +71,48 @@ export async function enqueueBackgroundJob(
   return { queued: true, mode: 'outbox' };
 }
 
-async function processSingleJob(env: Env, jobId: string, job: BackgroundJobPayload): Promise<void> {
-  const now = new Date().toISOString();
+function isSafeExternalHttpsUrl(rawUrl: string): boolean {
+  let parsed: URL;
   try {
-    await env.DB.prepare(
-      `UPDATE background_jobs SET status = 'processing', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'pending'`
-    )
-      .bind(now, jobId)
-      .run();
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '[::1]' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    return false;
+  }
+  return true;
+}
 
+export async function processSingleJob(env: Env, jobId: string, job: BackgroundJobPayload): Promise<boolean> {
+  const now = new Date().toISOString();
+  const claimResult = await env.DB.prepare(
+    `UPDATE background_jobs
+     SET status = 'processing', attempts = attempts + 1, updated_at = ?
+     WHERE id = ? AND status = 'pending'`
+  )
+    .bind(now, jobId)
+    .run();
+
+  if (Number(claimResult?.meta?.changes || 0) === 0) {
+    return false;
+  }
+
+  try {
     // Job execution hooks (idempotent by idempotencyKey)
     if (job.jobType === 'analytics.rollup') {
       const targetBranchId = job.branchId || '';
@@ -111,18 +144,49 @@ async function processSingleJob(env: Env, jobId: string, job: BackgroundJobPaylo
             Number(agg.total_tax || 0),
             Number(agg.total_discount || 0),
             now,
-          ).run().catch(() => {});
+          ).run();
         }
       }
     } else if (job.jobType === 'webhook.notify') {
-      const targetUrl = typeof job.payload?.url === 'string' ? job.payload.url : '';
-      if (targetUrl.startsWith('https://')) {
-        await fetch(targetUrl, {
+      const targetUrl = typeof job.payload?.url === 'string' ? job.payload.url.trim() : '';
+      if (!isSafeExternalHttpsUrl(targetUrl)) {
+        throw new Error('Invalid or unsafe webhook destination URL');
+      }
+      const res = await fetch(targetUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': job.idempotencyKey },
+        body: JSON.stringify(job.payload),
+      });
+      if (!res.ok) {
+        throw new Error(`Webhook delivery failed with HTTP ${res.status}`);
+      }
+    } else if (job.jobType === 'receipt.render') {
+      const orderId = typeof job.payload?.orderId === 'string' ? job.payload.orderId.trim() : '';
+      if (!orderId) throw new Error('receipt.render requires payload.orderId');
+      const order = await env.DB.prepare(
+        `SELECT id, order_number, grand_total FROM synced_orders WHERE id = ? AND organization_id = ?`
+      ).bind(orderId, job.organizationId).first<{ id: string; order_number: string; grand_total: number }>();
+      if (!order) throw new Error(`Order ${orderId} not found for receipt.render`);
+    } else if (job.jobType === 'whatsapp.receipt') {
+      const orderId = typeof job.payload?.orderId === 'string' ? job.payload.orderId.trim() : '';
+      const phone = typeof job.payload?.phone === 'string' ? job.payload.phone.trim() : '';
+      if (!orderId || !phone) throw new Error('whatsapp.receipt requires payload.orderId and payload.phone');
+      const gatewayUrl = typeof job.payload?.gatewayUrl === 'string' ? job.payload.gatewayUrl.trim() : '';
+      if (gatewayUrl) {
+        if (!isSafeExternalHttpsUrl(gatewayUrl)) {
+          throw new Error('Invalid or unsafe WhatsApp gateway URL');
+        }
+        const res = await fetch(gatewayUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': job.idempotencyKey },
-          body: JSON.stringify(job.payload),
+          body: JSON.stringify({ orderId, phone, organizationId: job.organizationId }),
         });
+        if (!res.ok) {
+          throw new Error(`WhatsApp receipt delivery failed with HTTP ${res.status}`);
+        }
       }
+    } else {
+      throw new Error(`Unsupported background job type: ${String(job.jobType)}`);
     }
 
     await env.DB.prepare(
@@ -130,6 +194,7 @@ async function processSingleJob(env: Env, jobId: string, job: BackgroundJobPaylo
     )
       .bind(new Date().toISOString(), jobId)
       .run();
+    return true;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown job error';
     const nextRetry = new Date(Date.now() + 60_000).toISOString();
@@ -144,6 +209,7 @@ async function processSingleJob(env: Env, jobId: string, job: BackgroundJobPaylo
       .bind(message.slice(0, 500), nextRetry, new Date().toISOString(), jobId)
       .run()
       .catch(() => {});
+    return false;
   }
 }
 

@@ -36,6 +36,19 @@ async function sha256Hex(input: string): Promise<string> {
     .join('');
 }
 
+function normalizeFingerprintModifiers(raw: unknown): unknown[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry: any) => {
+    if (!entry || typeof entry !== 'object') return entry;
+    return {
+      id: entry.id !== undefined ? String(entry.id) : null,
+      name: typeof entry.name === 'string' ? entry.name.trim() : null,
+      price: entry.price !== undefined ? Number(entry.price) : null,
+      quantity: entry.quantity !== undefined ? Number(entry.quantity) : 1,
+    };
+  });
+}
+
 function buildOrderRequestFingerprint(branchId: string, body: any): string {
   const rawItems = Array.isArray(body?.items) ? body.items : [];
   const normalizedItems = rawItems.map((it: any) => ({
@@ -45,13 +58,18 @@ function buildOrderRequestFingerprint(branchId: string, body: any): string {
     unit_price: it?.unit_price !== undefined ? Number(it.unit_price) : null,
     discount_amount: it?.discount_amount !== undefined ? Number(it.discount_amount) : 0,
     special_instructions: typeof it?.special_instructions === 'string' ? it.special_instructions.trim() : null,
-    modifiers: Array.isArray(it?.modifiers) ? it.modifiers : [],
+    modifiers: normalizeFingerprintModifiers(it?.modifiers),
+    addons: normalizeFingerprintModifiers(it?.addons),
   }));
   return JSON.stringify({
     branch_id: branchId,
+    terminal_id: typeof body?.terminal_id === 'string' && body.terminal_id.trim() ? body.terminal_id.trim() : null,
     order_type: typeof body?.order_type === 'string' ? body.order_type : (typeof body?.type === 'string' ? body.type : 'dine_in'),
     table_id: typeof body?.table_id === 'string' && body.table_id.trim() ? body.table_id.trim() : null,
     table_number: typeof body?.table_number === 'string' ? body.table_number.trim() : null,
+    guest_count: typeof body?.guest_count === 'number' ? body.guest_count : null,
+    online_platform: typeof body?.online_platform === 'string' && body.online_platform.trim() ? body.online_platform.trim().toLowerCase() : null,
+    external_order_id: typeof body?.external_order_id === 'string' && body.external_order_id.trim() ? body.external_order_id.trim() : null,
     customer_name: typeof body?.customer_name === 'string' ? body.customer_name.trim() : null,
     customer_phone: typeof body?.customer_phone === 'string' ? body.customer_phone.trim() : null,
     delivery_address: typeof body?.delivery_address === 'string' ? body.delivery_address.trim() : null,
@@ -735,7 +753,8 @@ export async function handleCreateOrder(
   const itemValidations = await Promise.all(
     rawItems.map(async (rawItem: any) => {
       const pid = typeof rawItem?.product_id === 'string' ? rawItem.product_id : null;
-      const modifierResolution = await resolveCloudOrderModifiers(env.DB, orgId, pid, rawItem?.modifiers, preloadedAddonGroups);
+      const rawMods = rawItem?.modifiers !== undefined ? rawItem.modifiers : rawItem?.addons;
+      const modifierResolution = await resolveCloudOrderModifiers(env.DB, orgId, pid, rawMods, preloadedAddonGroups);
       if (modifierResolution.error) {
         return { error: modifierResolution.error };
       }

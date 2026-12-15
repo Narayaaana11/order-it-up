@@ -52,6 +52,17 @@ const branchConnectedOnce = new Set<string>();
 const seenEventIds = new Set<string>();
 const eventListeners = new Set<EventListener>();
 const statusListeners = new Set<StatusListener>();
+const resyncListeners = new Set<() => void>();
+
+function notifyResync() {
+  for (const listener of resyncListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
 
 function getConnectionKey(orgId: string | null, branchId: string): string {
   return `${orgId || 'default'}:${branchId}`;
@@ -98,15 +109,21 @@ function trackAndDedupeEvent(connectionKey: string, event: CloudRealtimeEvent): 
 }
 
 async function reconcileMissedEvents(connectionKey: string, branchId: string) {
-  let cursor = branchSeqCursors.get(connectionKey) ?? 0;
+  const initialCursor = branchSeqCursors.get(connectionKey) ?? 0;
+  let cursor = initialCursor;
   if (!branchId || cursor <= 0 || eventListeners.size === 0) return;
   try {
+    let gapDetected = false;
+    let replayExhausted = false;
     for (let page = 0; page < 5; page += 1) {
       const res = await cloudApi.get('/api/realtime/events', {
         params: { branch_id: branchId, since: cursor },
       });
       const events = (res.data?.events || []) as Array<{ seq?: number; data?: CloudRealtimeEvent | null }>;
       if (events.length === 0) break;
+      if (page === 0 && typeof events[0]?.seq === 'number' && events[0].seq > initialCursor + 1) {
+        gapDetected = true;
+      }
       for (const row of events) {
         const evt = row?.data;
         if (!evt) continue;
@@ -128,6 +145,15 @@ async function reconcileMissedEvents(connectionKey: string, branchId: string) {
       if (!res.data?.hasMore && events.length < 100) {
         break;
       }
+      if (page === 4) {
+        replayExhausted = true;
+        if (typeof res.data?.latestSeq === 'number' && res.data.latestSeq > cursor) {
+          branchSeqCursors.set(connectionKey, res.data.latestSeq);
+        }
+      }
+    }
+    if (gapDetected || replayExhausted) {
+      notifyResync();
     }
   } catch {
     // Reconciliation is best-effort; fallback polling handles recovery if offline.
@@ -259,6 +285,7 @@ async function ensureSharedConnection(preferredBranchId?: string | null) {
   if (branchChanged) {
     disconnectSharedSocket();
     reconnectAttempt = 0;
+    notifyResync();
   }
 
   activeBranchId = branchId;
@@ -355,6 +382,7 @@ export interface UseCloudRealtimeOptions {
   branchId?: string | null;
   types?: CloudRealtimeEventType[];
   onEvent: (event: CloudRealtimeEvent) => void;
+  onResync?: () => void;
 }
 
 /**
@@ -366,14 +394,20 @@ export function useCloudRealtime({
   branchId,
   types,
   onEvent,
+  onResync,
 }: UseCloudRealtimeOptions): { connected: boolean } {
   const [connected, setConnected] = useState<boolean>(false);
   const onEventRef = useRef(onEvent);
+  const onResyncRef = useRef(onResync);
   const typesRef = useRef(types);
 
   useEffect(() => {
     onEventRef.current = onEvent;
   }, [onEvent]);
+
+  useEffect(() => {
+    onResyncRef.current = onResync;
+  }, [onResync]);
 
   useEffect(() => {
     typesRef.current = types;
@@ -397,8 +431,17 @@ export function useCloudRealtime({
       setConnected(isConnected);
     };
 
+    const handleResync = () => {
+      if (onResyncRef.current) {
+        onResyncRef.current();
+      } else {
+        onEventRef.current({ type: 'order.updated', event: 'order.updated' });
+      }
+    };
+
     eventListeners.add(handleEvent);
     statusListeners.add(handleStatus);
+    resyncListeners.add(handleResync);
     setConnected(sharedConnected);
     void ensureSharedConnection(branchId);
 
@@ -420,6 +463,7 @@ export function useCloudRealtime({
       window.removeEventListener('storage', handleBranchChange);
       eventListeners.delete(handleEvent);
       statusListeners.delete(handleStatus);
+      resyncListeners.delete(handleResync);
       if (eventListeners.size === 0) {
         disconnectSharedSocket();
       }

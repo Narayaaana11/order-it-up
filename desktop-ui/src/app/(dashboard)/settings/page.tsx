@@ -1052,8 +1052,16 @@ export default function SettingsPage() {
   }>({ name: '', category_ids: [], printer_id: '', user_ids: [] });
   const [savingStation, setSavingStation] = useState(false);
 
+  const getStationBranchId = () => {
+    if (typeof window === 'undefined' || !isCloudApiActive()) return undefined;
+    return window.localStorage.getItem('selected_branch_id') || undefined;
+  };
+
   const fetchStations = () => {
-    api.get('/kitchen-stations').then((res) => setStations(res.data.kitchenStations || [])).catch(() => {});
+    const branchId = getStationBranchId();
+    api.get('/kitchen-stations', { params: branchId ? { branch_id: branchId } : undefined })
+      .then((res) => setStations(res.data.kitchenStations || []))
+      .catch(() => {});
   };
   const fetchStationCategories = () => {
     api.get('/categories').then((res) => setStationCategories(res.data.categories || [])).catch(() => {});
@@ -1063,7 +1071,8 @@ export default function SettingsPage() {
   };
   const fetchStationUsers = async (stationId: string) => {
     try {
-      const res = await api.get(`/kitchen-stations/${stationId}`);
+      const branchId = getStationBranchId();
+      const res = await api.get(`/kitchen-stations/${stationId}`, { params: branchId ? { branch_id: branchId } : undefined });
       setStationUsersByStation((prev) => ({ ...prev, [stationId]: res.data.kitchenStation.users || [] }));
     } catch { /* ignore */ }
   };
@@ -1081,7 +1090,8 @@ export default function SettingsPage() {
     let userIds: string[] = stationUsersByStation[station.id]?.map((u) => u.id) || [];
     if (!stationUsersByStation[station.id]) {
       try {
-        const res = await api.get(`/kitchen-stations/${station.id}`);
+        const branchId = getStationBranchId();
+        const res = await api.get(`/kitchen-stations/${station.id}`, { params: branchId ? { branch_id: branchId } : undefined });
         const users = res.data.kitchenStation.users || [];
         setStationUsersByStation((prev) => ({ ...prev, [station.id]: users }));
         userIds = users.map((u: StaffOption) => u.id);
@@ -1103,10 +1113,12 @@ export default function SettingsPage() {
     if (!stationForm.name.trim()) { toast.error(t('stationNameRequired')); return; }
     setSavingStation(true);
     try {
+      const branchId = getStationBranchId();
       const payload = {
         name: stationForm.name.trim(),
         category_ids: stationForm.category_ids,
         printer_id: stationForm.printer_id || null,
+        ...(branchId ? { branch_id: branchId } : {}),
       };
       let stationId = editingStationId;
       if (editingStationId) {
@@ -1116,7 +1128,10 @@ export default function SettingsPage() {
         stationId = res.data.kitchenStation.id;
       }
       if (stationId) {
-        await api.put(`/kitchen-stations/${stationId}/users`, { user_ids: stationForm.user_ids });
+        await api.put(`/kitchen-stations/${stationId}/users`, {
+          user_ids: stationForm.user_ids,
+          ...(branchId ? { branch_id: branchId } : {}),
+        });
         await fetchStationUsers(stationId);
       }
       toast.success(editingStationId ? t('stationUpdated') : t('stationSaved'));
@@ -1132,7 +1147,8 @@ export default function SettingsPage() {
   const deleteStation = async (id: string) => {
     if (!await confirm(t('stationDeleteConfirm'), { destructive: true, confirmLabel: tCommon('delete') })) return;
     try {
-      await api.delete(`/kitchen-stations/${id}`);
+      const branchId = getStationBranchId();
+      await api.delete(`/kitchen-stations/${id}`, { params: branchId ? { branch_id: branchId } : undefined });
       toast.success(t('stationDeleted'));
       fetchStations();
     } catch {

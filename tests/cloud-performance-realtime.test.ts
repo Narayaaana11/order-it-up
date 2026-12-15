@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import cloudWorker, { RealtimeHub } from '../apps/cloud-api/src/index';
 import { createJWT } from '../apps/cloud-api/src/auth';
-import { enqueueBackgroundJob } from '../apps/cloud-api/src/services/background-jobs';
+import { enqueueBackgroundJob, processSingleJob } from '../apps/cloud-api/src/services/background-jobs';
 
 class SqliteD1 {
   constructor(readonly db: DatabaseSync) {}
@@ -115,6 +115,16 @@ async function main() {
 
     INSERT INTO master_products (id, organization_id, category_id, name, base_price, tax_rate, is_active, version, created_at, updated_at)
     VALUES ('prod-a1', 'org-a', 'cat-a1', 'Paneer Tikka', 250, 5, 1, 1, '${now}', '${now}');
+
+    INSERT INTO master_addon_groups (id, organization_id, name, min_selection, max_selection, is_required, allow_multiple_quantities, created_at, updated_at)
+    VALUES ('grp-a1', 'org-a', 'Toppings', 0, 5, 0, 1, '${now}', '${now}');
+
+    INSERT INTO master_addons (id, addon_group_id, organization_id, name, price, is_active, created_at, updated_at)
+    VALUES ('add-cheese', 'grp-a1', 'org-a', 'Cheese', 30, 1, '${now}', '${now}'),
+           ('add-extra-cheese', 'grp-a1', 'org-a', 'Extra Cheese', 50, 1, '${now}', '${now}');
+
+    INSERT INTO master_product_addon_groups (organization_id, product_id, addon_group_id, created_at)
+    VALUES ('org-a', 'prod-a1', 'grp-a1', '${now}');
 
     INSERT INTO dining_tables (id, organization_id, restaurant_id, branch_id, table_number, capacity, status, is_active, created_at, updated_at)
     VALUES ('tbl-a1', 'org-a', 'rest-a', 'br-a1', 'T1', 4, 'available', 1, '${now}', '${now}'),
@@ -277,8 +287,99 @@ async function main() {
   const uniqueConcurrentOrderIds = new Set(concurrentBodies.map((b) => b.order?.id).filter(Boolean));
   assert.equal(uniqueConcurrentOrderIds.size, 1);
   assert.ok(concurrentResults.every((r) => r.status === 200 || r.status === 201));
+  const concurrentOrderId = Array.from(uniqueConcurrentOrderIds)[0] as string;
+  const ticketCountRow = db.prepare(`SELECT COUNT(*) AS cnt FROM kitchen_tickets WHERE order_id = ?`).get(concurrentOrderId) as { cnt: number };
+  assert.equal(ticketCountRow.cnt, 1);
 
-  // Kitchen Station CRUD & RBAC
+  // Conflicting addons, guest_count, online_platform, external_order_id must return 409
+  const addonOrderRes = await req('/api/orders', tokenA, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'idem-addons-1' },
+    body: JSON.stringify({
+      branch_id: 'br-a1',
+      type: 'dine_in',
+      guest_count: 2,
+      items: [{ product_id: 'prod-a1', quantity: 1, addons: [{ id: 'add-cheese', name: 'Cheese', price: 30, quantity: 1 }] }],
+    }),
+  });
+  assert.equal(addonOrderRes.status, 201);
+  const addonConflictRes = await req('/api/orders', tokenA, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'idem-addons-1' },
+    body: JSON.stringify({
+      branch_id: 'br-a1',
+      type: 'dine_in',
+      guest_count: 2,
+      items: [{ product_id: 'prod-a1', quantity: 1, addons: [{ id: 'add-extra-cheese', name: 'Extra Cheese', price: 50, quantity: 1 }] }],
+    }),
+  });
+  assert.equal(addonConflictRes.status, 409);
+
+  const guestConflictRes = await req('/api/orders', tokenA, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'idem-addons-1' },
+    body: JSON.stringify({
+      branch_id: 'br-a1',
+      type: 'dine_in',
+      guest_count: 4,
+      items: [{ product_id: 'prod-a1', quantity: 1, addons: [{ id: 'add-cheese', name: 'Cheese', price: 30, quantity: 1 }] }],
+    }),
+  });
+  assert.equal(guestConflictRes.status, 409);
+
+  const onlineConflictRes = await req('/api/orders', tokenA, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'idem-addons-1' },
+    body: JSON.stringify({
+      branch_id: 'br-a1',
+      type: 'online',
+      online_platform: 'swiggy',
+      external_order_id: 'SWG-999',
+      guest_count: 2,
+      items: [{ product_id: 'prod-a1', quantity: 1, addons: [{ id: 'add-cheese', name: 'Cheese', price: 30, quantity: 1 }] }],
+    }),
+  });
+  assert.equal(onlineConflictRes.status, 409);
+
+  // KDS fallback item updates (kitchen_tickets.items_json when synced_order_items is empty) + multi-ticket + cancelled skip
+  const fallbackOrderId = 'ord-fallback-1';
+  db.prepare(`
+    INSERT INTO synced_orders (
+      id, organization_id, restaurant_id, branch_id, order_number, order_type,
+      status, kitchen_status, payment_status, subtotal, tax_total, discount_total, grand_total,
+      payment_method, version, ordered_at, synced_at, updated_at
+    ) VALUES (?, 'org-a', 'rest-a', 'br-a2', 'ORD-FB-1', 'dine_in', 'active', 'pending', 'unpaid', 100, 0, 0, 100, 'cash', 1, ?, ?, ?)
+  `).run(fallbackOrderId, now, now, now);
+  db.prepare(`
+    INSERT INTO kitchen_tickets (id, organization_id, restaurant_id, branch_id, order_id, ticket_number, station, status, items_json, created_at, updated_at)
+    VALUES ('tk-fb-1', 'org-a', 'rest-a', 'br-a2', ?, 'KOT-FB-1', 'main_kitchen', 'pending', ?, ?, ?),
+           ('tk-fb-2', 'org-a', 'rest-a', 'br-a2', ?, 'KOT-FB-2', 'main_kitchen', 'cancelled', ?, ?, ?)
+  `).run(
+    fallbackOrderId,
+    JSON.stringify([{ product_name: 'Dal Makhani', quantity: 1 }]),
+    now,
+    now,
+    fallbackOrderId,
+    JSON.stringify([{ product_name: 'Cancelled Soup', quantity: 1 }]),
+    now,
+    now,
+  );
+  const kdsFallback = await (await req('/api/kitchen/orders?branch_id=br-a2', tokenA)).json() as any;
+  assert.equal(kdsFallback.orders.length, 1);
+  assert.equal(kdsFallback.orders[0].items.length, 1);
+  assert.equal(kdsFallback.orders[0].items[0].id, 'tk-fb-1:0');
+  assert.equal(kdsFallback.orders[0].items[0].product_name, 'Dal Makhani');
+  for (const st of ['preparing', 'ready', 'served'] as const) {
+    const fbPatch = await req('/api/order-items/tk-fb-1%3A0/status', tokenA, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: st }),
+    });
+    assert.equal(fbPatch.status, 200);
+  }
+  const tkAfter = db.prepare(`SELECT status FROM kitchen_tickets WHERE id = 'tk-fb-1'`).get() as { status: string };
+  assert.equal(tkAfter.status, 'completed');
+
+  // Kitchen Station CRUD, Multi-Branch Isolation, RBAC, and Validation
   const stationsListRes = await req('/api/kitchen-stations?branch_id=br-a1', tokenA);
   assert.equal(stationsListRes.status, 200);
   const stationsListJson = await stationsListRes.json() as any;
@@ -287,11 +388,30 @@ async function main() {
 
   const createStationRes = await req('/api/kitchen-stations', tokenA, {
     method: 'POST',
-    body: JSON.stringify({ branch_id: 'br-a1', name: 'Tandoor Grill', category_ids: ['cat-a'] }),
+    body: JSON.stringify({ branch_id: 'br-a1', name: 'Tandoor Grill', category_ids: ['cat-a1'] }),
   });
   assert.equal(createStationRes.status, 201);
   const createdStation = (await createStationRes.json() as any).kitchenStation;
   assert.equal(createdStation.name, 'Tandoor Grill');
+
+  // Branch 2 must not see Branch 1's custom station
+  const stationsBranch2 = await (await req('/api/kitchen-stations?branch_id=br-a2', tokenA)).json() as any;
+  assert.equal(stationsBranch2.kitchenStations.some((s: any) => s.id === createdStation.id), false);
+
+  // Unauthorized branch and invalid category/user rejections
+  assert.equal((await req('/api/kitchen-stations?branch_id=br-b1', tokenA)).status, 403);
+  assert.equal((await req(`/api/kitchen-stations/${createdStation.id}/users`, tokenA, {
+    method: 'PUT',
+    body: JSON.stringify({ branch_id: 'br-b1', user_ids: ['usr-a'] }),
+  })).status, 403);
+  assert.equal((await req('/api/kitchen-stations', tokenA, {
+    method: 'POST',
+    body: JSON.stringify({ branch_id: 'br-a1', name: 'Bad Cat', category_ids: ['cat-nonexistent'] }),
+  })).status, 400);
+  assert.equal((await req(`/api/kitchen-stations/${createdStation.id}/users`, tokenA, {
+    method: 'PUT',
+    body: JSON.stringify({ branch_id: 'br-a1', user_ids: ['usr-b'] }),
+  })).status, 400);
 
   const getStationRes = await req(`/api/kitchen-stations/${createdStation.id}?branch_id=br-a1`, tokenA);
   assert.equal(getStationRes.status, 200);
@@ -344,7 +464,7 @@ async function main() {
   assert.equal(dash2.status, 200);
   assert.equal(dash2.headers.get('X-Cache'), 'HIT');
 
-  // 6. Background job idempotency
+  // 6. Background job idempotency, exclusive claim, unsafe URL rejection, & dead-letter
   const job1 = await enqueueBackgroundJob(env, undefined, {
     organizationId: 'org-a',
     branchId: 'br-a1',
@@ -353,6 +473,37 @@ async function main() {
     payload: { test: true },
   });
   assert.equal(job1.queued, true);
+
+  // Exclusive claim + dead-letter after max_attempts on unsafe webhook URL
+  const unsafeJobId = 'job-unsafe-webhook-1';
+  db.prepare(`
+    INSERT INTO background_jobs (id, organization_id, branch_id, job_type, idempotency_key, payload_json, status, attempts, max_attempts, created_at, updated_at)
+    VALUES (?, 'org-a', 'br-a1', 'webhook.notify', 'idem-unsafe-1', ?, 'pending', 0, 2, ?, ?)
+  `).run(unsafeJobId, JSON.stringify({ url: 'http://127.0.0.1:8080/hook' }), now, now);
+  const claim1 = await processSingleJob(env, unsafeJobId, {
+    organizationId: 'org-a',
+    branchId: 'br-a1',
+    jobType: 'webhook.notify',
+    idempotencyKey: 'idem-unsafe-1',
+    payload: { url: 'http://127.0.0.1:8080/hook' },
+  });
+  assert.equal(claim1, false);
+  const afterAttempt1 = db.prepare(`SELECT status, attempts, last_error FROM background_jobs WHERE id = ?`).get(unsafeJobId) as any;
+  assert.equal(afterAttempt1.status, 'pending');
+  assert.equal(afterAttempt1.attempts, 1);
+  assert.ok(String(afterAttempt1.last_error).includes('Invalid or unsafe'));
+
+  const claim2 = await processSingleJob(env, unsafeJobId, {
+    organizationId: 'org-a',
+    branchId: 'br-a1',
+    jobType: 'webhook.notify',
+    idempotencyKey: 'idem-unsafe-1',
+    payload: { url: 'http://127.0.0.1:8080/hook' },
+  });
+  assert.equal(claim2, false);
+  const afterAttempt2 = db.prepare(`SELECT status, attempts FROM background_jobs WHERE id = ?`).get(unsafeJobId) as any;
+  assert.equal(afterAttempt2.status, 'dead_letter');
+  assert.equal(afterAttempt2.attempts, 2);
 
   // 7. Concurrent Load Test (10, 50, 100 concurrent requests against in-process Worker)
   for (const concurrency of [10, 50, 100]) {
