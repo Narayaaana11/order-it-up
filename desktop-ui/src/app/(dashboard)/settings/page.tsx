@@ -168,17 +168,18 @@ function SettingsNavItem({
   const isActive = active === value;
   return (
     <button
+      type="button"
       onClick={() => onClick(value)}
       className={[
-        'flex items-center gap-2.5 w-full min-w-0 text-start text-sm rounded-xl py-2 transition-all',
+        'flex items-center gap-2 shrink-0 whitespace-nowrap md:w-full md:min-w-0 md:whitespace-normal text-start text-sm rounded-xl py-2 transition-all',
         indent ? 'ps-5 pe-2 border-s-2 ms-1 text-xs md:ms-0' : 'px-3',
         isActive
           ? 'bg-brand/10 text-brand font-bold' + (indent ? ' border-brand' : '')
           : 'text-muted-foreground hover:bg-muted hover:text-foreground' + (indent ? ' border-transparent' : ''),
       ].join(' ')}
     >
-      {Icon && <Icon size={15} className={isActive ? 'text-brand' : 'text-muted-foreground'} />}
-      <span className="min-w-0 truncate">{label}</span>
+      {Icon && <Icon size={15} className={`shrink-0 ${isActive ? 'text-brand' : 'text-muted-foreground'}`} />}
+      <span className="md:min-w-0 md:truncate">{label}</span>
       {attention && <span className="ms-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white" aria-label="Action required">!</span>}
     </button>
   );
@@ -2677,15 +2678,47 @@ export default function SettingsPage() {
       <Tabs orientation="vertical" value={activeTab} onValueChange={handleSettingsTabChange} className="flex flex-col md:flex-row gap-6 items-start md:h-full md:min-h-0">
 
         {/* Settings sidebar nav */}
-        <div className="w-full md:w-40 md:min-w-[10rem] shrink-0 md:h-full md:min-h-0 md:flex md:flex-col">
-          <div className="flex items-center gap-3 mb-6 shrink-0">
+        <div className="w-full md:w-44 md:min-w-[11rem] shrink-0 md:h-full md:min-h-0 md:flex md:flex-col">
+          <div className="flex items-center gap-3 mb-3 md:mb-6 shrink-0">
             <div className="w-10 h-10 rounded-xl bg-brand/10 flex items-center justify-center">
               <Settings size={20} className="text-brand" />
             </div>
             <h1 className="text-xl font-black text-foreground">{t('title')}</h1>
           </div>
 
-           <nav className="flex md:flex-col gap-0.5 overflow-x-auto md:flex-1 md:min-h-0 md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain border-b md:border-b-0 md:border-e border-border pb-2 md:pb-0 md:pe-2">
+          <div className="md:hidden mb-3">
+            <AppSelect
+              value={activeTab}
+              onValueChange={handleSettingsTabChange}
+              aria-label={t('title')}
+              className="w-full"
+              options={[
+                { value: 'store', label: t('storeDetails') },
+                { value: 'receipts-printers', label: t('tabPrinters') },
+                { value: 'bill-generation', label: 'Bill Generation' },
+                { value: 'payments', label: t('paymentMethods') },
+                ...(isAdmin ? [{ value: 'appearance', label: t('tabAppearance') }] : []),
+                ...(canViewTaxConfiguration ? [{ value: 'tax', label: t('taxConfiguration') }] : []),
+                { value: 'pos', label: t('posWorkflow') },
+                { value: 'kds', label: t('tabKds') },
+                { value: 'server-app', label: t('tablesideOrdering') },
+                { value: 'whatsapp', label: t('tabWhatsapp') },
+                { value: 'loyalty', label: t('loyalty') },
+                { value: 'discounts', label: t('discounts') },
+                { value: 'mobile-access', label: t('tabMobileAccess') },
+                { value: 'data', label: t('tabBackupData') },
+                { value: 'mongodb', label: 'Cloud Sync' },
+                { value: 's3', label: 'S3 Backup' },
+                { value: 'orderflow', label: t('tabOrderflow') },
+                { value: 'account', label: t('account') },
+                { value: 'privacy', label: t('privacy') },
+                { value: 'updates', label: t('tabUpdates') },
+                { value: 'about', label: t('tabAbout') },
+              ]}
+            />
+          </div>
+
+           <nav className="flex md:flex-col gap-1.5 md:gap-0.5 overflow-x-auto hide-scrollbar md:flex-1 md:min-h-0 md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain border-b md:border-b-0 md:border-e border-border pb-3 md:pb-0 md:pe-2">
 
             {/* General group */}
             <div className="hidden md:block px-3 pt-3 pb-2 mt-2 mb-1 border-b border-border">
@@ -2768,88 +2801,99 @@ export default function SettingsPage() {
                     <p className="font-medium text-foreground">{form.businessName || currentTenant?.business_name}</p>
                   )}
                 </div>
-                {/* Country, Timezone, Currency in single line with individual headings */}
+                {/* Country, Timezone, Currency */}
                 <div className="md:col-span-2 space-y-2">
-                  {/* Headings */}
-                  <div className="grid grid-cols-3 gap-2">
-                    <label className="text-sm text-muted-foreground">{t('country')}</label>
-                    <label className="text-sm text-muted-foreground">{t('timezone')}</label>
-                    <label className="text-sm text-muted-foreground">{t('currency')}</label>
-                  </div>
-                  
-                  {/* Input fields */}
+                  {/* Input fields with aligned labels */}
                   {isAdmin ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <AppSelect
-                        value={form.countryCode}
-                        onValueChange={(val) => {
-                           const country = COUNTRIES.find(c => c.code === val);
-                           setForm((p) => {
-                             const previousCountry = getCountryByCode(p.countryCode);
-                             const timezoneWasDefault = !previousCountry || p.timezone === previousCountry.timezone;
-                             const options = country?.localeOptions;
-                             // Keep supported locale preferences for selected country; reset
-                             // unsupported values to neutral defaults.
-                             const currencyDisplay = (options?.currencyDisplay?.includes(p.currencyDisplay) || p.currencyDisplay === 'rial')
-                               ? p.currencyDisplay
-                               : 'rial';
-                             const numberDigits = (options?.digits?.includes(p.numberDigits) || p.numberDigits === 'locale')
-                               ? p.numberDigits
-                               : 'locale';
-                             const calendar = (options?.calendar?.includes(p.calendar) || p.calendar === 'locale')
-                               ? p.calendar
-                               : 'locale';
-                             return {
-                               ...p,
-                               countryCode: val,
-                               currency: country?.currency || p.currency,
-                               timezone: timezoneWasDefault
-                                 ? (country?.timezone || p.timezone)
-                                 : p.timezone,
-                               currencyDisplay,
-                               numberDigits,
-                               calendar,
-                             };
-                           });
-                        }}
-                        aria-label={tCommon('search')}
-                        className="w-full min-w-0"
-                        options={[
-                          { value: '', label: t('selectCountry') },
-                          ...sortedCountries.map((c) => ({
-                            value: c.code,
-                            label: getLocalizedCountryName(c.code, locale),
-                          })),
-                        ]}
-                      />
-                      <TimeZoneSelect
-                        value={form.timezone}
-                        onChange={(timezone) => setForm((p) => ({ ...p, timezone }))}
-                        placeholder={t('selectTimezone')}
-                        className="w-full min-w-0"
-                        ariaLabel={t('timezone')}
-                      />
-                      <input 
-                        type="text" 
-                        value={form.currency} 
-                        onChange={(e) => setForm((p) => ({ ...p, currency: e.target.value }))}
-                        placeholder={t('currencyAutoFilled')}
-                        className="px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-muted" 
-                        readOnly
-                        dir="ltr"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-2">
+                      <div className="space-y-1">
+                        <label className="block text-sm text-muted-foreground">{t('country')}</label>
+                        <AppSelect
+                          value={form.countryCode}
+                          onValueChange={(val) => {
+                             const country = COUNTRIES.find(c => c.code === val);
+                             setForm((p) => {
+                               const previousCountry = getCountryByCode(p.countryCode);
+                               const timezoneWasDefault = !previousCountry || p.timezone === previousCountry.timezone;
+                               const options = country?.localeOptions;
+                               // Keep supported locale preferences for selected country; reset
+                               // unsupported values to neutral defaults.
+                               const currencyDisplay = (options?.currencyDisplay?.includes(p.currencyDisplay) || p.currencyDisplay === 'rial')
+                                 ? p.currencyDisplay
+                                 : 'rial';
+                               const numberDigits = (options?.digits?.includes(p.numberDigits) || p.numberDigits === 'locale')
+                                 ? p.numberDigits
+                                 : 'locale';
+                               const calendar = (options?.calendar?.includes(p.calendar) || p.calendar === 'locale')
+                                 ? p.calendar
+                                 : 'locale';
+                               return {
+                                 ...p,
+                                 countryCode: val,
+                                 currency: country?.currency || p.currency,
+                                 timezone: timezoneWasDefault
+                                   ? (country?.timezone || p.timezone)
+                                   : p.timezone,
+                                 currencyDisplay,
+                                 numberDigits,
+                                 calendar,
+                               };
+                             });
+                          }}
+                          aria-label={tCommon('search')}
+                          className="w-full min-w-0"
+                          options={[
+                            { value: '', label: t('selectCountry') },
+                            ...sortedCountries.map((c) => ({
+                              value: c.code,
+                              label: getLocalizedCountryName(c.code, locale),
+                            })),
+                          ]}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-sm text-muted-foreground">{t('timezone')}</label>
+                        <TimeZoneSelect
+                          value={form.timezone}
+                          onChange={(timezone) => setForm((p) => ({ ...p, timezone }))}
+                          placeholder={t('selectTimezone')}
+                          className="w-full min-w-0"
+                          ariaLabel={t('timezone')}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-sm text-muted-foreground">{t('currency')}</label>
+                        <input
+                          type="text"
+                          value={form.currency}
+                          onChange={(e) => setForm((p) => ({ ...p, currency: e.target.value }))}
+                          placeholder={t('currencyAutoFilled')}
+                          className="w-full h-9 px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-muted"
+                          readOnly
+                          dir="ltr"
+                        />
+                      </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-3 gap-2">
-                      <p className="font-medium text-foreground">
-                        {form.countryCode ? getLocalizedCountryName(form.countryCode, locale) : 'â€”'}
-                      </p>
-                      <p className="font-medium text-foreground">
-                        <Ltr>{form.timezone || 'â€”'}</Ltr>
-                      </p>
-                      <p className="font-medium text-foreground">
-                        <Ltr>{form.currency || 'â€”'}</Ltr>
-                      </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-2">
+                      <div>
+                        <p className="text-xs text-muted-foreground">{t('country')}</p>
+                        <p className="font-medium text-foreground">
+                          {form.countryCode ? getLocalizedCountryName(form.countryCode, locale) : '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground">{t('timezone')}</p>
+                        <p className="font-medium text-foreground">
+                          <Ltr>{form.timezone || '—'}</Ltr>
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground">{t('currency')}</p>
+                        <p className="font-medium text-foreground">
+                          <Ltr>{form.currency || '—'}</Ltr>
+                        </p>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -3857,7 +3901,7 @@ export default function SettingsPage() {
                     value={discountMode}
                     onValueChange={setDiscountMode}
                     size="sm"
-                    className="w-48"
+                    className="w-full sm:w-48"
                     options={[
                       { value: 'both', label: t('discountBoth') },
                       { value: 'percentage', label: t('discountPercentageOnly') },

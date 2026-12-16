@@ -478,7 +478,7 @@ export default function InventoryPage() {
           onRecorded={() => { void api.get('/inventory/ingredients').then((r) => setIngredients(r.data.ingredients || [])); }}
         />
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Inventory & Recipe Costing</h1>
             <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 font-medium">
               BOM Engine Active
@@ -489,7 +489,7 @@ export default function InventoryPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {activeTab === 'ingredients' && (
             <>
               <Button variant="outline" size="sm" onClick={() => setShowStockCount(true)} className="gap-1.5">
