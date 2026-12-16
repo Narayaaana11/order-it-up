@@ -28,12 +28,25 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_OIU_TEAM_URL || "https://orderitup-team.pages.dev"),
   title: "Order It Up — Founder Control Plane & CRM",
   description:
     "Platform-wide operations, tenant directory, lead pipeline, modular quote builder, webhook recovery, and incident monitoring for Order It Up.",
+  manifest: "/manifest.json",
+  openGraph: {
+    title: "Order It Up — Founder Control Plane & CRM",
+    description: "Platform-wide operations, tenant directory, lead pipeline, and incident monitoring for Order It Up.",
+    type: "website",
+    siteName: "Order It Up",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Order It Up Control Plane" }],
+  },
   icons: {
-    icon: "/logo.png",
-    apple: "/logo.png",
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
   },
 };
 

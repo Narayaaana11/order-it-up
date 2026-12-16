@@ -23,9 +23,9 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(LANDING_URL),
-  title: "Order It Up | Offline-First Restaurant Operations Pilot",
+  title: "Order It Up | Offline-First Restaurant POS, KDS & Cloud Operations",
   description:
-    "Explore Order It Up, an early-access pilot for offline-first restaurant billing, kitchen workflows and local hardware integrations. Features and compatibility are being evaluated with pilot users.",
+    "Order It Up is an offline-first restaurant POS, kitchen display system (KDS), thermal printing, and cloud operations platform for restaurants, cafes, and QSRs.",
   keywords: [
     "Restaurant POS",
     "Offline POS",
@@ -35,23 +35,30 @@ export const metadata: Metadata = {
     "Offline-First",
     "Restaurant Billing Software",
   ],
-  
+  manifest: "/manifest.json",
   openGraph: {
-    title: "Order It Up — Offline-First Restaurant POS",
-    description: "An early-access pilot exploring offline-first restaurant workflows, local billing, kitchen display and hardware compatibility.",
+    title: "Order It Up — Offline-First Restaurant POS & KDS",
+    description: "Offline-first restaurant billing, kitchen display system, ESC/POS thermal printing, QR ordering, and cloud sync.",
     type: "website",
     siteName: "Order It Up",
     url: LANDING_URL,
     locale: "en_IN",
-    images: [{ url: "/logo.png", width: 512, height: 512, alt: "Order It Up logo" }],
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Order It Up — Offline-First Restaurant POS & KDS" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Order It Up | Restaurant Operations Pilot",
-    description: "An early-access pilot exploring offline-first restaurant workflows.",
-    images: ["/logo.png"],
+    title: "Order It Up | Offline-First Restaurant POS & KDS",
+    description: "Offline-first restaurant billing, kitchen display system, ESC/POS thermal printing, and cloud sync.",
+    images: ["/og-image.png"],
   },
-  icons: { icon: "/logo.png", apple: "/logo.png" },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export default function RootLayout({

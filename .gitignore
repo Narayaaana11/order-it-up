@@ -16,7 +16,7 @@ backups/
 # WhatsApp linked-device credentials (Baileys auth state) — never commit
 whatsapp-auth/
 
-# Apple signing assets — NEVER commit
+# Apple & Android signing assets — NEVER commit
 xcode/
 *.cer
 *.p12
@@ -26,6 +26,9 @@ xcode/
 *.certSigningRequest
 *.provisionprofile
 *.mobileprovision
+*.jks
+*.keystore
+order-it-up-react-apk/android/local.properties
 
 .next/
 brain/

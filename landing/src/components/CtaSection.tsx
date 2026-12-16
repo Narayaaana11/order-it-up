@@ -9,6 +9,9 @@ import {
   Printer,
   Sparkles,
   Receipt,
+  Download,
+  Smartphone,
+  Monitor,
 } from "lucide-react";
 import { HARDWARE_SPECS } from "@/lib/constants";
 import Squares from "@/components/reactbits/Squares";
@@ -59,13 +62,45 @@ export default function CtaSection() {
             Order It Up is currently being evaluated with pilot users. Contact the pilot team to discuss your restaurant workflows, supported setup and the features available in the current build.
           </p>
 
-          {/* Pilot enquiry and sample receipt preview */}
+          {/* Download releases, pilot enquiry, and sample receipt preview */}
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+            <a
+              href="https://github.com/Narayaaana11/order-it-up/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-16 items-center justify-center gap-3 rounded-xl bg-slate-900 px-7 text-sm font-bold text-white shadow-xl shadow-slate-900/15 transition-all hover:bg-slate-800 active:scale-[0.98]"
+            >
+              <Monitor className="w-5 h-5 text-orange-400" />
+              <div className="text-left">
+                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-semibold">
+                  Windows x64 • v1.0.0
+                </div>
+                <div className="text-sm font-extrabold flex items-center gap-1.5">
+                  Download Desktop POS <Download className="w-3.5 h-3.5" />
+                </div>
+              </div>
+            </a>
+            <a
+              href="https://github.com/Narayaaana11/order-it-up/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-16 items-center justify-center gap-3 rounded-xl bg-slate-900 px-7 text-sm font-bold text-white shadow-xl shadow-slate-900/15 transition-all hover:bg-slate-800 active:scale-[0.98]"
+            >
+              <Smartphone className="w-5 h-5 text-orange-400" />
+              <div className="text-left">
+                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-semibold">
+                  Android Tablet • v1.0.0
+                </div>
+                <div className="text-sm font-extrabold flex items-center gap-1.5">
+                  Download Tablet APK <Download className="w-3.5 h-3.5" />
+                </div>
+              </div>
+            </a>
             <Link
               href="/request-access"
               className="inline-flex h-16 items-center justify-center rounded-xl bg-[#F07928] px-8 text-sm font-bold text-white shadow-xl shadow-orange-500/25 transition-all hover:bg-[#EA580C] active:scale-[0.98]"
             >
-              Request Pilot Access
+              Request Cloud Access
             </Link>
             <Magnet padding={35} magnetStrength={3}>
               <button
@@ -92,7 +127,7 @@ export default function CtaSection() {
           </Link>
 
           <p className="mt-4 text-xs text-slate-500">
-            No public installer is available from this website yet. Pilot access is arranged individually.
+            Desktop &amp; Android installers are published on GitHub Releases. Cloud tenant onboarding is provisioned via pilot access.
           </p>
 
           {/* Reassurance Checklist */}
