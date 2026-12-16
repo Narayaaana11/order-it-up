@@ -28,7 +28,7 @@ function isLocalServerCapable(): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.local') || protocol === 'http:';
 }
 
-export type AuthMode = 'local' | 'cloud';
+export type AuthMode = 'local' | 'cloud' | 'offline_stall';
 export type LoginTargetMode = 'local' | 'cloud' | 'auto';
 
 interface AuthState {
@@ -42,6 +42,7 @@ interface AuthState {
   printLanguageLoadErrors: Language[];
 
   login: (email: string, password: string, rememberMe?: boolean, mode?: LoginTargetMode) => Promise<void>;
+  enterOfflineEventStallMode: (opts?: { stallName?: string; operatorName?: string; currency?: string }) => Promise<void>;
   pinLogin: (pin: string) => Promise<void>;
   quickLogin: (userId: string) => Promise<void>;
   selectTenant: (tenantId: number | string) => Promise<void>;
@@ -240,6 +241,56 @@ export const useAuthStore = create<AuthState>((set) => {
     });
   },
 
+  enterOfflineEventStallMode: async (opts) => {
+    const operation = ++authOperation;
+    clearBillTemplateProvenance();
+    const stallName = (opts?.stallName || 'Event Stall POS').trim() || 'Event Stall POS';
+    const operatorName = (opts?.operatorName || 'Stall Cashier').trim() || 'Stall Cashier';
+    const currency = (opts?.currency || 'INR').trim().toUpperCase() || 'INR';
+    const offlineTenant: Tenant = {
+      id: 'offline-stall',
+      business_name: stallName,
+      name: stallName,
+      slug: 'offline-stall',
+      database_name: 'android_sqlite',
+      business_type: 'restaurant',
+      country: currency === 'INR' ? 'IN' : 'US',
+      currency,
+      timezone: currency === 'INR' ? 'Asia/Kolkata' : 'UTC',
+      plan: 'offline_event',
+      status: 'active',
+      role: 'owner',
+    };
+    const offlineUser: User = {
+      id: 'offline-stall-owner',
+      name: operatorName,
+      email: 'offline@stall.local',
+      phone: '',
+      role: 'owner',
+      organization_id: 'offline-stall',
+      organization_name: stallName,
+    };
+    const offlineToken = 'offline-stall-local-session';
+    persistSession(offlineToken, offlineTenant, 'offline_stall');
+    try {
+      localStorage.setItem('user', JSON.stringify(offlineUser));
+      localStorage.setItem('selected_branch_id', 'offline-stall-main');
+    } catch {}
+    useConnectionModeStore.getState().setMode('local', false);
+    useConnectionModeStore.getState().setOnline(false);
+    syncTenantLanguage(offlineTenant);
+    if (operation !== authOperation) return;
+    set({
+      user: offlineUser,
+      token: offlineToken,
+      tenants: [offlineTenant],
+      currentTenant: offlineTenant,
+      authMode: 'offline_stall',
+      loading: false,
+      printLanguageLoadErrors: [],
+    });
+  },
+
   pinLogin: async (pin: string) => {
     const operation = ++authOperation;
     clearBillTemplateProvenance();
@@ -315,11 +366,13 @@ export const useAuthStore = create<AuthState>((set) => {
     }
     const savedMode = localStorage.getItem('oiu_auth_mode');
     const localCapable = isLocalServerCapable();
-    const resolvedMode: AuthMode = savedMode === 'local' && localCapable
-      ? 'local'
-      : (isCloudApiActive() || !localCapable || savedMode === 'cloud')
-        ? 'cloud'
-        : 'local';
+    const resolvedMode: AuthMode = savedMode === 'offline_stall'
+      ? 'offline_stall'
+      : savedMode === 'local' && localCapable
+        ? 'local'
+        : (isCloudApiActive() || !localCapable || savedMode === 'cloud')
+          ? 'cloud'
+          : 'local';
     const token = resolvedMode === 'cloud'
       ? localStorage.getItem('cloud_token')
       : localStorage.getItem('token');
@@ -341,6 +394,22 @@ export const useAuthStore = create<AuthState>((set) => {
       } catch {
         localStorage.removeItem('tenant');
       }
+    }
+
+    if (resolvedMode === 'offline_stall' && token && storedUser && currentTenant) {
+      useConnectionModeStore.getState().setMode('local', false);
+      useConnectionModeStore.getState().setOnline(false);
+      syncTenantLanguage(currentTenant);
+      set({
+        user: storedUser,
+        token,
+        tenants: [currentTenant],
+        currentTenant,
+        authMode: 'offline_stall',
+        loading: false,
+        printLanguageLoadErrors: [],
+      });
+      return;
     }
 
     if (token) {
@@ -405,6 +474,20 @@ export const useAuthStore = create<AuthState>((set) => {
             localStorage.removeItem('tenant');
             localStorage.removeItem('user');
             set({ user: null, token: null, tenants: [], currentTenant: null, authMode: 'local' });
+          } else if (storedUser && currentTenant) {
+            // Network unreachable (offline event / zero internet): preserve cached session
+            useConnectionModeStore.getState().setOnline(false);
+            syncTenantLanguage(currentTenant);
+            set({
+              user: storedUser,
+              token,
+              tenants: [currentTenant],
+              currentTenant,
+              authMode: resolvedMode,
+              loading: false,
+              printLanguageLoadErrors: [],
+            });
+            return;
           }
           set({ loading: false, printLanguageLoadErrors: [] });
         });

@@ -157,6 +157,20 @@ const MIGRATIONS: Array<{ version: number; name: string; statements: string[] }>
       )`,
     ],
   },
+  {
+    version: 2,
+    name: 'offline_event_counters_and_indexes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS local_counters (
+        counter_key TEXT PRIMARY KEY,
+        value INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_orders_branch_created ON orders (branch_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items (order_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_payments_order_id ON payments (order_id)`,
+    ],
+  },
 ];
 
 export async function ensureAndroidDbReady(): Promise<boolean> {
@@ -461,4 +475,546 @@ export async function getCachedCatalog(organizationId: string): Promise<{
     categories: catRes.rows.map((r) => JSON.parse(r.payload_json)),
     products: prodRes.rows.map((r) => JSON.parse(r.payload_json)),
   };
+}
+
+export async function getNextOfflineTokenNumber(branchId: string): Promise<{
+  tokenNumber: number;
+  tokenLabel: string;
+  orderNumber: string;
+}> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  if (!ready || !native) {
+    const fallback = Math.floor(Date.now() % 1000) + 1;
+    return {
+      tokenNumber: fallback,
+      tokenLabel: `#${String(fallback).padStart(3, '0')}`,
+      orderNumber: `OFF-${datePart}-${String(fallback).padStart(3, '0')}`,
+    };
+  }
+
+  const counterKey = `token:${branchId}:${datePart}`;
+  const nowIso = new Date().toISOString();
+  await native.sqliteTransaction({
+    statements: [
+      {
+        sql: `INSERT INTO local_counters (counter_key, value, updated_at) VALUES (?, 1, ?)
+              ON CONFLICT(counter_key) DO UPDATE SET value = value + 1, updated_at = excluded.updated_at`,
+        params: [counterKey, nowIso],
+      },
+    ],
+  });
+
+  const { rows } = await native.sqliteQuery<{ value: number }>({
+    sql: `SELECT value FROM local_counters WHERE counter_key = ?`,
+    params: [counterKey],
+  });
+  const tokenNumber = Number(rows[0]?.value || 1);
+  return {
+    tokenNumber,
+    tokenLabel: `#${String(tokenNumber).padStart(3, '0')}`,
+    orderNumber: `OFF-${datePart}-${String(tokenNumber).padStart(3, '0')}`,
+  };
+}
+
+export async function upsertOfflineCategory(
+  organizationId: string,
+  cat: Record<string, unknown>,
+  enqueueSync = false,
+  branchId = 'default',
+  terminalId = 'android-terminal',
+): Promise<Record<string, unknown>> {
+  await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  const nowIso = new Date().toISOString();
+  const id = String(cat.id || generateUuid());
+  const record: Record<string, unknown> = { ...cat, id, organization_id: organizationId, is_active: cat.is_active ?? 1, updated_at: nowIso };
+  const stmt = {
+    sql: `INSERT OR REPLACE INTO categories (id, organization_id, name, sort_order, is_active, payload_json, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    params: [
+      id,
+      organizationId,
+      String(record.name || 'Category'),
+      Number(record.sort_order ?? 0),
+      record.is_active === false || record.is_active === 0 ? 0 : 1,
+      JSON.stringify(record),
+      nowIso,
+    ],
+  };
+
+  if (enqueueSync) {
+    await enqueueOutboxInTransaction(
+      {
+        organizationId,
+        branchId,
+        terminalId,
+        eventType: 'category.upsert',
+        entityType: 'category',
+        entityId: id,
+        method: 'POST',
+        path: '/categories',
+        payload: record,
+      },
+      [stmt],
+    );
+  } else if (native) {
+    await native.sqliteExec(stmt);
+  }
+  return record;
+}
+
+export async function upsertOfflineProduct(
+  organizationId: string,
+  prod: Record<string, unknown>,
+  enqueueSync = false,
+  branchId = 'default',
+  terminalId = 'android-terminal',
+): Promise<Record<string, unknown>> {
+  await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  const nowIso = new Date().toISOString();
+  const id = String(prod.id || generateUuid());
+  const price = Number(prod.price ?? prod.base_price ?? 0);
+  const record: Record<string, unknown> = {
+    ...prod,
+    id,
+    organization_id: organizationId,
+    price,
+    base_price: price,
+    is_active: prod.is_active ?? 1,
+    updated_at: nowIso,
+  };
+  const stmt = {
+    sql: `INSERT OR REPLACE INTO products (id, organization_id, category_id, name, sku, barcode, base_price, tax_rate, is_active, payload_json, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    params: [
+      id,
+      organizationId,
+      record.category_id ? String(record.category_id) : null,
+      String(record.name || 'Item'),
+      record.sku ? String(record.sku) : null,
+      record.barcode ? String(record.barcode) : null,
+      price,
+      Number(record.tax_rate ?? 0),
+      record.is_active === false || record.is_active === 0 ? 0 : 1,
+      JSON.stringify(record),
+      nowIso,
+    ],
+  };
+
+  if (enqueueSync) {
+    await enqueueOutboxInTransaction(
+      {
+        organizationId,
+        branchId,
+        terminalId,
+        eventType: 'product.upsert',
+        entityType: 'product',
+        entityId: id,
+        method: 'POST',
+        path: '/products',
+        payload: record,
+      },
+      [stmt],
+    );
+  } else if (native) {
+    await native.sqliteExec(stmt);
+  }
+  return record;
+}
+
+export async function createOfflineOrder(
+  organizationId: string,
+  branchId: string,
+  terminalId: string,
+  payload: Record<string, any>,
+  enqueueSync = false,
+): Promise<Record<string, any>> {
+  await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  const nowIso = new Date().toISOString();
+  const id = String(payload.id || generateUuid());
+  const { tokenNumber, tokenLabel, orderNumber } = await getNextOfflineTokenNumber(branchId);
+
+  const rawItems: any[] = Array.isArray(payload.items) ? payload.items : [];
+  let computedSubtotal = 0;
+  const normalizedItems = rawItems.map((item, idx) => {
+    const qty = Number(item.quantity ?? 1);
+    const unitPrice = Number(item.unit_price ?? item.price ?? 0);
+    const lineSub = Number(item.subtotal ?? unitPrice * qty);
+    computedSubtotal += lineSub;
+    return {
+      id: String(item.id || `${id}-item-${idx + 1}`),
+      order_id: id,
+      product_id: item.product_id ? String(item.product_id) : null,
+      product_name: String(item.product_name || item.name || 'Item'),
+      quantity: qty,
+      unit_price: unitPrice,
+      subtotal: lineSub,
+      notes: item.notes || null,
+      addons: Array.isArray(item.addons) ? item.addons : [],
+      created_at: nowIso,
+    };
+  });
+
+  const subtotal = Number(payload.subtotal ?? computedSubtotal);
+  const taxTotal = Number(payload.tax_total ?? 0);
+  const discountTotal = Number(payload.discount_total ?? 0);
+  const grandTotal = Number(payload.grand_total ?? Math.max(0, subtotal + taxTotal - discountTotal));
+
+  const orderRecord: Record<string, any> = {
+    ...payload,
+    id,
+    organization_id: organizationId,
+    branch_id: branchId,
+    order_number: payload.order_number || orderNumber,
+    token_number: tokenNumber,
+    token_label: tokenLabel,
+    order_type: String(payload.order_type || 'takeaway'),
+    status: String(payload.status || 'pending'),
+    kitchen_status: String(payload.kitchen_status || 'pending'),
+    payment_status: String(payload.payment_status || 'pending'),
+    subtotal,
+    tax_total: taxTotal,
+    discount_total: discountTotal,
+    grand_total: grandTotal,
+    items: normalizedItems,
+    recorded_offline: true,
+    sync_state: enqueueSync ? 'pending' : 'local_only',
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  const statements: Array<{ sql: string; params?: unknown[] }> = [
+    {
+      sql: `INSERT OR REPLACE INTO orders (
+        id, organization_id, branch_id, order_number, table_id, order_type, status,
+        kitchen_status, payment_status, subtotal, tax_total, discount_total, grand_total,
+        payload_json, sync_state, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        id,
+        organizationId,
+        branchId,
+        orderRecord.order_number,
+        orderRecord.table_id ? String(orderRecord.table_id) : null,
+        orderRecord.order_type,
+        orderRecord.status,
+        orderRecord.kitchen_status,
+        orderRecord.payment_status,
+        subtotal,
+        taxTotal,
+        discountTotal,
+        grandTotal,
+        JSON.stringify(orderRecord),
+        orderRecord.sync_state,
+        nowIso,
+        nowIso,
+      ],
+    },
+    ...normalizedItems.map((it) => ({
+      sql: `INSERT OR REPLACE INTO order_items (
+        id, order_id, product_id, product_name, quantity, unit_price, subtotal, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        it.id,
+        id,
+        it.product_id,
+        it.product_name,
+        it.quantity,
+        it.unit_price,
+        it.subtotal,
+        JSON.stringify(it),
+        nowIso,
+      ],
+    })),
+  ];
+
+  if (enqueueSync) {
+    await enqueueOutboxInTransaction(
+      {
+        organizationId,
+        branchId,
+        terminalId,
+        eventType: 'order.create',
+        entityType: 'order',
+        entityId: id,
+        method: 'POST',
+        path: '/orders',
+        payload: { ...payload, id, order_number: orderRecord.order_number, offline_token: tokenNumber },
+      },
+      statements,
+    );
+  } else if (native) {
+    await native.sqliteTransaction({ statements });
+  }
+
+  return orderRecord;
+}
+
+export async function listOfflineOrders(
+  organizationId: string,
+  branchId: string,
+  filters: { status?: string; payment_status?: string; limit?: number } = {},
+): Promise<Array<Record<string, any>>> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return [];
+
+  const clauses = ['organization_id = ?', 'branch_id = ?'];
+  const params: unknown[] = [organizationId, branchId];
+  if (filters.status) {
+    clauses.push('status = ?');
+    params.push(filters.status);
+  }
+  if (filters.payment_status) {
+    clauses.push('payment_status = ?');
+    params.push(filters.payment_status);
+  }
+  params.push(Number(filters.limit || 200));
+
+  const { rows } = await native.sqliteQuery<{ payload_json: string }>({
+    sql: `SELECT payload_json FROM orders WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`,
+    params,
+  });
+  return rows.map((r) => JSON.parse(r.payload_json));
+}
+
+export async function getOfflineOrderById(orderId: string): Promise<Record<string, any> | null> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return null;
+
+  const { rows } = await native.sqliteQuery<{ payload_json: string }>({
+    sql: `SELECT payload_json FROM orders WHERE id = ?`,
+    params: [orderId],
+  });
+  return rows[0] ? JSON.parse(rows[0].payload_json) : null;
+}
+
+export async function recordOfflinePayment(
+  organizationId: string,
+  branchId: string,
+  terminalId: string,
+  orderId: string,
+  payload: Record<string, any>,
+  enqueueSync = false,
+): Promise<{ payment: Record<string, any>; order: Record<string, any> | null }> {
+  await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  const nowIso = new Date().toISOString();
+  const paymentId = generateUuid();
+  const idempotencyKey = String(payload.idempotency_key || generateUuid());
+  const method = String(payload.payment_method || 'cash');
+  const amount = Number(payload.amount || 0);
+
+  const paymentRecord: Record<string, any> = {
+    id: paymentId,
+    order_id: orderId,
+    amount,
+    payment_method: method,
+    status: 'completed',
+    external_reference_id: payload.external_reference_id || null,
+    idempotency_key: idempotencyKey,
+    recorded_offline: true,
+    metadata: payload.metadata || null,
+    created_at: nowIso,
+  };
+
+  const existingOrder = await getOfflineOrderById(orderId);
+  const updatedOrder = existingOrder
+    ? {
+        ...existingOrder,
+        payment_status: 'paid',
+        payment_method: method,
+        status: existingOrder.status === 'pending' ? 'completed' : existingOrder.status,
+        updated_at: nowIso,
+      }
+    : null;
+
+  const statements: Array<{ sql: string; params?: unknown[] }> = [
+    {
+      sql: `INSERT OR IGNORE INTO payments (
+        id, order_id, amount, payment_method, status, external_reference_id,
+        idempotency_key, recorded_offline, payload_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      params: [
+        paymentId,
+        orderId,
+        amount,
+        method,
+        'completed',
+        paymentRecord.external_reference_id,
+        idempotencyKey,
+        JSON.stringify(paymentRecord),
+        nowIso,
+      ],
+    },
+  ];
+
+  if (updatedOrder) {
+    statements.push({
+      sql: `UPDATE orders SET payment_status = 'paid', status = ?, payload_json = ?, updated_at = ? WHERE id = ?`,
+      params: [updatedOrder.status, JSON.stringify(updatedOrder), nowIso, orderId],
+    });
+  }
+
+  if (enqueueSync) {
+    await enqueueOutboxInTransaction(
+      {
+        organizationId,
+        branchId,
+        terminalId,
+        eventType: 'payment.record',
+        entityType: 'payment',
+        entityId: paymentId,
+        method: 'POST',
+        path: `/orders/${orderId}/payments`,
+        payload: { ...payload, idempotency_key: idempotencyKey, recorded_offline: true },
+        idempotencyKey,
+      },
+      statements,
+    );
+  } else if (native) {
+    await native.sqliteTransaction({ statements });
+  }
+
+  return { payment: paymentRecord, order: updatedOrder };
+}
+
+export async function getOfflineOrderPayments(orderId: string): Promise<Array<Record<string, any>>> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return [];
+
+  const { rows } = await native.sqliteQuery<{ payload_json: string }>({
+    sql: `SELECT payload_json FROM payments WHERE order_id = ? ORDER BY created_at ASC`,
+    params: [orderId],
+  });
+  return rows.map((r) => JSON.parse(r.payload_json));
+}
+
+export async function updateOfflineOrderStatus(
+  organizationId: string,
+  branchId: string,
+  terminalId: string,
+  orderId: string,
+  status: string,
+  enqueueSync = false,
+): Promise<Record<string, any> | null> {
+  await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  const existing = await getOfflineOrderById(orderId);
+  if (!existing) return null;
+
+  const nowIso = new Date().toISOString();
+  const updated = { ...existing, status, updated_at: nowIso };
+  const stmt = {
+    sql: `UPDATE orders SET status = ?, payload_json = ?, updated_at = ? WHERE id = ?`,
+    params: [status, JSON.stringify(updated), nowIso, orderId],
+  };
+
+  if (enqueueSync) {
+    await enqueueOutboxInTransaction(
+      {
+        organizationId,
+        branchId,
+        terminalId,
+        eventType: 'order.status',
+        entityType: 'order',
+        entityId: orderId,
+        method: 'PATCH',
+        path: `/orders/${orderId}/status`,
+        payload: { status },
+      },
+      [stmt],
+    );
+  } else if (native) {
+    await native.sqliteExec(stmt);
+  }
+  return updated;
+}
+
+export async function getOfflineReportSummary(
+  organizationId: string,
+  branchId: string,
+): Promise<{
+  total_orders: number;
+  paid_orders: number;
+  gross_sales: number;
+  tax_total: number;
+  payment_breakdown: Record<string, { count: number; amount: number }>;
+}> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) {
+    return { total_orders: 0, paid_orders: 0, gross_sales: 0, tax_total: 0, payment_breakdown: {} };
+  }
+
+  const orderAgg = await native.sqliteQuery<{
+    total_orders: number;
+    paid_orders: number;
+    gross_sales: number;
+    tax_total: number;
+  }>({
+    sql: `SELECT
+            COUNT(*) AS total_orders,
+            SUM(CASE WHEN payment_status = 'paid' THEN 1 ELSE 0 END) AS paid_orders,
+            COALESCE(SUM(CASE WHEN status != 'cancelled' THEN grand_total ELSE 0 END), 0) AS gross_sales,
+            COALESCE(SUM(CASE WHEN status != 'cancelled' THEN tax_total ELSE 0 END), 0) AS tax_total
+          FROM orders
+          WHERE organization_id = ? AND branch_id = ?`,
+    params: [organizationId, branchId],
+  });
+
+  const payAgg = await native.sqliteQuery<{ payment_method: string; cnt: number; amt: number }>({
+    sql: `SELECT p.payment_method, COUNT(*) AS cnt, COALESCE(SUM(p.amount), 0) AS amt
+          FROM payments p
+          INNER JOIN orders o ON o.id = p.order_id
+          WHERE o.organization_id = ? AND o.branch_id = ? AND p.status = 'completed'
+          GROUP BY p.payment_method`,
+    params: [organizationId, branchId],
+  });
+
+  const breakdown: Record<string, { count: number; amount: number }> = {};
+  for (const row of payAgg.rows) {
+    breakdown[row.payment_method] = {
+      count: Number(row.cnt || 0),
+      amount: Number(row.amt || 0),
+    };
+  }
+
+  const summary = orderAgg.rows[0] || { total_orders: 0, paid_orders: 0, gross_sales: 0, tax_total: 0 };
+  return {
+    total_orders: Number(summary.total_orders || 0),
+    paid_orders: Number(summary.paid_orders || 0),
+    gross_sales: Number(summary.gross_sales || 0),
+    tax_total: Number(summary.tax_total || 0),
+    payment_breakdown: breakdown,
+  };
+}
+
+export async function exportOfflineOrdersCsv(organizationId: string, branchId: string): Promise<string> {
+  const orders = await listOfflineOrders(organizationId, branchId, { limit: 10000 });
+  const header = ['OrderNumber', 'Token', 'CreatedAt', 'OrderType', 'Status', 'PaymentStatus', 'PaymentMethod', 'Subtotal', 'Tax', 'Discount', 'GrandTotal'];
+  const escape = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [header.join(',')];
+  for (const o of orders) {
+    lines.push([
+      escape(o.order_number),
+      escape(o.token_label || o.token_number || ''),
+      escape(o.created_at),
+      escape(o.order_type),
+      escape(o.status),
+      escape(o.payment_status),
+      escape(o.payment_method || ''),
+      Number(o.subtotal || 0).toFixed(2),
+      Number(o.tax_total || 0).toFixed(2),
+      Number(o.discount_total || 0).toFixed(2),
+      Number(o.grand_total || 0).toFixed(2),
+    ].join(','));
+  }
+  return lines.join('\n');
 }

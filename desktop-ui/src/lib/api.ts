@@ -4,6 +4,7 @@ import { getCloudApiUrl } from '@/lib/urls';
 import { useConnectionModeStore } from '@/store/connection-mode';
 import { getActiveAndroidTransport, getCachedLanGatewayUrl, refreshAndroidOutboxStats } from '@/lib/platform/android-sync';
 import { enqueueOutboxInTransaction } from '@/lib/platform/android-db';
+import { cacheOnlineResponseToAndroidDb, routeOfflineAndroidRequest } from '@/lib/platform/android-offline-router';
 import { getAndroidDeviceInfo } from '@/lib/platform/android-bridge';
 
 let authRedirectInProgress = false;
@@ -147,6 +148,21 @@ function attachAuthToken(instance: typeof api, forceCloud = false) {
       if (token && !config.headers.Authorization) {
         config.headers.Authorization = `Bearer ${token}`;
       }
+      const isOfflineAndroid =
+        isCapacitorEnvironment() &&
+        (localStorage.getItem('oiu_auth_mode') === 'offline_stall' ||
+          !navigator.onLine ||
+          !useConnectionModeStore.getState().isOnline);
+      if (isOfflineAndroid) {
+        const reqUrl = String(config.url || '');
+        if (!reqUrl.includes('/auth/') && !reqUrl.startsWith('/system/')) {
+          config.adapter = async (cfg) => {
+            const offlineRes = await routeOfflineAndroidRequest(cfg);
+            if (offlineRes) return offlineRes;
+            throw Object.assign(new Error('Offline SQLite: endpoint unavailable'), { code: 'ERR_NETWORK', config: cfg });
+          };
+        }
+      }
     }
     return config;
   });
@@ -247,13 +263,24 @@ function handleAuthError(error: any, isCloudClient = false) {
 
 // Handle network offline fallback + 401 responses without infinite refresh loops
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (isCapacitorEnvironment()) {
+      void cacheOnlineResponseToAndroidDb(response.config?.url, response.data);
+    }
+    return response;
+  },
   async (err) => {
     const isNetworkError =
       typeof window !== 'undefined' &&
       (!err?.response || err?.code === 'ERR_NETWORK' || err?.code === 'ECONNABORTED');
     const wasCloudRequest = String(err?.config?.baseURL || '').includes('workers.dev') ||
       String(err?.config?.baseURL || '') === CLOUD_API_BASE;
+
+    if (isNetworkError && isCapacitorEnvironment() && err?.config) {
+      useConnectionModeStore.getState().setOnline(false);
+      const offlineRes = await routeOfflineAndroidRequest(err.config).catch(() => null);
+      if (offlineRes) return offlineRes;
+    }
 
     if (isNetworkError && wasCloudRequest) {
       const conn = useConnectionModeStore.getState();
@@ -326,7 +353,25 @@ api.interceptors.response.use(
     return handleAuthError(err, false);
   }
 );
-cloudApi.interceptors.response.use((response) => response, (err) => handleAuthError(err, true));
+cloudApi.interceptors.response.use(
+  (response) => {
+    if (isCapacitorEnvironment()) {
+      void cacheOnlineResponseToAndroidDb(response.config?.url, response.data);
+    }
+    return response;
+  },
+  async (err) => {
+    const isNetworkError =
+      typeof window !== 'undefined' &&
+      (!err?.response || err?.code === 'ERR_NETWORK' || err?.code === 'ECONNABORTED');
+    if (isNetworkError && isCapacitorEnvironment() && err?.config) {
+      useConnectionModeStore.getState().setOnline(false);
+      const offlineRes = await routeOfflineAndroidRequest(err.config).catch(() => null);
+      if (offlineRes) return offlineRes;
+    }
+    return handleAuthError(err, true);
+  },
+);
 
 export default api;
 

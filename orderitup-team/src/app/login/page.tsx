@@ -8,7 +8,7 @@ export default function FounderSignInPage() {
   const router = useRouter();
   const { isAuthenticated, signIn } = useControlPlane();
 
-  const [email, setEmail] = useState("founder@orderitup.com");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);

@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Cloud API uses HTTPS by default; cleartext is permitted for paired local LAN Desktop POS gateways -->
-    <base-config cleartextTrafficPermitted="true">
+    <!-- Deny cleartext HTTP on public internet; permit only local loopback/LAN gateway traffic -->
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
 </network-security-config>

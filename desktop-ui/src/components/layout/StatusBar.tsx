@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { Server, HardDrive, Clock, AlertCircle, CheckCircle, Cloud, WifiOff, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Server, HardDrive, Clock, AlertCircle, CheckCircle, Cloud, WifiOff, RefreshCw, AlertTriangle, Download } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import api, { isCapacitorEnvironment, isElectronEnvironment } from '@/lib/api';
-import { refreshAndroidOutboxStats, synchronizeAndroidOutbox } from '@/lib/platform';
+import { exportOfflineOrdersCsv, refreshAndroidOutboxStats, synchronizeAndroidOutbox } from '@/lib/platform';
 import { useConnectionModeStore, checkCloudReachable, TWO_HOUR_SYNC_MS, CLOUD_RECOVERY_PROBE_MS } from '@/store/connection-mode';
 import UpdateBadge from './UpdateBadge';
 
@@ -256,6 +256,35 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
         <RefreshCw size={11} className={syncing ? 'animate-spin' : ''} />
         <span className="hidden sm:inline">{syncing ? 'Syncing...' : displaySyncState === 'sync_error' ? 'Retry Sync' : 'Sync'}</span>
       </button>
+
+      {mounted && isCapacitorEnvironment() && (
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              let orgId = 'offline-stall';
+              try {
+                const raw = localStorage.getItem('tenant');
+                if (raw) orgId = String(JSON.parse(raw)?.id || 'offline-stall');
+              } catch {}
+              const branchId = localStorage.getItem('selected_branch_id') || 'default';
+              const csv = await exportOfflineOrdersCsv(orgId, branchId);
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `order-it-up-offline-${new Date().toISOString().slice(0, 10)}.csv`;
+              a.click();
+              URL.revokeObjectURL(url);
+            } catch {}
+          }}
+          title="Export offline orders as CSV"
+          className="inline-flex h-6 items-center gap-1 rounded-full px-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <Download size={11} />
+          <span className="hidden sm:inline">Export CSV</span>
+        </button>
+      )}
 
       <div className="ms-auto flex h-full items-center divide-x divide-border/70">
         <div className="hidden items-center gap-1 px-3 text-[10px] text-muted-foreground font-medium lg:flex">

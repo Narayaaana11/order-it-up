@@ -337,11 +337,13 @@ export async function handlePosParityRequest(
       });
       if (!resp.ok) {
         const errText = await resp.text();
-        return Response.json({ ok: false, message: `OpenRouter error (${resp.status}): ${errText.slice(0, 140)}` });
+        console.error('[ai/test] OpenRouter error:', resp.status, errText.slice(0, 200));
+        return Response.json({ ok: false, message: `OpenRouter returned HTTP ${resp.status}` });
       }
       return Response.json({ ok: true, message: `Connected to OpenRouter (${model})` });
     } catch (err: any) {
-      return Response.json({ ok: false, message: err?.message || 'Failed to reach OpenRouter' });
+      console.error('[ai/test] OpenRouter request failed:', err);
+      return Response.json({ ok: false, message: 'Failed to reach OpenRouter' });
     }
   }
 
@@ -422,7 +424,8 @@ export async function handlePosParityRequest(
       const answer = data?.choices?.[0]?.message?.content || 'No response from AI model.';
       return Response.json({ ok: true, answer });
     } catch (err: any) {
-      return Response.json({ ok: true, answer: `AI request failed: ${err?.message || 'network error'}` });
+      console.error('[ai/ask] OpenRouter request failed:', err);
+      return Response.json({ ok: false, answer: 'AI request failed due to an upstream network error.' });
     }
   }
 
@@ -2181,6 +2184,7 @@ export async function handleAggregatorWebhook(
       { status: 201 }
     );
   } catch (err: any) {
-    return Response.json({ error: err?.message || String(err) }, { status: 500 });
+    console.error('[pos-parity] Unhandled error:', err);
+    return Response.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

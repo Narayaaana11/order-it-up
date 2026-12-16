@@ -7,6 +7,7 @@ export * from './types';
 export * from './android-bridge';
 export * from './android-db';
 export * from './android-sync';
+export * from './android-offline-router';
 
 export function detectPlatformType(): PosPlatformType {
   if (isElectronEnvironment()) return 'electron';

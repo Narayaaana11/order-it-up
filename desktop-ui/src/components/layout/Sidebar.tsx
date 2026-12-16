@@ -38,7 +38,7 @@ import { useSubscriptionStore } from '@/store/subscription';
 import { type FeatureKey } from '@shared/feature-catalog';
 import { getLandingPage } from '@/components/layout/AuthGuard';
 import { shouldHideInCloud } from '@/lib/cloud-surface';
-import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
+import api, { isCapacitorEnvironment, isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 import { fetchAppBootstrap, invalidateAppBootstrapCache } from '@/store/app-bootstrap';
 import { useIsClient } from '@/hooks/useIsClient';
 import { useConfirm } from '@/hooks/use-confirm';
@@ -269,7 +269,19 @@ export default function AppSidebar() {
                 return (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton asChild isActive={isActive} tooltip={t(item.labelKey)}>
-                      <Link href={item.href} onClick={closeMobile}>
+                      <Link
+                        href={item.href}
+                        onClick={(e) => {
+                          closeMobile();
+                          if (isCapacitorEnvironment()) {
+                            e.preventDefault();
+                            const [p, q] = item.href.split('?');
+                            const clean = p.replace(/\/+$/, '') || '';
+                            const target = clean ? `${clean}/index.html` : '/index.html';
+                            window.location.assign(q ? `${target}?${q}` : target);
+                          }
+                        }}
+                      >
                         <span className="relative flex size-4 shrink-0 items-center justify-center">
                           <item.icon className="size-4 shrink-0" />
                           {item.href === '/settings' && emailNeedsAttention && (

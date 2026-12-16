@@ -29,6 +29,9 @@ xcode/
 *.jks
 *.keystore
 order-it-up-react-apk/android/local.properties
+hs_err_pid*.log
+replay_pid*.log
+users.md
 
 .next/
 brain/

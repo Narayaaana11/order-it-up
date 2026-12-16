@@ -7,12 +7,12 @@
  */
 export const legalConfig = {
   productName: "Order It Up",
-  operatorLegalName: "Veera Venkata Naga Satyanarayana Thota",
-  operatorDescription: "Founder",
-  correspondenceAddress: "",
-  legalEmail: "narayaaana11@gmail.com",
-  supportEmail: "narayaaana11@gmail.com",
-  phone: "",
+  operatorLegalName: process.env.NEXT_PUBLIC_OIU_OPERATOR_NAME || "Order It Up",
+  operatorDescription: process.env.NEXT_PUBLIC_OIU_OPERATOR_DESC || "Restaurant Operations Platform",
+  correspondenceAddress: process.env.NEXT_PUBLIC_OIU_CORRESPONDENCE_ADDRESS || "",
+  legalEmail: process.env.NEXT_PUBLIC_OIU_LEGAL_EMAIL || "legal@orderitup.in",
+  supportEmail: process.env.NEXT_PUBLIC_OIU_SUPPORT_EMAIL || "support@orderitup.in",
+  phone: process.env.NEXT_PUBLIC_OIU_SUPPORT_PHONE || "",
   effectiveDate: "1 November 2026",
   lastUpdated: "1 November 2026",
   governingState: "Andhra Pradesh",
