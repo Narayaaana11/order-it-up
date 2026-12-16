@@ -223,9 +223,9 @@ export default function OrdersPage() {
   });
   const [availableBranches, setAvailableBranches] = useState<Array<{ id: string; name: string }>>([]);
 
-  // Load available branches for web users
+  // Load available branches for cloud web users
   useEffect(() => {
-    if (isElectronEnvironment()) return;
+    if (!isCloudApiActive()) return;
     let cancelled = false;
     async function loadBranches() {
       try {
@@ -321,7 +321,7 @@ export default function OrdersPage() {
 
   const fetchOrders = async (branchIdOverride?: string) => {
     const branchToUse = branchIdOverride !== undefined ? branchIdOverride : activeBranchId;
-    if (!isElectronEnvironment() && !branchToUse) {
+    if (isCloudApiActive() && !branchToUse) {
       setLoading(false);
       return;
     }
@@ -329,7 +329,7 @@ export default function OrdersPage() {
     try {
       setLoading(true);
       const params: Record<string, any> = { per_page: 50 };
-      if (!isElectronEnvironment()) {
+      if (isCloudApiActive() && branchToUse) {
         params.branch_id = branchToUse;
         params.limit = 50;
       }

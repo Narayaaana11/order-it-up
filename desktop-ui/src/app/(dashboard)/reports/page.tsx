@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useTransition } from 'react';
-import api, { isElectronEnvironment } from '@/lib/api';
+import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { 
@@ -87,7 +87,7 @@ export default function ReportsPage() {
   const fetchSeqRef = useRef(0);
 
   useEffect(() => {
-    if (isElectronEnvironment()) return;
+    if (!isCloudApiActive()) return;
     api.get('/branches')
       .then((res) => {
         const list = res.data?.branches || [];

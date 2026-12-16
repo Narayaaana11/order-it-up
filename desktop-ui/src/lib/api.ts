@@ -134,7 +134,12 @@ function attachAuthToken(instance: typeof api, forceCloud = false) {
         const reqUrl = String(config.url || '');
         // System outbox & sync status endpoints always live on local Express (:3001)
         const isLocalSystem = reqUrl.startsWith('/system/');
-        config.baseURL = isLocalSystem || !useCloud ? getLocalApiBaseUrl() : CLOUD_API_BASE;
+        const resolvedBase = isLocalSystem || !useCloud ? getLocalApiBaseUrl() : CLOUD_API_BASE;
+        config.baseURL = resolvedBase;
+        // Local Express baseURL already ends with '/api'; strip duplicate '/api' prefix on caller URLs.
+        if (resolvedBase.endsWith('/api') && (reqUrl.startsWith('/api/') || reqUrl.startsWith('/api?'))) {
+          config.url = reqUrl.slice(4);
+        }
       }
       const token = useCloud
         ? (localStorage.getItem('cloud_token') || localStorage.getItem('token'))

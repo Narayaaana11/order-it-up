@@ -21,6 +21,13 @@ function clearBillTemplateProvenance(): void {
   usePosSettingsStore.getState().setBillTemplateSource?.(null);
 }
 
+function isLocalServerCapable(): boolean {
+  if (isElectronEnvironment()) return true;
+  if (typeof window === 'undefined') return false;
+  const { hostname, protocol } = window.location;
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.local') || protocol === 'http:';
+}
+
 export type AuthMode = 'local' | 'cloud';
 export type LoginTargetMode = 'local' | 'cloud' | 'auto';
 
@@ -168,12 +175,12 @@ export const useAuthStore = create<AuthState>((set) => {
   login: async (email: string, password: string, rememberMe = false, mode: LoginTargetMode = 'auto') => {
     const operation = ++authOperation;
     clearBillTemplateProvenance();
-    const isElectron = isElectronEnvironment();
+    const localCapable = isLocalServerCapable();
     const connState = useConnectionModeStore.getState();
     let resolvedMode: AuthMode =
       mode === 'local'
         ? 'local'
-        : mode === 'cloud' || !isElectron || isCloudApiActive() || (!connState.manualOffline && connState.isOnline)
+        : mode === 'cloud' || !localCapable || isCloudApiActive() || (!connState.manualOffline && connState.isOnline)
           ? 'cloud'
           : 'local';
     let data: any;
@@ -183,7 +190,9 @@ export const useAuthStore = create<AuthState>((set) => {
         data = await authenticateWithCloud(email, password, rememberMe);
       } catch (err: any) {
         const status = err?.response?.status;
-        if (mode === 'auto' && isElectron && (!err?.response || status === 401)) {
+        if (mode === 'auto' && localCapable && (!err?.response || status === 401)) {
+          useConnectionModeStore.getState().setMode('local', false);
+          try { localStorage.setItem('oiu_auth_mode', 'local'); } catch {}
           const res = await api.post('/auth/login', { email, password, rememberMe });
           data = res.data;
           resolvedMode = 'local';
@@ -305,7 +314,12 @@ export const useAuthStore = create<AuthState>((set) => {
       return;
     }
     const savedMode = localStorage.getItem('oiu_auth_mode');
-    const resolvedMode: AuthMode = (isCloudApiActive() || !isElectronEnvironment() || savedMode === 'cloud') ? 'cloud' : 'local';
+    const localCapable = isLocalServerCapable();
+    const resolvedMode: AuthMode = savedMode === 'local' && localCapable
+      ? 'local'
+      : (isCloudApiActive() || !localCapable || savedMode === 'cloud')
+        ? 'cloud'
+        : 'local';
     const token = resolvedMode === 'cloud'
       ? localStorage.getItem('cloud_token')
       : localStorage.getItem('token');
