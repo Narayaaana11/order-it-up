@@ -1,7 +1,7 @@
 # D1 production change plan — DRAFT (not authorized)
 
-**Generated:** 2026-11-23T23:38:23.942Z  
-**Source commit:** `b5b12b2`  
+**Generated:** 2026-12-16T06:30:12.109Z  
+**Source commit:** `a9e6e1d`  
 **Status:** PREPARED ONLY. Do not run any statement below against production until this plan is filled in, reviewed by a second person, and explicitly authorized.  
 **Companion:** [PRODUCTION_RELEASE_RUNBOOK.md](./PRODUCTION_RELEASE_RUNBOOK.md), [CLOUD_D1_BASELINE_RECONCILIATION.md](./CLOUD_D1_BASELINE_RECONCILIATION.md)
 
@@ -100,6 +100,14 @@ Remaining migrations in this release:
 - `0023_held_orders.sql`
 - `0024_guest_payment_intents.sql`
 - `0025_payment_webhook_events.sql`
+- `0026_cloud_po_and_stock_counts.sql`
+- `0027_update_plan_prices_and_invoices.sql`
+- `0028_tiered_summary_tables.sql`
+- `0029_cloud_pos_parity.sql`
+- `0030_modular_feature_entitlements.sql`
+- `0031_control_plane_team_quotes.sql`
+- `0032_performance_indexes_and_outbox.sql`
+- `0033_order_idempotency.sql`
 
 ## 6. Verification queries (run after migration, before Worker deploy)
 

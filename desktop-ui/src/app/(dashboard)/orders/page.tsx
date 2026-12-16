@@ -5,6 +5,8 @@ import api, { createPollingController, isCloudApiActive, isElectronEnvironment }
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
+import { DatePicker } from '@/components/ui/date-picker';
 import { CreditCard, Trash2, RotateCcw, Clock, MessageCircle, Printer, XCircle, Lock, Percent, Banknote, Search, Plus, ChevronDown, ChevronRight, UserPlus, User, ShoppingBag, Send, Loader2, Ban, Download, LayoutGrid, Table as TableIcon, Calendar, CheckCircle2, Bike, Eye, FileText, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PaymentModal from '@/components/pos/PaymentModal';
@@ -182,6 +184,12 @@ export default function OrdersPage() {
     date: getLocalDateString(),
   });
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+      setViewMode('grid');
+    }
+  }, []);
 
   // Consolidated cancel modal state
   const [cancelModal, setCancelModal] = useState<CancelModal | null>(null);
@@ -1123,10 +1131,10 @@ export default function OrdersPage() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)]">
+    <div className="flex flex-col md:h-[calc(100vh-4rem)] pb-4 md:pb-0">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
           <h1 className="text-2xl font-bold text-foreground">{tNav('orders')}</h1>
           <Button type="button" size="sm" variant="outline" onClick={() => setShowDeliveryDispatch(true)}>
             <Bike size={14} className="me-1.5" /> Delivery Dispatch
@@ -1215,18 +1223,13 @@ export default function OrdersPage() {
       <div className="flex flex-wrap items-center gap-3 mb-4">
         {/* Branch filter (Cloud / Multi-outlet web context) */}
         {!isElectronEnvironment() && availableBranches.length > 0 && (
-          <select
+          <AppSelect
             value={activeBranchId}
-            onChange={(e) => handleBranchChange(e.target.value)}
-            className="px-3 py-2 border border-brand/50 bg-brand/5 rounded-lg text-sm font-semibold text-brand focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
-            title="Active Store Branch"
-          >
-            {availableBranches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={handleBranchChange}
+            aria-label="Active Store Branch"
+            className="border-brand/50 bg-brand/5 text-brand font-semibold"
+            options={availableBranches.map((b) => ({ value: b.id, label: b.name }))}
+          />
         )}
 
         {/* Search by order number */}
@@ -1242,57 +1245,59 @@ export default function OrdersPage() {
         </div>
 
         {/* Table filter */}
-        <select
+        <AppSelect
           value={filters.table}
-          onChange={(e) => setFilters(prev => ({ ...prev, table: e.target.value }))}
-          className="w-full sm:w-auto min-h-10 px-3 py-2 border border-border bg-card rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
-        >
-          <option value="">{tOrders('allTables')}</option>
-          {tables.map((table: Table) => (
-            <option key={table.id} value={String(table.id)}>
-              {table.name || (table as unknown as { table_number?: string }).table_number || `Table ${table.id}`}
-            </option>
-          ))}
-        </select>
+          onValueChange={(value) => setFilters(prev => ({ ...prev, table: value }))}
+          aria-label={tOrders('allTables')}
+          className="w-full sm:w-auto min-h-10"
+          options={[
+            { value: '', label: tOrders('allTables') },
+            ...tables.map((table: Table) => ({
+              value: String(table.id),
+              label: table.name || (table as unknown as { table_number?: string }).table_number || `Table ${table.id}`,
+            })),
+          ]}
+        />
 
         {/* Type filter */}
-        <select
+        <AppSelect
           value={filters.type}
-          onChange={(e) => setFilters(prev => ({ ...prev, type: e.target.value }))}
-          className="px-3 py-2 border border-border bg-card rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
-        >
-          <option value="">{tOrders('allTypes')}</option>
-          <option value="dine_in">{tOrders('dineIn')}</option>
-          <option value="takeaway">{tOrders('takeaway')}</option>
-          <option value="delivery">{tOrders('delivery')}</option>
-          <option value="online">{tOrders('online')}</option>
-        </select>
+          onValueChange={(value) => setFilters(prev => ({ ...prev, type: value }))}
+          aria-label={tOrders('allTypes')}
+          options={[
+            { value: '', label: tOrders('allTypes') },
+            { value: 'dine_in', label: tOrders('dineIn') },
+            { value: 'takeaway', label: tOrders('takeaway') },
+            { value: 'delivery', label: tOrders('delivery') },
+            { value: 'online', label: tOrders('online') },
+          ]}
+        />
 
         {/* Status filter */}
-        <select
+        <AppSelect
           value={filters.status}
-          onChange={(e) => setFilters(prev => ({ ...prev, status: e.target.value }))}
-          className="px-3 py-2 border border-border bg-card rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
-        >
-          <option value="">{tOrders('allStatuses')}</option>
-          <option value="active">{tOrders('active')}</option>
-          <option value="completed">{tOrders('completed')}</option>
-          <option value="cancelled">{tOrders('cancelled')}</option>
-        </select>
+          onValueChange={(value) => setFilters(prev => ({ ...prev, status: value }))}
+          aria-label={tOrders('allStatuses')}
+          options={[
+            { value: '', label: tOrders('allStatuses') },
+            { value: 'active', label: tOrders('active') },
+            { value: 'completed', label: tOrders('completed') },
+            { value: 'cancelled', label: tOrders('cancelled') },
+          ]}
+        />
 
         {/* Date filter with Quick select */}
         <div className="flex items-center gap-1.5">
-          <div className="flex items-center border border-border bg-card rounded-lg px-2.5 py-2 focus-within:ring-2 focus-within:ring-brand/30">
-            <Calendar size={14} className="text-muted-foreground me-1.5" />
-            <input
-              type="date"
-              value={filters.date}
-              onChange={(e) => setFilters(prev => ({ ...prev, date: e.target.value }))}
-              className="bg-transparent text-xs text-foreground focus:outline-none"
-            />
-          </div>
+          <DatePicker
+            value={filters.date}
+            onChange={(value) => setFilters(prev => ({ ...prev, date: value }))}
+            clearable
+            placeholder="All Dates"
+            aria-label="Filter by date"
+          />
           {filters.date ? (
             <button
+              type="button"
               onClick={() => setFilters(prev => ({ ...prev, date: '' }))}
               className="text-xs text-muted-foreground hover:text-foreground underline px-1"
             >
@@ -1300,6 +1305,7 @@ export default function OrdersPage() {
             </button>
           ) : (
             <button
+              type="button"
               onClick={() => setFilters(prev => ({ ...prev, date: getLocalDateString() }))}
               className="text-xs text-brand hover:underline px-1 font-semibold"
             >
@@ -1387,7 +1393,7 @@ export default function OrdersPage() {
           <p>{tOrders('empty')}</p>
         </div>
       ) : viewMode === 'table' ? (
-        <div className="flex-1 overflow-y-auto border border-border rounded-xl bg-card shadow-xs">
+        <div className="md:flex-1 md:overflow-y-auto border border-border rounded-xl bg-card shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-start text-sm border-collapse">
               <thead>

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { Plus, Pencil, Trash2, Package, Folder, Puzzle, FileSpreadsheet, AlertTriangle, Search } from 'lucide-react';
 import type { Product, Category, AddonGroup } from '@/lib/types';
@@ -208,17 +209,15 @@ export default function ProductsPage() {
                   className="w-full pl-9 pr-3 py-2 text-sm border border-border rounded-lg bg-background outline-none focus:ring-2 focus:ring-brand"
                 />
               </div>
-              <select
+              <AppSelect
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onValueChange={setCategoryFilter}
                 aria-label={t('columnCategory')}
-                className="px-3 py-2 text-sm border border-border rounded-lg bg-background outline-none focus:ring-2 focus:ring-brand"
-              >
-                <option value="">All Categories</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={String(cat.id)}>{cat.name}</option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'All Categories' },
+                  ...categories.map((cat) => ({ value: String(cat.id), label: cat.name })),
+                ]}
+              />
             </div>
             <div className="flex flex-wrap justify-end gap-2">
               {isOwnerOrManager && taxCategories.length > 0 && (

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { X, Wallet, ArrowLeftRight, CheckCircle2, Sparkles, User, Percent, Send, ChevronDown, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { usePrinterStore } from '@/hooks/usePrinter';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
@@ -735,16 +736,16 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
             </div>
             {houseAccounts.length > 0 && (
               <div className="grid grid-cols-3 gap-2 items-center">
-                <select
+                <AppSelect
                   value={houseAccountId}
-                  onChange={(e) => setHouseAccountId(e.target.value)}
-                  className="col-span-2 px-3 py-2 text-xs border rounded-lg bg-card"
-                >
-                  <option value="">House Account (Credit)...</option>
-                  {houseAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
-                  ))}
-                </select>
+                  onValueChange={setHouseAccountId}
+                  size="sm"
+                  className="col-span-2 w-full text-xs"
+                  options={[
+                    { value: '', label: 'House Account (Credit)...' },
+                    ...houseAccounts.map((a) => ({ value: a.id, label: a.name })),
+                  ]}
+                />
                 <input
                   type="number"
                   min="0"

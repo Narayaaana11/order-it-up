@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
+import { DatePicker } from '@/components/ui/date-picker';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 
@@ -119,59 +121,51 @@ export function AddExpenseModal({
 
             <div className="space-y-1">
               <label className="font-medium text-foreground">Payment Method</label>
-              <select
+              <AppSelect
                 value={expenseForm.payment_method}
-                onChange={(e) => setExpenseForm({ ...expenseForm, payment_method: e.target.value })}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-              >
-                <option value="cash">Cash (Petty Drawer)</option>
-                <option value="upi">UPI / QR</option>
-                <option value="card">Debit / Credit Card</option>
-                <option value="bank_transfer">Bank Transfer / NEFT</option>
-              </select>
+                onValueChange={(val) => setExpenseForm({ ...expenseForm, payment_method: val })}
+                className="w-full rounded-xl"
+                options={[
+                  { value: 'cash', label: 'Cash (Petty Drawer)' },
+                  { value: 'upi', label: 'UPI / QR' },
+                  { value: 'card', label: 'Debit / Credit Card' },
+                  { value: 'bank_transfer', label: 'Bank Transfer / NEFT' },
+                ]}
+              />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="font-medium text-foreground">Expense Category</label>
-              <select
+              <AppSelect
                 value={expenseForm.category_id}
-                onChange={(e) => setExpenseForm({ ...expenseForm, category_id: e.target.value })}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-              >
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(val) => setExpenseForm({ ...expenseForm, category_id: val })}
+                className="w-full rounded-xl"
+                options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
+              />
             </div>
 
             <div className="space-y-1">
               <label className="font-medium text-foreground">Paid To Vendor (Optional)</label>
-              <select
+              <AppSelect
                 value={expenseForm.vendor_id}
-                onChange={(e) => setExpenseForm({ ...expenseForm, vendor_id: e.target.value })}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-              >
-                <option value="">None / Local Store</option>
-                {vendors.map((ven) => (
-                  <option key={ven.id} value={ven.id}>
-                    {ven.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(val) => setExpenseForm({ ...expenseForm, vendor_id: val })}
+                className="w-full rounded-xl"
+                options={[
+                  { value: '', label: 'None / Local Store' },
+                  ...vendors.map((ven) => ({ value: ven.id, label: ven.name })),
+                ]}
+              />
             </div>
           </div>
 
           <div className="space-y-1">
             <label className="font-medium text-foreground">Expense Date</label>
-            <input
-              type="date"
+            <DatePicker
               value={expenseForm.expense_date}
-              onChange={(e) => setExpenseForm({ ...expenseForm, expense_date: e.target.value })}
-              className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono focus:outline-none"
+              onChange={(val) => setExpenseForm({ ...expenseForm, expense_date: val })}
+              className="w-full rounded-xl"
             />
           </div>
 

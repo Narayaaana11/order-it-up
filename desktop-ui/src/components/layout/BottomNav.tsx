@@ -72,6 +72,7 @@ export default function BottomNav() {
           <Link
             key={item.href}
             href={item.href}
+            prefetch={false}
             aria-current={isActive ? 'page' : undefined}
             className="flex flex-col items-center justify-center flex-1 min-w-0 min-h-12 py-1 px-0.5 gap-1 transition-all touch-manipulation"
           >

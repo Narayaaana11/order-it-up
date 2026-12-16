@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ltr } from '@/components/layout/Ltr';
+import { AppSelect } from '@/components/ui/select';
 import {
   AlertTriangle,
   Calculator,
@@ -1062,15 +1063,16 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
                       placeholder={t('componentPlaceholder')}
                       className="flex-1 rounded-md border border-border bg-card px-3 py-1.5 text-sm disabled:bg-muted"
                     />
-                    <select
+                    <AppSelect
                       value={component.type}
-                      onChange={(event) => updateManualComponent(category.tempId, component.key, { type: event.target.value as 'percent' | 'fixed' })}
+                      onValueChange={(val) => updateManualComponent(category.tempId, component.key, { type: val as 'percent' | 'fixed' })}
                       disabled={!isOwner}
-                      className="rounded-md border border-border bg-card px-2 py-1.5 text-sm disabled:bg-muted"
-                    >
-                      <option value="percent">%</option>
-                      <option value="fixed">{t('fixed')}</option>
-                    </select>
+                      size="sm"
+                      options={[
+                        { value: 'percent', label: '%' },
+                        { value: 'fixed', label: t('fixed') },
+                      ]}
+                    />
                     <input
                       type="number"
                       min="0"
@@ -1128,16 +1130,17 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
             ] as Array<[keyof ManualDefaults, string]>).map(([key, label]) => (
               <label key={key} className="block">
                 <span className="text-xs text-muted-foreground">{label}</span>
-                <select
+                <AppSelect
                   value={manualDefaults[key]}
-                  onChange={(event) => setManualDefaults((current) => ({ ...current, [key]: event.target.value }))}
+                  onValueChange={(val) => setManualDefaults((current) => ({ ...current, [key]: val }))}
                   disabled={!isOwner}
-                  className="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm disabled:bg-muted"
-                >
-                  {manualCategories.map((category) => (
-                    <option key={category.tempId} value={category.tempId}>{category.label || t('untitledCategory')}</option>
-                  ))}
-                </select>
+                  size="sm"
+                  className="mt-1 w-full"
+                  options={manualCategories.map((category) => ({
+                    value: category.tempId,
+                    label: category.label || t('untitledCategory'),
+                  }))}
+                />
               </label>
             ))}
           </div>
@@ -1260,9 +1263,16 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
           <p className="mt-2 text-xs text-amber-700">{t('packNotActive')}</p>
         )}
         <div className="mt-4 grid gap-3 sm:grid-cols-4">
-          <select disabled={!selectedPack?.active_for_store} value={testCategoryId} onChange={(event) => setTestCategoryId(event.target.value)} className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-muted">
-            {detail?.categories.map((category) => <option key={category.category_id} value={category.category_id}>{category.label}</option>)}
-          </select>
+          <AppSelect
+            disabled={!selectedPack?.active_for_store}
+            value={testCategoryId}
+            onValueChange={setTestCategoryId}
+            className="w-full"
+            options={(detail?.categories || []).map((category) => ({
+              value: category.category_id,
+              label: category.label,
+            }))}
+          />
           <input
             value={testAmount}
             onChange={(event) => setTestAmount(event.target.value)}
@@ -1271,12 +1281,18 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
             disabled={!selectedPack?.active_for_store}
             className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-muted"
           />
-          <select disabled={!selectedPack?.active_for_store} value={testBehavior} onChange={(event) => setTestBehavior(event.target.value)} className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-muted">
-            <option value="country_default">{t('behaviorCountryDefault')}</option>
-            <option value="exclusive">{t('behaviorExclusive')}</option>
-            <option value="inclusive">{t('behaviorInclusive')}</option>
-            <option value="exempt">{t('behaviorExempt')}</option>
-          </select>
+          <AppSelect
+            disabled={!selectedPack?.active_for_store}
+            value={testBehavior}
+            onValueChange={setTestBehavior}
+            className="w-full"
+            options={[
+              { value: 'country_default', label: t('behaviorCountryDefault') },
+              { value: 'exclusive', label: t('behaviorExclusive') },
+              { value: 'inclusive', label: t('behaviorInclusive') },
+              { value: 'exempt', label: t('behaviorExempt') },
+            ]}
+          />
           <Button disabled={!selectedPack?.active_for_store} onClick={() => void calculate()}>{t('calculate')}</Button>
         </div>
         {calculation && (
@@ -1319,17 +1335,19 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
             return (
               <label key={chargeType} className="block">
                 <span className="text-sm font-medium text-foreground">{t(ENTITY_LABELS[chargeType])}</span>
-                <select
+                <AppSelect
                   value={configured ? categoryIdOf(configured) : ''}
-                  onChange={(event) => void setChargeCategory(chargeType, event.target.value)}
+                  onValueChange={(val) => void setChargeCategory(chargeType, val)}
                   disabled={!isOwner || saving || !selectedPack?.active_for_store}
-                  className="mt-2 w-full rounded-md border border-border bg-card px-3 py-2 text-sm disabled:bg-muted"
-                >
-                  <option value="">{t('chargeNotConfigured')}</option>
-                  {detail?.categories.map((category) => (
-                    <option key={category.category_id} value={category.category_id}>{category.label}</option>
-                  ))}
-                </select>
+                  className="mt-2 w-full"
+                  options={[
+                    { value: '', label: t('chargeNotConfigured') },
+                    ...(detail?.categories || []).map((category) => ({
+                      value: category.category_id,
+                      label: category.label,
+                    })),
+                  ]}
+                />
               </label>
             );
           })}
@@ -1347,29 +1365,40 @@ export function TaxConfigurationPanel({ isOwner }: { isOwner: boolean }) {
 
         {isOwner && (
           <div className="mt-4 grid gap-3 rounded-lg border border-border bg-muted p-4 sm:grid-cols-3">
-            <select
+            <AppSelect
               value={entityType}
-              onChange={(event) => {
-                setEntityType(event.target.value as OverrideEntityType);
+              onValueChange={(val) => {
+                setEntityType(val as OverrideEntityType);
                 setEntityId('');
               }}
-              className="rounded-md border border-border bg-card px-3 py-2 text-sm"
-            >
-              {(['product', 'addon'] as OverrideEntityType[]).map((value) => (
-                <option key={value} value={value}>{t(ENTITY_LABELS[value])}</option>
-              ))}
-            </select>
+              className="w-full"
+              options={(['product', 'addon'] as OverrideEntityType[]).map((value) => ({
+                value,
+                label: t(ENTITY_LABELS[value]),
+              }))}
+            />
             {needsEntity ? (
-              <select value={entityId} onChange={(event) => setEntityId(event.target.value)} className="rounded-md border border-border bg-card px-3 py-2 text-sm">
-                <option value="">{t('chooseEntity', { entity: t(ENTITY_LABELS[entityType]) })}</option>
-                {targetOptions.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}
-              </select>
+              <AppSelect
+                value={entityId}
+                onValueChange={setEntityId}
+                className="w-full"
+                options={[
+                  { value: '', label: t('chooseEntity', { entity: t(ENTITY_LABELS[entityType]) }) },
+                  ...targetOptions.map((target) => ({ value: target.id, label: target.name })),
+                ]}
+              />
             ) : (
               <div className="rounded-md border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">{t('storeWideCharge')}</div>
             )}
-            <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} className="rounded-md border border-border bg-card px-3 py-2 text-sm">
-              {detail?.categories.map((category) => <option key={category.category_id} value={category.category_id}>{category.label}</option>)}
-            </select>
+            <AppSelect
+              value={categoryId}
+              onValueChange={setCategoryId}
+              className="w-full"
+              options={(detail?.categories || []).map((category) => ({
+                value: category.category_id,
+                label: category.label,
+              }))}
+            />
             <div className="flex gap-2 sm:col-span-3 sm:justify-end">
               {editingOverrideId && <Button variant="outline" onClick={resetOverrideForm}>{t('cancel')}</Button>}
               <Button disabled={saving} onClick={() => void saveOverride()}>

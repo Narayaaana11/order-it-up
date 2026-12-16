@@ -6,6 +6,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { useCartStore } from '@/store/cart';
 import { useHeldOrdersStore } from '@/store/held-orders';
 import { useAuthStore } from '@/store/auth';
@@ -129,22 +130,23 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
               <Globe size={14} className="text-gray-400 shrink-0" />
-              <select
+              <AppSelect
                 aria-label={t('onlinePlatformPlaceholder')}
                 value={cart.onlinePlatform}
-                onChange={(e) => cart.setOnlinePlatform(e.target.value)}
-                className="flex-1 h-9 px-2.5 py-1.5 text-xs border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
-              >
-                <option value="">{t('onlinePlatformPlaceholder')}</option>
-                <option value="swiggy">Swiggy</option>
-                <option value="zomato">Zomato</option>
-                <option value="ownly">Ownly</option>
-                <option value="toing">Toing</option>
-                <option value="magicpin">Magicpin</option>
-                <option value="ondc">ONDC</option>
-                <option value="eatsure">EatSure</option>
-                <option value="ubereats">Uber Eats</option>
-              </select>
+                onValueChange={(val) => cart.setOnlinePlatform(val)}
+                className="flex-1 h-9 text-xs"
+                options={[
+                  { value: '', label: t('onlinePlatformPlaceholder') },
+                  { value: 'swiggy', label: 'Swiggy' },
+                  { value: 'zomato', label: 'Zomato' },
+                  { value: 'ownly', label: 'Ownly' },
+                  { value: 'toing', label: 'Toing' },
+                  { value: 'magicpin', label: 'Magicpin' },
+                  { value: 'ondc', label: 'ONDC' },
+                  { value: 'eatsure', label: 'EatSure' },
+                  { value: 'ubereats', label: 'Uber Eats' },
+                ]}
+              />
             </div>
             <input
               type="text"

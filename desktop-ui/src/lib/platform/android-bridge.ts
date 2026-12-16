@@ -19,11 +19,13 @@ interface OrderItUpNativePluginApi {
   printEscPosBluetooth(opts: { address: string; data: string }): Promise<{ success: boolean }>;
 }
 
+type ListenerHandle = { remove: () => Promise<void> };
+
 interface CapacitorPluginsMap {
   OrderItUpNative?: OrderItUpNativePluginApi;
   App?: {
-    addListener(event: 'backButton', cb: (data: { canGoBack: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
-    addListener(event: 'appStateChange', cb: (state: { isActive: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
+    addListener(event: 'backButton', cb: (data: { canGoBack: boolean }) => void): ListenerHandle | Promise<ListenerHandle>;
+    addListener(event: 'appStateChange', cb: (state: { isActive: boolean }) => void): ListenerHandle | Promise<ListenerHandle>;
     minimizeApp(): Promise<void>;
   };
   Network?: {
@@ -31,7 +33,7 @@ interface CapacitorPluginsMap {
     addListener(
       event: 'networkStatusChange',
       cb: (status: { connected: boolean; connectionType: string }) => void,
-    ): Promise<{ remove: () => Promise<void> }>;
+    ): ListenerHandle | Promise<ListenerHandle>;
   };
   StatusBar?: {
     setBackgroundColor(opts: { color: string }): Promise<void>;

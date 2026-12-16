@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { Link2, Trash2, X } from 'lucide-react';
 
@@ -68,22 +69,32 @@ export function AggregatorMappingModal({ open, onClose }: { open: boolean; onClo
         </div>
         <div className="p-5 max-h-[70vh] overflow-y-auto space-y-4">
           <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl border">
-            <select value={platform} onChange={(e) => setPlatform(e.target.value as any)} className="px-3 py-2 border rounded-lg text-sm bg-background">
-              <option value="swiggy">Swiggy</option>
-              <option value="zomato">Zomato</option>
-              <option value="ownly">Ownly</option>
-              <option value="toing">Toing</option>
-              <option value="magicpin">Magicpin</option>
-              <option value="ondc">ONDC</option>
-              <option value="eatsure">EatSure</option>
-              <option value="ubereats">Uber Eats</option>
-            </select>
+            <AppSelect
+              value={platform}
+              onValueChange={(val) => setPlatform(val as any)}
+              className="w-full"
+              options={[
+                { value: 'swiggy', label: 'Swiggy' },
+                { value: 'zomato', label: 'Zomato' },
+                { value: 'ownly', label: 'Ownly' },
+                { value: 'toing', label: 'Toing' },
+                { value: 'magicpin', label: 'Magicpin' },
+                { value: 'ondc', label: 'ONDC' },
+                { value: 'eatsure', label: 'EatSure' },
+                { value: 'ubereats', label: 'Uber Eats' },
+              ]}
+            />
             <input type="text" value={extId} onChange={(e) => setExtId(e.target.value)} placeholder="External Item ID" className="px-3 py-2 border rounded-lg text-sm bg-background" />
             <input type="text" value={extName} onChange={(e) => setExtName(e.target.value)} placeholder="External Item Name (optional)" className="px-3 py-2 border rounded-lg text-sm bg-background" />
-            <select value={productId} onChange={(e) => setProductId(e.target.value)} className="px-3 py-2 border rounded-lg text-sm bg-background">
-              <option value="">Map to local product...</option>
-              {products.map((p: any) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
-            </select>
+            <AppSelect
+              value={productId}
+              onValueChange={setProductId}
+              className="w-full"
+              options={[
+                { value: '', label: 'Map to local product...' },
+                ...products.map((p: any) => ({ value: String(p.id), label: p.name })),
+              ]}
+            />
             <Button type="submit" size="sm" className="sm:col-span-2">Save Mapping</Button>
           </form>
           <div className="space-y-2">

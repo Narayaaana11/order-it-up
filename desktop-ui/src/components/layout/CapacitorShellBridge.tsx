@@ -17,6 +17,16 @@ export default function CapacitorShellBridge() {
 
     let active = true;
     const handles: Array<{ remove: () => Promise<void> }> = [];
+    const registerListener = (
+      result: { remove: () => Promise<void> } | Promise<{ remove: () => Promise<void> }>,
+    ) => {
+      Promise.resolve(result)
+        .then((h) => {
+          if (active) handles.push(h);
+          else void h.remove();
+        })
+        .catch(() => {});
+    };
 
     void ensureAndroidDbReady().then(async (ready) => {
       if (!active || !ready) return;
@@ -26,8 +36,8 @@ export default function CapacitorShellBridge() {
 
     const appPlugin = getCapacitorAppPlugin();
     if (appPlugin) {
-      appPlugin
-        .addListener('backButton', ({ canGoBack }) => {
+      registerListener(
+        appPlugin.addListener('backButton', ({ canGoBack }) => {
           const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
           const isRootOrLogin = pathname === '/' || pathname === '/auth/login';
           if (canGoBack && !isRootOrLogin && window.history.length > 1) {
@@ -35,42 +45,30 @@ export default function CapacitorShellBridge() {
           } else {
             void appPlugin.minimizeApp();
           }
-        })
-        .then((h) => {
-          if (active) handles.push(h);
-          else void h.remove();
-        })
-        .catch(() => {});
+        }),
+      );
 
-      appPlugin
-        .addListener('appStateChange', ({ isActive }) => {
+      registerListener(
+        appPlugin.addListener('appStateChange', ({ isActive }) => {
           if (isActive && active) {
             void synchronizeAndroidOutbox();
           }
-        })
-        .then((h) => {
-          if (active) handles.push(h);
-          else void h.remove();
-        })
-        .catch(() => {});
+        }),
+      );
     }
 
     const networkPlugin = getCapacitorNetworkPlugin();
     if (networkPlugin) {
-      networkPlugin
-        .addListener('networkStatusChange', (status) => {
+      registerListener(
+        networkPlugin.addListener('networkStatusChange', (status) => {
           if (!active) return;
           if (status.connected) {
             void synchronizeAndroidOutbox();
           } else {
             useConnectionModeStore.getState().setOnline(false);
           }
-        })
-        .then((h) => {
-          if (active) handles.push(h);
-          else void h.remove();
-        })
-        .catch(() => {});
+        }),
+      );
     }
 
     return () => {

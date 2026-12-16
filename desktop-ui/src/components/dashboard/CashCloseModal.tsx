@@ -3,6 +3,7 @@ import { Ltr } from '@/components/layout/Ltr';
 import { CashCloseTicketPreview, type CashCloseTicketPreviewProps } from '@/components/dashboard/CashCloseTicketPreview';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Lock, Loader2, Printer, AlertTriangle, X, Check, ArrowLeft, ArrowRight } from 'lucide-react';
 import type { CashCloseModel } from '@/hooks/useCashClose';
 
@@ -84,19 +85,17 @@ export function CashCloseModal({ model }: { model: CashCloseModel }) {
             <label htmlFor="business-date" className="block text-sm text-muted-foreground mb-1">
               {t('businessDateLabel')}
             </label>
-            <input
+            <DatePicker
               id="business-date"
-              type="date"
               value={businessDate}
               min={shiftDate(todayLocal, -365)}
               max={todayLocal}
-              onChange={(e) => {
-                const next = e.target.value;
+              onChange={(next) => {
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return;
                 if (next > todayLocal) return;
                 setBusinessDate(next);
               }}
-              className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background text-foreground outline-none focus:ring-2 focus:ring-brand/30"
+              className="w-full"
             />
           </div>
           {xReport && (

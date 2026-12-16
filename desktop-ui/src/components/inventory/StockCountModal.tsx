@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { Scale, X } from 'lucide-react';
 
@@ -56,12 +57,18 @@ export function StockCountModal({ open, onClose, ingredients, onRecorded }: { op
         </div>
         <div className="p-5 max-h-[70vh] overflow-y-auto space-y-4">
           <form onSubmit={handleSubmit} className="space-y-3 p-3 rounded-xl border">
-            <select value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm bg-background">
-              <option value="">Select ingredient...</option>
-              {ingredients.map((i) => (
-                <option key={i.id} value={i.id}>{i.name} (System: {i.current_stock} {i.unit})</option>
-              ))}
-            </select>
+            <AppSelect
+              value={ingredientId}
+              onValueChange={setIngredientId}
+              className="w-full"
+              options={[
+                { value: '', label: 'Select ingredient...' },
+                ...ingredients.map((i) => ({
+                  value: i.id,
+                  label: `${i.name} (System: ${i.current_stock} ${i.unit})`,
+                })),
+              ]}
+            />
             <div className="flex gap-2">
               <input type="number" min="0" step="0.01" value={countedQty} onChange={(e) => setCountedQty(e.target.value)} placeholder="Counted qty" className="w-36 px-3 py-2 border rounded-lg text-sm bg-background" />
               <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" className="flex-1 px-3 py-2 border rounded-lg text-sm bg-background" />

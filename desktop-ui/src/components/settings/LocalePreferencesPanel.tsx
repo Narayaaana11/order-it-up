@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations, type AppConfig } from 'use-intl';
+import { AppSelect } from '@/components/ui/select';
 import type { CountryLocaleOptions, CurrencyDisplay, DigitMode, CalendarMode } from '@/lib/countries';
 
 interface Props {
@@ -49,15 +50,15 @@ export function LocalePreferencesPanel({ options, currencyDisplay, digits, calen
           <div>
             <label className="block text-sm text-muted-foreground mb-1">{t('iranCurrencyDisplay')}</label>
             {isAdmin ? (
-              <select
+              <AppSelect
                 value={currencyDisplay}
-                onChange={(e) => onChange({ currencyDisplay: e.target.value as CurrencyDisplay })}
-                className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card"
-              >
-                {options!.currencyDisplay!.map((mode) => (
-                  <option key={mode} value={mode}>{t(CURRENCY_DISPLAY_LABELS[mode])}</option>
-                ))}
-              </select>
+                onValueChange={(val) => onChange({ currencyDisplay: val as CurrencyDisplay })}
+                className="w-full"
+                options={options!.currencyDisplay!.map((mode) => ({
+                  value: mode,
+                  label: t(CURRENCY_DISPLAY_LABELS[mode]),
+                }))}
+              />
             ) : (
               <p className="font-medium text-foreground">{t(CURRENCY_DISPLAY_LABELS[currencyDisplay])}</p>
             )}
@@ -68,15 +69,15 @@ export function LocalePreferencesPanel({ options, currencyDisplay, digits, calen
           <div>
             <label className="block text-sm text-muted-foreground mb-1">{t('iranNumberDigits')}</label>
             {isAdmin ? (
-              <select
+              <AppSelect
                 value={digits}
-                onChange={(e) => onChange({ digits: e.target.value as DigitMode })}
-                className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card"
-              >
-                {options!.digits!.map((mode) => (
-                  <option key={mode} value={mode}>{t(DIGIT_LABELS[mode])}</option>
-                ))}
-              </select>
+                onValueChange={(val) => onChange({ digits: val as DigitMode })}
+                className="w-full"
+                options={options!.digits!.map((mode) => ({
+                  value: mode,
+                  label: t(DIGIT_LABELS[mode]),
+                }))}
+              />
             ) : (
               <p className="font-medium text-foreground">{t(DIGIT_LABELS[digits])}</p>
             )}
@@ -87,15 +88,15 @@ export function LocalePreferencesPanel({ options, currencyDisplay, digits, calen
           <div>
             <label className="block text-sm text-muted-foreground mb-1">{t('iranCalendar')}</label>
             {isAdmin ? (
-              <select
+              <AppSelect
                 value={calendar}
-                onChange={(e) => onChange({ calendar: e.target.value as CalendarMode })}
-                className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card"
-              >
-                {options!.calendar!.map((mode) => (
-                  <option key={mode} value={mode}>{t(CALENDAR_LABELS[mode])}</option>
-                ))}
-              </select>
+                onValueChange={(val) => onChange({ calendar: val as CalendarMode })}
+                className="w-full"
+                options={options!.calendar!.map((mode) => ({
+                  value: mode,
+                  label: t(CALENDAR_LABELS[mode]),
+                }))}
+              />
             ) : (
               <p className="font-medium text-foreground">{t(CALENDAR_LABELS[calendar])}</p>
             )}

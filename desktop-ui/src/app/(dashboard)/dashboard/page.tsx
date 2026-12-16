@@ -7,7 +7,8 @@ import { getLandingUrl } from '@/lib/urls';
 import { useAuthStore } from '@/store/auth';
 import api, { isCloudApiActive } from '@/lib/api';
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
-import { Banknote, ChefHat, Clock, LayoutGrid, TrendingUp, ClipboardList, ArrowRight, Timer, Trophy, Tags, BarChart3, Wallet, RotateCcw, ReceiptText, Hourglass, CalendarDays, Lock } from 'lucide-react';
+import { Banknote, ChefHat, Clock, LayoutGrid, TrendingUp, ClipboardList, ArrowRight, Timer, Trophy, Tags, BarChart3, Wallet, RotateCcw, ReceiptText, Hourglass, Lock } from 'lucide-react';
+import { DatePicker, MonthPicker } from '@/components/ui/date-picker';
 import { useTranslations, useLocale, type AppConfig } from 'use-intl';
 import { Ltr } from '@/components/layout/Ltr';
 import { CashCloseModal } from '@/components/dashboard/CashCloseModal';
@@ -198,24 +199,10 @@ export default function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState(todayLocal);
   const [selectedMonth, setSelectedMonth] = useState(todayLocal.slice(0, 7));
   const [periodMode, setPeriodMode] = useState<'day' | 'month'>('day');
-  const dayInputRef = useRef<HTMLInputElement>(null);
-  const monthInputRef = useRef<HTMLInputElement>(null);
   const isToday = periodMode === 'day' && selectedDate === todayLocal;
   const range = periodMode === 'month'
     ? getMonthRange(selectedMonth)
     : { startDate: selectedDate, endDate: selectedDate };
-
-  /** Opens Chromium's native calendar UI while preserving keyboard fallback. */
-  const openPicker = (input: HTMLInputElement | null) => {
-    if (!input) return;
-    try {
-      input.showPicker();
-    } catch {
-      // Older embedded Chromium builds may not expose showPicker. Focusing the
-      // native input still leaves keyboard date entry available.
-      input.focus();
-    }
-  };
 
   useEffect(() => {
     if (currentTenant && !isOwnerOrManager) {
@@ -495,10 +482,10 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="p-6">
+    <div className="p-2 sm:p-6">
       <div className="mb-6 flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-2xl font-bold text-foreground">{t('title')}</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="flex h-9 rounded-lg border border-border bg-card p-1" role="group" aria-label={t('periodView')}>
             {(['day', 'month'] as const).map((mode) => (
               <button
@@ -513,45 +500,19 @@ export default function DashboardPage() {
             ))}
           </div>
           {periodMode === 'day' ? (
-            <div className="relative">
-              <input
-                ref={dayInputRef}
-                type="date"
-                value={selectedDate}
-                max={todayLocal}
-                onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-                className="h-9 ps-3 pe-10 text-sm border border-border rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30"
-                aria-label={t('selectDate')}
-              />
-              <button
-                type="button"
-                onClick={() => openPicker(dayInputRef.current)}
-                className="absolute inset-y-0 end-0 z-10 flex w-9 items-center justify-center rounded-e-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label={t('openDatePicker')}
-              >
-                <CalendarDays size={16} />
-              </button>
-            </div>
+            <DatePicker
+              value={selectedDate}
+              max={todayLocal}
+              onChange={(val) => val && setSelectedDate(val)}
+              aria-label={t('selectDate')}
+            />
           ) : (
-            <div className="relative">
-              <input
-                ref={monthInputRef}
-                type="month"
-                value={selectedMonth}
-                max={todayLocal.slice(0, 7)}
-                onChange={(e) => e.target.value && setSelectedMonth(e.target.value)}
-                className="h-9 ps-3 pe-10 text-sm border border-border rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30"
-                aria-label={t('selectMonth')}
-              />
-              <button
-                type="button"
-                onClick={() => openPicker(monthInputRef.current)}
-                className="absolute inset-y-0 end-0 z-10 flex w-9 items-center justify-center rounded-e-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label={t('openMonthPicker')}
-              >
-                <CalendarDays size={16} />
-              </button>
-            </div>
+            <MonthPicker
+              value={selectedMonth}
+              max={todayLocal.slice(0, 7)}
+              onChange={(val) => val && setSelectedMonth(val)}
+              aria-label={t('selectMonth')}
+            />
           )}
           <Button
             type="button"
@@ -582,12 +543,12 @@ export default function DashboardPage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 mb-6">
             {tiles.map((tile) => (
               <Link
                 key={tile.label}
                 href={tile.href}
-                className="bg-card rounded-2xl border border-border p-5 shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md hover:border-brand/40 group"
+                className="bg-card rounded-2xl border border-border p-3.5 sm:p-5 min-w-0 shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md hover:border-brand/40 group"
               >
                 <div className="flex items-center justify-between mb-4">
                   <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest">{tile.label}</span>
@@ -595,7 +556,7 @@ export default function DashboardPage() {
                     <tile.icon size={18} className={tile.iconColor} />
                   </div>
                 </div>
-                <p className="text-3xl font-black text-foreground leading-none">
+                <p className="text-xl sm:text-3xl font-black text-foreground leading-none tabular-nums truncate">
                   {tile.value}
                 </p>
               </Link>

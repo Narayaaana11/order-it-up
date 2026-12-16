@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
+import { AppSelect } from '@/components/ui/select';
+import { DatePicker } from '@/components/ui/date-picker';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { 
@@ -292,34 +294,32 @@ export default function ExpensesPage() {
                 />
               </div>
 
-              <select
+              <AppSelect
                 value={selectedCategory}
-                onChange={e => setSelectedCategory(e.target.value)}
-                className="bg-muted/40 border border-border/40 text-xs rounded-xl px-3 py-1.5 focus:outline-none"
-              >
-                <option value="all">All Categories</option>
-                {categories.map(cat => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setSelectedCategory}
+                size="sm"
+                aria-label="Filter by expense category"
+                className="rounded-xl"
+                options={[
+                  { value: 'all', label: 'All Categories' },
+                  ...categories.map((cat) => ({ value: cat.id, label: cat.name })),
+                ]}
+              />
             </div>
 
-            <div className="flex items-center gap-2 bg-muted/30 px-3 py-1.5 rounded-xl border border-border/40 text-xs">
-              <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-              <input
-                type="date"
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <DatePicker
                 value={startDate}
-                onChange={e => setStartDate(e.target.value)}
-                className="bg-transparent font-mono focus:outline-none"
+                onChange={setStartDate}
+                aria-label="Start date"
+                className="h-8 rounded-xl text-xs"
               />
               <span className="text-muted-foreground">to</span>
-              <input
-                type="date"
+              <DatePicker
                 value={endDate}
-                onChange={e => setEndDate(e.target.value)}
-                className="bg-transparent font-mono focus:outline-none"
+                onChange={setEndDate}
+                aria-label="End date"
+                className="h-8 rounded-xl text-xs"
               />
             </div>
           </div>

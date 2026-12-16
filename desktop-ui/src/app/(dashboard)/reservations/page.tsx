@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
+import { AppSelect } from '@/components/ui/select';
+import { DatePicker } from '@/components/ui/date-picker';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { 
   CalendarDays, 
@@ -226,19 +228,16 @@ export default function ReservationsPage() {
           >
             Tomorrow
           </button>
-          <div className="flex items-center gap-1.5 bg-muted/40 px-3 py-1.5 rounded-xl border border-border/40 text-xs">
-            <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-            <input
-              type="date"
-              value={date}
-              onChange={e => setDate(e.target.value)}
-              className="bg-transparent font-mono focus:outline-none"
-            />
-          </div>
+          <DatePicker
+            value={date}
+            onChange={setDate}
+            aria-label="Filter reservations by date"
+            className="h-8 rounded-xl text-xs"
+          />
         </div>
 
         {/* Search & Status Filter */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 bg-muted/40 border border-border/40 px-3 py-1.5 rounded-xl text-xs w-48">
             <Search className="w-3.5 h-3.5 text-muted-foreground" />
             <input
@@ -250,17 +249,20 @@ export default function ReservationsPage() {
             />
           </div>
 
-          <select
+          <AppSelect
             value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value)}
-            className="bg-muted/40 border border-border/40 text-xs rounded-xl px-3 py-1.5 focus:outline-none"
-          >
-            <option value="all">All Statuses</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="seated">Seated</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
+            onValueChange={setStatusFilter}
+            size="sm"
+            aria-label="Filter by reservation status"
+            className="rounded-xl"
+            options={[
+              { value: 'all', label: 'All Statuses' },
+              { value: 'confirmed', label: 'Confirmed' },
+              { value: 'seated', label: 'Seated' },
+              { value: 'completed', label: 'Completed' },
+              { value: 'cancelled', label: 'Cancelled' },
+            ]}
+          />
         </div>
       </div>
 

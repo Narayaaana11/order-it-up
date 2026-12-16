@@ -5,6 +5,7 @@ import { CreditCard, Plus, Save, Trash2, Merge, QrCode } from 'lucide-react';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { useTranslations } from 'use-intl';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { usePosSettingsStore } from '@/store/pos-settings';
@@ -147,10 +148,19 @@ export function PaymentMethodsSettings({ isAdmin }: { isAdmin: boolean }) {
                 <Button variant="outline" size="sm" disabled={!isAdmin || Boolean(method.usage_count)} onClick={() => remove(method)}><Trash2 size={14} /></Button>
               </div>
               {Boolean(method.usage_count) && isAdmin && <div className="flex gap-2 items-center">
-                <select value={mergeTargets[method.id] || ''} onChange={(e) => setMergeTargets((old) => ({ ...old, [method.id]: e.target.value }))} className="flex-1 px-2 py-1.5 text-xs border rounded-md bg-card">
-                  <option value="">{t('mergeInto')}…</option><option value="card">{tPos('methodCard')}</option>
-                  {methods.filter((target) => target.id !== method.id).map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}
-                </select>
+                <AppSelect
+                  value={mergeTargets[method.id] || ''}
+                  onValueChange={(val) => setMergeTargets((old) => ({ ...old, [method.id]: val }))}
+                  size="sm"
+                  className="flex-1 text-xs"
+                  options={[
+                    { value: '', label: `${t('mergeInto')}…` },
+                    { value: 'card', label: tPos('methodCard') },
+                    ...methods
+                      .filter((target) => target.id !== method.id)
+                      .map((target) => ({ value: String(target.id), label: target.name })),
+                  ]}
+                />
                 <Button variant="outline" size="sm" disabled={!mergeTargets[method.id]} onClick={() => merge(method)}><Merge size={14} className="me-1" />{t('merge')}</Button>
               </div>}
             </div>

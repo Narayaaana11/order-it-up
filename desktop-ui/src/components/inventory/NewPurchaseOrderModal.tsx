@@ -2,6 +2,8 @@
 
 import { CheckCircle2, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
+import { DatePicker } from '@/components/ui/date-picker';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 
 export interface PoLineItem {
@@ -67,15 +69,16 @@ export function NewPurchaseOrderModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label className="font-medium text-foreground">Vendor *</label>
-              <select
-                required
+              <AppSelect
                 value={form.vendor_id}
-                onChange={(e) => onChange({ ...form, vendor_id: e.target.value })}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-              >
-                <option value="">Select Vendor...</option>
-                {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-              </select>
+                onValueChange={(val) => onChange({ ...form, vendor_id: val })}
+                placeholder="Select Vendor..."
+                className="w-full rounded-xl"
+                options={[
+                  { value: '', label: 'Select Vendor...' },
+                  ...vendors.map((v) => ({ value: v.id, label: v.name })),
+                ]}
+              />
             </div>
 
             <div className="space-y-1">
@@ -91,12 +94,10 @@ export function NewPurchaseOrderModal({
 
             <div className="space-y-1">
               <label className="font-medium text-foreground">Invoice Date</label>
-              <input
-                type="date"
-                required
+              <DatePicker
                 value={form.invoice_date}
-                onChange={(e) => onChange({ ...form, invoice_date: e.target.value })}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none font-mono"
+                onChange={(val) => onChange({ ...form, invoice_date: val })}
+                className="w-full rounded-xl"
               />
             </div>
           </div>
@@ -120,13 +121,13 @@ export function NewPurchaseOrderModal({
                   const itemTotal = itemSubtotal * (1 + (Number(item.tax_rate) || 0) / 100);
                   return (
                     <div key={idx} className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-muted/20 border border-border/40">
-                      <select
+                      <AppSelect
                         value={item.ingredient_id}
-                        onChange={(e) => onUpdateItem(idx, { ingredient_id: e.target.value })}
-                        className="flex-1 min-w-[140px] bg-background border border-border rounded-lg px-2.5 py-1.5 focus:outline-none"
-                      >
-                        {ingredients.map((ing) => <option key={ing.id} value={ing.id}>{ing.name} ({ing.unit})</option>)}
-                      </select>
+                        onValueChange={(val) => onUpdateItem(idx, { ingredient_id: val })}
+                        size="sm"
+                        className="flex-1 min-w-[140px]"
+                        options={ingredients.map((ing) => ({ value: ing.id, label: `${ing.name} (${ing.unit})` }))}
+                      />
                       <div className="w-20">
                         <input type="number" step="any" value={item.quantity} onChange={(e) => onUpdateItem(idx, { quantity: Number(e.target.value) })} placeholder="Qty" className="w-full bg-background border border-border rounded-lg px-2 py-1.5 font-mono text-right focus:outline-none" />
                       </div>
@@ -155,13 +156,19 @@ export function NewPurchaseOrderModal({
               </div>
               <div className="space-y-1">
                 <label className="font-medium text-foreground">Payment Method</label>
-                <select value={form.payment_method} onChange={(e) => onChange({ ...form, payment_method: e.target.value })} className="w-full bg-background border border-border rounded-xl px-3 py-1.5 focus:outline-none">
-                  <option value="cash">Cash</option>
-                  <option value="bank_transfer">Bank Transfer / NEFT</option>
-                  <option value="upi">UPI</option>
-                  <option value="card">Card</option>
-                  <option value="cheque">Cheque</option>
-                </select>
+                <AppSelect
+                  value={form.payment_method}
+                  onValueChange={(val) => onChange({ ...form, payment_method: val })}
+                  size="sm"
+                  className="w-full rounded-xl"
+                  options={[
+                    { value: 'cash', label: 'Cash' },
+                    { value: 'bank_transfer', label: 'Bank Transfer / NEFT' },
+                    { value: 'upi', label: 'UPI' },
+                    { value: 'card', label: 'Card' },
+                    { value: 'cheque', label: 'Cheque' },
+                  ]}
+                />
               </div>
             </div>
 

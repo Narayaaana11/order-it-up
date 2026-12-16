@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 import type { Product, Category, AddonGroup } from '@/lib/types';
@@ -214,11 +215,15 @@ export function ProductFormModal({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{t('fieldCategory')}<span className="text-red-500 ms-1">*</span></label>
-                <select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none" required>
-                  <option value="">{t('selectPlaceholder')}</option>
-                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                <AppSelect
+                  value={form.category_id}
+                  onValueChange={(val) => setForm({ ...form, category_id: val })}
+                  className="w-full"
+                  options={[
+                    { value: '', label: t('selectPlaceholder') },
+                    ...categories.map((c) => ({ value: String(c.id), label: c.name })),
+                  ]}
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{t('fieldSku')}</label>
@@ -236,23 +241,24 @@ export function ProductFormModal({
             <div className="grid grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{t('fieldSaleUnit')}</label>
-                <select
+                <AppSelect
                   value={form.sale_unit}
-                  onChange={(e) => {
-                    const saleUnit = e.target.value as Product['sale_unit'];
+                  onValueChange={(val) => {
+                    const saleUnit = val as Product['sale_unit'];
                     setForm({
                       ...form,
                       sale_unit: saleUnit,
                       allow_fractional_quantity: saleUnit === 'each' ? false : true,
                     });
                   }}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none"
-                >
-                  <option value="each">{t('saleUnitEach')}</option>
-                  <option value="kg">{t('saleUnitKg')}</option>
-                  <option value="g">{t('saleUnitG')}</option>
-                  <option value="lb">{t('saleUnitLb')}</option>
-                </select>
+                  className="w-full"
+                  options={[
+                    { value: 'each', label: t('saleUnitEach') },
+                    { value: 'kg', label: t('saleUnitKg') },
+                    { value: 'g', label: t('saleUnitG') },
+                    { value: 'lb', label: t('saleUnitLb') },
+                  ]}
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{t('fieldWeightPrecision')}</label>
@@ -308,11 +314,15 @@ export function ProductFormModal({
             )}
             <div>
               <label className="block text-sm font-medium text-foreground mb-1">{t('taxRateGroupLabel')}</label>
-              <select value={form.tax_category_id} onChange={(e) => setForm({ ...form, tax_category_id: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none">
-                <option value="">{t('taxNoTax')}</option>
-                {taxCategories.map((tc) => <option key={tc.id} value={tc.id}>{taxCategoryOptionLabel(tc)}</option>)}
-              </select>
+              <AppSelect
+                value={form.tax_category_id}
+                onValueChange={(val) => setForm({ ...form, tax_category_id: val })}
+                className="w-full"
+                options={[
+                  { value: '', label: t('taxNoTax') },
+                  ...taxCategories.map((tc) => ({ value: tc.id, label: taxCategoryOptionLabel(tc) })),
+                ]}
+              />
               {taxCategories.length === 0 && (
                 <p className="text-xs text-gray-400 mt-1">{t('taxNoGroupsHint')}</p>
               )}
@@ -323,13 +333,17 @@ export function ProductFormModal({
             {form.tax_category_id ? (
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{t('taxBehaviorLabel')}</label>
-                <select value={form.tax_behavior} onChange={(e) => setForm({ ...form, tax_behavior: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none">
-                  <option value="country_default">{t('taxCountryDefault')}</option>
-                  <option value="inclusive">{t('taxInclusive')}</option>
-                  <option value="exclusive">{t('taxExclusive')}</option>
-                  <option value="exempt">{t('taxExempt')}</option>
-                </select>
+                <AppSelect
+                  value={form.tax_behavior}
+                  onValueChange={(val) => setForm({ ...form, tax_behavior: val })}
+                  className="w-full"
+                  options={[
+                    { value: 'country_default', label: t('taxCountryDefault') },
+                    { value: 'inclusive', label: t('taxInclusive') },
+                    { value: 'exclusive', label: t('taxExclusive') },
+                    { value: 'exempt', label: t('taxExempt') },
+                  ]}
+                />
                 <p className="text-xs text-gray-400 mt-1">{t('taxRateHint')}</p>
               </div>
             ) : (

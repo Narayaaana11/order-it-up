@@ -2,6 +2,7 @@
 
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 
 export interface IngredientFormState {
   name: string;
@@ -46,18 +47,19 @@ export function IngredientFormModal({ editing, form, onChange, onClose, onSubmit
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="font-medium text-foreground">Measurement Unit</label>
-              <select
+              <AppSelect
                 value={form.unit}
-                onChange={(e) => onChange({ ...form, unit: e.target.value })}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-              >
-                <option value="kg">Kilograms (kg)</option>
-                <option value="g">Grams (g)</option>
-                <option value="l">Liters (l)</option>
-                <option value="ml">Milliliters (ml)</option>
-                <option value="pcs">Pieces (pcs)</option>
-                <option value="box">Box / Pack</option>
-              </select>
+                onValueChange={(val) => onChange({ ...form, unit: val })}
+                className="w-full rounded-xl"
+                options={[
+                  { value: 'kg', label: 'Kilograms (kg)' },
+                  { value: 'g', label: 'Grams (g)' },
+                  { value: 'l', label: 'Liters (l)' },
+                  { value: 'ml', label: 'Milliliters (ml)' },
+                  { value: 'pcs', label: 'Pieces (pcs)' },
+                  { value: 'box', label: 'Box / Pack' },
+                ]}
+              />
             </div>
 
             <div className="space-y-1">

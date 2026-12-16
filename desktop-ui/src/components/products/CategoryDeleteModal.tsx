@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 import type { Category } from '@/lib/types';
@@ -75,19 +76,20 @@ export function CategoryDeleteModal({
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-foreground mb-1">{t('moveProductsTo')}</label>
-            <select
+            <AppSelect
               value={catReassignTo}
-              onChange={(e) => setCatReassignTo(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none"
-            >
-              <option value="">{t('selectCategoryPlaceholder')}</option>
-              {categories
-                .filter((c) => c.name.toLowerCase() === 'uncategorized' && c.id !== modal.id)
-                .map((c) => <option key={c.id} value={String(c.id)}>{t('defaultCategoryTag', { name: c.name })}</option>)}
-              {categories
-                .filter((c) => c.name.toLowerCase() !== 'uncategorized' && c.id !== modal.id)
-                .map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
-            </select>
+              onValueChange={setCatReassignTo}
+              className="w-full"
+              options={[
+                { value: '', label: t('selectCategoryPlaceholder') },
+                ...categories
+                  .filter((c) => c.name.toLowerCase() === 'uncategorized' && c.id !== modal.id)
+                  .map((c) => ({ value: String(c.id), label: t('defaultCategoryTag', { name: c.name }) })),
+                ...categories
+                  .filter((c) => c.name.toLowerCase() !== 'uncategorized' && c.id !== modal.id)
+                  .map((c) => ({ value: String(c.id), label: c.name })),
+              ]}
+            />
           </div>
           <Button onClick={handleReassignDelete} disabled={!catReassignTo} className="w-full">
             {t('moveAndDelete')}

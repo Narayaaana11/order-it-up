@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import {
   Sparkles,
   Send,
@@ -346,25 +347,22 @@ export default function AiInsightsPage() {
                 <Sparkles className="size-3.5 text-purple-600" />
                 Model Selection (Recommended Free Models)
               </label>
-              <select
+              <AppSelect
                 value={modelInput}
-                onChange={(e) => setModelInput(e.target.value)}
-                className="w-full text-xs px-3 py-2 rounded-xl border border-border bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-purple-500"
-              >
-                {(aiConfig?.popular_models || [
-                  { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B Instruct (Free)', provider: 'Meta' },
-                  { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash (Free)', provider: 'Google' },
-                  { id: 'meta-llama/llama-3.1-8b-instruct:free', name: 'Llama 3.1 8B Instruct (Free)', provider: 'Meta' },
-                  { id: 'mistralai/mistral-7b-instruct:free', name: 'Mistral 7B Instruct (Free)', provider: 'Mistral' },
-                  { id: 'deepseek/deepseek-r1:free', name: 'DeepSeek R1 Reasoning (Free)', provider: 'DeepSeek' },
-                  { id: 'qwen/qwen-2.5-coder-32b-instruct:free', name: 'Qwen 2.5 Coder 32B (Free)', provider: 'Qwen' },
-                ]).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-                <option value="custom">-- Custom Model Identifier --</option>
-              </select>
+                onValueChange={setModelInput}
+                className="w-full rounded-xl text-xs"
+                options={[
+                  ...(aiConfig?.popular_models || [
+                    { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B Instruct (Free)', provider: 'Meta' },
+                    { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash (Free)', provider: 'Google' },
+                    { id: 'meta-llama/llama-3.1-8b-instruct:free', name: 'Llama 3.1 8B Instruct (Free)', provider: 'Meta' },
+                    { id: 'mistralai/mistral-7b-instruct:free', name: 'Mistral 7B Instruct (Free)', provider: 'Mistral' },
+                    { id: 'deepseek/deepseek-r1:free', name: 'DeepSeek R1 Reasoning (Free)', provider: 'DeepSeek' },
+                    { id: 'qwen/qwen-2.5-coder-32b-instruct:free', name: 'Qwen 2.5 Coder 32B (Free)', provider: 'Qwen' },
+                  ]).map((m) => ({ value: m.id, label: m.name })),
+                  { value: 'custom', label: '-- Custom Model Identifier --' },
+                ]}
+              />
 
               {modelInput === 'custom' && (
                 <input

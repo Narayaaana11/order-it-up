@@ -176,7 +176,72 @@ function SelectScrollDownButton({
   )
 }
 
+const EMPTY_SELECT_SENTINEL = "__OIU_EMPTY__"
+
+export interface AppSelectOption {
+  value: string
+  label: string
+  disabled?: boolean
+}
+
+export interface AppSelectProps {
+  value: string
+  onValueChange: (value: string) => void
+  options: AppSelectOption[]
+  placeholder?: string
+  disabled?: boolean
+  className?: string
+  size?: "sm" | "default"
+  "aria-label"?: string
+  id?: string
+  "data-testid"?: string
+}
+
+function AppSelect({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  disabled,
+  className,
+  size = "default",
+  "aria-label": ariaLabel,
+  id,
+  "data-testid": dataTestId,
+}: AppSelectProps) {
+  const mappedValue = value === "" ? EMPTY_SELECT_SENTINEL : value
+  return (
+    <Select
+      value={mappedValue}
+      onValueChange={(next) => onValueChange(next === EMPTY_SELECT_SENTINEL ? "" : next)}
+      disabled={disabled}
+    >
+      <SelectTrigger
+        id={id}
+        size={size}
+        aria-label={ariaLabel}
+        data-testid={dataTestId}
+        className={cn("bg-card border-border text-foreground", className)}
+      >
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        {options.map((opt) => (
+          <SelectItem
+            key={opt.value === "" ? EMPTY_SELECT_SENTINEL : opt.value}
+            value={opt.value === "" ? EMPTY_SELECT_SENTINEL : opt.value}
+            disabled={opt.disabled}
+          >
+            {opt.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export {
+  AppSelect,
   Select,
   SelectContent,
   SelectGroup,

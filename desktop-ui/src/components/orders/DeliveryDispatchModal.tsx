@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { Bike, X } from 'lucide-react';
 
@@ -106,16 +107,15 @@ export function DeliveryDispatchModal({ open, onClose }: { open: boolean; onClos
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <select
-                      className="px-2.5 py-1.5 border rounded-lg text-xs bg-background"
+                    <AppSelect
+                      size="sm"
                       value={o.driver_id || ''}
-                      onChange={(e) => handleAssign(o.id, e.target.value)}
-                    >
-                      <option value="">Assign driver...</option>
-                      {drivers.map((d) => (
-                        <option key={d.id} value={d.id}>{d.name} ({d.status})</option>
-                      ))}
-                    </select>
+                      onValueChange={(val) => handleAssign(o.id, val)}
+                      options={[
+                        { value: '', label: 'Assign driver...' },
+                        ...drivers.map((d) => ({ value: d.id, label: `${d.name} (${d.status})` })),
+                      ]}
+                    />
                     {!o.delivery_settled_at && (
                       <Button type="button" size="sm" variant="outline" onClick={() => handleSettleCod(o.id, Number(o.total || 0))}>
                         Settle COD

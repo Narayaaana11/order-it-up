@@ -7,6 +7,7 @@ import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore, type PaperSize, type BillTemplate } from '@/store/pos-settings';
 import { useThemeMode, type ThemeMode } from '@/store/theme';
 import { LANGUAGES, type Language } from '@/lib/i18n';
+import { AppSelect } from '@/components/ui/select';
 import type { KotLanguagePolicy, PrimaryLanguageSelection, ReceiptLanguagePolicy } from '@print/types';
 import {
   parseStoredKotLanguagePolicy,
@@ -2778,11 +2779,11 @@ export default function SettingsPage() {
                   
                   {/* Input fields */}
                   {isAdmin ? (
-                    <div className="grid grid-cols-3 gap-2">
-                      <select
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <AppSelect
                         value={form.countryCode}
-                        onChange={(e) => {
-                           const country = COUNTRIES.find(c => c.code === e.target.value);
+                        onValueChange={(val) => {
+                           const country = COUNTRIES.find(c => c.code === val);
                            setForm((p) => {
                              const previousCountry = getCountryByCode(p.countryCode);
                              const timezoneWasDefault = !previousCountry || p.timezone === previousCountry.timezone;
@@ -2800,7 +2801,7 @@ export default function SettingsPage() {
                                : 'locale';
                              return {
                                ...p,
-                               countryCode: e.target.value,
+                               countryCode: val,
                                currency: country?.currency || p.currency,
                                timezone: timezoneWasDefault
                                  ? (country?.timezone || p.timezone)
@@ -2812,18 +2813,20 @@ export default function SettingsPage() {
                            });
                         }}
                         aria-label={tCommon('search')}
-                        className="px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card"
-                      >
-                        <option value="">{t('selectCountry')}</option>
-                        {sortedCountries.map((c) => (
-                          <option key={c.code} value={c.code}>{getLocalizedCountryName(c.code, locale)}</option>
-                        ))}
-                      </select>
+                        className="w-full min-w-0"
+                        options={[
+                          { value: '', label: t('selectCountry') },
+                          ...sortedCountries.map((c) => ({
+                            value: c.code,
+                            label: getLocalizedCountryName(c.code, locale),
+                          })),
+                        ]}
+                      />
                       <TimeZoneSelect
                         value={form.timezone}
                         onChange={(timezone) => setForm((p) => ({ ...p, timezone }))}
                         placeholder={t('selectTimezone')}
-                        className="px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card"
+                        className="w-full min-w-0"
                         ariaLabel={t('timezone')}
                       />
                       <input 
@@ -2866,12 +2869,15 @@ export default function SettingsPage() {
                 <div>
                   <label className="block text-sm text-muted-foreground mb-1">{t('billingType')}</label>
                   {isAdmin ? (
-                    <select value={form.billingType}
-                      onChange={(e) => setForm((p) => ({ ...p, billingType: e.target.value as 'postpaid' | 'prepaid' }))}
-                      className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card">
-                      <option value="postpaid">{t('billingTypePostpaid')}</option>
-                      <option value="prepaid">{t('billingTypePrepaid')}</option>
-                    </select>
+                    <AppSelect
+                      value={form.billingType}
+                      onValueChange={(val) => setForm((p) => ({ ...p, billingType: val as 'postpaid' | 'prepaid' }))}
+                      className="w-full"
+                      options={[
+                        { value: 'postpaid', label: t('billingTypePostpaid') },
+                        { value: 'prepaid', label: t('billingTypePrepaid') },
+                      ]}
+                    />
                   ) : (
                     <p className="font-medium text-foreground capitalize">{form.billingType}</p>
                   )}
@@ -2879,14 +2885,15 @@ export default function SettingsPage() {
                 <div>
                   <label className="block text-sm text-muted-foreground mb-1">{t('tablesRequired')}</label>
                   {isAdmin ? (
-                    <select
+                    <AppSelect
                       value={form.tablesRequired ? 'yes' : 'no'}
-                      onChange={(e) => setForm((p) => ({ ...p, tablesRequired: e.target.value === 'yes' }))}
-                      className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card"
-                    >
-                      <option value="yes">{t('tablesRequiredYes')}</option>
-                      <option value="no">{t('tablesRequiredNo')}</option>
-                    </select>
+                      onValueChange={(val) => setForm((p) => ({ ...p, tablesRequired: val === 'yes' }))}
+                      className="w-full"
+                      options={[
+                        { value: 'yes', label: t('tablesRequiredYes') },
+                        { value: 'no', label: t('tablesRequiredNo') },
+                      ]}
+                    />
                   ) : (
                     <p className="font-medium text-foreground">{form.tablesRequired ? t('yes') : t('no')}</p>
                   )}
@@ -2894,14 +2901,15 @@ export default function SettingsPage() {
                 <div>
                   <label className="block text-sm text-muted-foreground mb-1">{t('taxRegistered')}</label>
                   {isAdmin ? (
-                    <select
+                    <AppSelect
                       value={form.taxRegistered ? 'yes' : 'no'}
-                      onChange={(e) => setForm((p) => ({ ...p, taxRegistered: e.target.value === 'yes' }))}
-                      className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card"
-                    >
-                      <option value="yes">{t('yes')}</option>
-                      <option value="no">{t('no')}</option>
-                    </select>
+                      onValueChange={(val) => setForm((p) => ({ ...p, taxRegistered: val === 'yes' }))}
+                      className="w-full"
+                      options={[
+                        { value: 'yes', label: t('yes') },
+                        { value: 'no', label: t('no') },
+                      ]}
+                    />
                   ) : (
                     <p className="font-medium text-foreground">{form.taxRegistered ? t('yes') : t('no')}</p>
                   )}
@@ -3064,16 +3072,17 @@ export default function SettingsPage() {
                   <div>
                     <label className="block text-sm text-muted-foreground mb-1">{t('invoiceResetPeriod')}</label>
                     {isAdmin ? (
-                      <select
+                      <AppSelect
                         value={orderNumberForm.invoiceResetPeriod}
-                        onChange={(e) => setOrderNumberForm((p) => ({ ...p, invoiceResetPeriod: e.target.value as InvoiceResetPeriod }))}
-                        className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand bg-card"
-                      >
-                        <option value="daily">{t('invoiceResetDaily')}</option>
-                        <option value="monthly">{t('invoiceResetMonthly')}</option>
-                        <option value="financial_year">{t('invoiceResetFinancialYear')}</option>
-                        <option value="never">{t('invoiceResetNever')}</option>
-                      </select>
+                        onValueChange={(val) => setOrderNumberForm((p) => ({ ...p, invoiceResetPeriod: val as InvoiceResetPeriod }))}
+                        className="w-full"
+                        options={[
+                          { value: 'daily', label: t('invoiceResetDaily') },
+                          { value: 'monthly', label: t('invoiceResetMonthly') },
+                          { value: 'financial_year', label: t('invoiceResetFinancialYear') },
+                          { value: 'never', label: t('invoiceResetNever') },
+                        ]}
+                      />
                     ) : (
                       <p className="font-medium text-foreground">{orderNumberForm.invoiceResetPeriod.replace('_', ' ')}</p>
                     )}
@@ -3127,19 +3136,19 @@ export default function SettingsPage() {
             {/* Language Selection */}
             <div className="bg-card rounded-2xl border-2 border-border p-6">
               <h2 className="font-bold text-foreground mb-3">{t('languages')}</h2>
-              <select
+              <AppSelect
                 value={language}
-                onChange={(e) => {
-                  const lang = e.target.value as Language;
+                onValueChange={(val) => {
+                  const lang = val as Language;
                   setLanguage(lang);
                   api.put('/settings/business', { language: lang }).catch(() => toast.error(t('saveFailed')));
                 }}
-                className="block w-full rounded-md border-border shadow-sm focus:border-brand focus:ring-brand sm:text-sm px-3 py-2 border"
-              >
-                {SELECTABLE_LANGUAGES.map((lang) => (
-                  <option key={lang} value={lang}>{LANGUAGES[lang].nativeName}</option>
-                ))}
-              </select>
+                className="w-full"
+                options={SELECTABLE_LANGUAGES.map((lang) => ({
+                  value: lang,
+                  label: LANGUAGES[lang].nativeName,
+                }))}
+              />
             </div>
 
             {/* Commercial Plan, Online Billing & Asymmetric Licensing */}
@@ -3588,14 +3597,15 @@ export default function SettingsPage() {
 
                       <div>
                         <label className="block text-sm font-medium text-foreground mb-1">{t('stationPrinter')}</label>
-                        <select value={stationForm.printer_id}
-                          onChange={(e) => setStationForm((f) => ({ ...f, printer_id: e.target.value }))}
-                          className="w-full px-3 py-2 border border-border rounded-lg text-sm bg-card">
-                          <option value="">{t('stationUseDefaultPrinter')}</option>
-                          {hwPrinters.map((p) => (
-                            <option key={p.id} value={p.id}>{p.name}</option>
-                          ))}
-                        </select>
+                        <AppSelect
+                          value={stationForm.printer_id}
+                          onValueChange={(val) => setStationForm((f) => ({ ...f, printer_id: val }))}
+                          className="w-full"
+                          options={[
+                            { value: '', label: t('stationUseDefaultPrinter') },
+                            ...hwPrinters.map((p) => ({ value: p.id, label: p.name })),
+                          ]}
+                        />
                       </div>
 
                       <div>
@@ -3843,13 +3853,17 @@ export default function SettingsPage() {
                 <div>
                   <p className="font-medium text-foreground">{t('discountMode')}</p>
                   <p className="text-sm text-muted-foreground mb-2">{t('discountModeHint')}</p>
-                  <select value={discountMode}
-                    onChange={(e) => setDiscountMode(e.target.value)}
-                    className="w-48 px-3 py-1.5 text-sm border border-border rounded-lg outline-none focus:ring-1 focus:ring-brand bg-card">
-                    <option value="both">{t('discountBoth')}</option>
-                    <option value="percentage">{t('discountPercentageOnly')}</option>
-                    <option value="flat">{t('discountFlatOnly')}</option>
-                  </select>
+                  <AppSelect
+                    value={discountMode}
+                    onValueChange={setDiscountMode}
+                    size="sm"
+                    className="w-48"
+                    options={[
+                      { value: 'both', label: t('discountBoth') },
+                      { value: 'percentage', label: t('discountPercentageOnly') },
+                      { value: 'flat', label: t('discountFlatOnly') },
+                    ]}
+                  />
                 </div>
 
                 {(discountMode === 'percentage' || discountMode === 'both') && (
@@ -4231,13 +4245,16 @@ export default function SettingsPage() {
                     </div>
                     <div>
                       <label className="block text-xs text-muted-foreground mb-1">{t('connectionType')}</label>
-                      <select value={printerForm.connection_type}
-                        onChange={(e) => setPrinterForm((p) => ({ ...p, connection_type: e.target.value as HwPrinter['connection_type'] }))}
-                        className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand">
-                        <option value="network">{t('connectionNetwork')}</option>
-                        <option value="usb">{t('connectionUsb')}</option>
-                        <option value="webusb">{t('connectionWebusb')}</option>
-                      </select>
+                      <AppSelect
+                        value={printerForm.connection_type}
+                        onValueChange={(val) => setPrinterForm((p) => ({ ...p, connection_type: val as HwPrinter['connection_type'] }))}
+                        className="w-full"
+                        options={[
+                          { value: 'network', label: t('connectionNetwork') },
+                          { value: 'usb', label: t('connectionUsb') },
+                          { value: 'webusb', label: t('connectionWebusb') },
+                        ]}
+                      />
                     </div>
 
                     {printerForm.connection_type === 'network' && (<>
@@ -4265,16 +4282,19 @@ export default function SettingsPage() {
 
                     <div>
                       <label className="block text-xs text-muted-foreground mb-1">{t('paperWidth')}</label>
-                      <select value={printerForm.paper_width}
-                        onChange={(e) => setPrinterForm((p) => ({ ...p, paper_width: e.target.value }))}
-                        className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand">
-                        <option value="cols-32">{t('printColumns32')}</option>
-                        <option value="cols-36">{t('printColumns36')}</option>
-                        <option value="cols-40">{t('printColumns40')}</option>
-                        <option value="cols-42">{t('printColumns42')}</option>
-                        <option value="cols-44">{t('printColumns44')}</option>
-                        <option value="cols-48">{t('printColumns48')}</option>
-                      </select>
+                      <AppSelect
+                        value={printerForm.paper_width}
+                        onValueChange={(val) => setPrinterForm((p) => ({ ...p, paper_width: val }))}
+                        className="w-full"
+                        options={[
+                          { value: 'cols-32', label: t('printColumns32') },
+                          { value: 'cols-36', label: t('printColumns36') },
+                          { value: 'cols-40', label: t('printColumns40') },
+                          { value: 'cols-42', label: t('printColumns42') },
+                          { value: 'cols-44', label: t('printColumns44') },
+                          { value: 'cols-48', label: t('printColumns48') },
+                        ]}
+                      />
                     </div>
                   </div>
 
@@ -4358,12 +4378,15 @@ export default function SettingsPage() {
                 </div>
                 <div>
                   <p className="font-medium text-foreground mb-2">{t('printMethod')}</p>
-                  <select value={printingForm.printMethod}
-                    onChange={(e) => setPrintingForm((p) => ({ ...p, printMethod: e.target.value as 'escpos' | 'browser' }))}
-                    className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand">
-                    <option value="escpos">{t('printMethodEscpos')}</option>
-                    <option value="browser">{t('printMethodBrowser')}</option>
-                  </select>
+                  <AppSelect
+                    value={printingForm.printMethod}
+                    onValueChange={(val) => setPrintingForm((p) => ({ ...p, printMethod: val as 'escpos' | 'browser' }))}
+                    className="w-full"
+                    options={[
+                      { value: 'escpos', label: t('printMethodEscpos') },
+                      { value: 'browser', label: t('printMethodBrowser') },
+                    ]}
+                  />
                   <p className="text-xs text-muted-foreground mt-1">
                     {printingForm.printMethod === 'escpos'
                       ? t('printMethodEscposHint')
@@ -4435,73 +4458,68 @@ export default function SettingsPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                     <div>
                       <label htmlFor="receipt-primary-language" className="block text-sm font-medium text-foreground mb-1">{t('receiptLanguage')}</label>
-                      <select
+                      <AppSelect
                         id="receipt-primary-language"
                         value={printingForm.receiptPrimaryLanguage}
-                        onChange={(e) => setPrintingForm((p) => ({ ...p, receiptPrimaryLanguage: e.target.value }))}
-                        className="block w-full rounded-md border-border shadow-sm focus:border-brand focus:ring-brand sm:text-sm px-3 py-2 border"
-                      >
-                        <option value="inherit">{t('sameAsStore')}</option>
-                        {SELECTABLE_LANGUAGES.map((lang) => (
-                          <option key={lang} value={lang}>{LANGUAGES[lang].nativeName}</option>
-                        ))}
-                      </select>
+                        onValueChange={(val) => setPrintingForm((p) => ({ ...p, receiptPrimaryLanguage: val }))}
+                        className="w-full"
+                        options={[
+                          { value: 'inherit', label: t('sameAsStore') },
+                          ...SELECTABLE_LANGUAGES.map((lang) => ({ value: lang, label: LANGUAGES[lang].nativeName })),
+                        ]}
+                      />
                     </div>
                     <div>
                       <label htmlFor="receipt-second-language" className="block text-sm font-medium text-foreground mb-1">{t('secondReceiptLanguage')}</label>
-                      <select
+                      <AppSelect
                         id="receipt-second-language"
                         value={printingForm.receiptSecondLanguage}
-                        onChange={(e) => setPrintingForm((p) => ({ ...p, receiptSecondLanguage: e.target.value }))}
-                        className="block w-full rounded-md border-border shadow-sm focus:border-brand focus:ring-brand sm:text-sm px-3 py-2 border"
-                      >
-                        <option value="none">{t('secondLanguageNone')}</option>
-                        {SELECTABLE_LANGUAGES.map((lang) => (
-                          <option key={lang} value={lang}>{LANGUAGES[lang].nativeName}</option>
-                        ))}
-                      </select>
+                        onValueChange={(val) => setPrintingForm((p) => ({ ...p, receiptSecondLanguage: val }))}
+                        className="w-full"
+                        options={[
+                          { value: 'none', label: t('secondLanguageNone') },
+                          ...SELECTABLE_LANGUAGES.map((lang) => ({ value: lang, label: LANGUAGES[lang].nativeName })),
+                        ]}
+                      />
                     </div>
                     <div>
                       <label htmlFor="kot-language" className="block text-sm font-medium text-foreground mb-1">{t('kotPrintLanguage')}</label>
-                      <select
+                      <AppSelect
                         id="kot-language"
                         value={printingForm.kotLanguage}
-                        onChange={(e) => setPrintingForm((p) => ({ ...p, kotLanguage: e.target.value }))}
-                        className="block w-full rounded-md border-border shadow-sm focus:border-brand focus:ring-brand sm:text-sm px-3 py-2 border"
-                      >
-                        <option value="inherit">{t('sameAsStore')}</option>
-                        {SELECTABLE_LANGUAGES.map((lang) => (
-                          <option key={lang} value={lang}>{LANGUAGES[lang].nativeName}</option>
-                        ))}
-                      </select>
+                        onValueChange={(val) => setPrintingForm((p) => ({ ...p, kotLanguage: val }))}
+                        className="w-full"
+                        options={[
+                          { value: 'inherit', label: t('sameAsStore') },
+                          ...SELECTABLE_LANGUAGES.map((lang) => ({ value: lang, label: LANGUAGES[lang].nativeName })),
+                        ]}
+                      />
                     </div>
                     <div>
                       <label htmlFor="z-report-primary-language" className="block text-sm font-medium text-foreground mb-1">{t('zReportLanguage')}</label>
-                      <select
+                      <AppSelect
                         id="z-report-primary-language"
                         value={printingForm.zReportPrimaryLanguage}
-                        onChange={(e) => setPrintingForm((p) => ({ ...p, zReportPrimaryLanguage: e.target.value }))}
-                        className="block w-full rounded-md border-border shadow-sm focus:border-brand focus:ring-brand sm:text-sm px-3 py-2 border"
-                      >
-                        <option value="inherit">{t('sameAsStore')}</option>
-                        {SELECTABLE_LANGUAGES.map((lang) => (
-                          <option key={lang} value={lang}>{LANGUAGES[lang].nativeName}</option>
-                        ))}
-                      </select>
+                        onValueChange={(val) => setPrintingForm((p) => ({ ...p, zReportPrimaryLanguage: val }))}
+                        className="w-full"
+                        options={[
+                          { value: 'inherit', label: t('sameAsStore') },
+                          ...SELECTABLE_LANGUAGES.map((lang) => ({ value: lang, label: LANGUAGES[lang].nativeName })),
+                        ]}
+                      />
                     </div>
                     <div>
                       <label htmlFor="z-report-second-language" className="block text-sm font-medium text-foreground mb-1">{t('secondZReportLanguage')}</label>
-                      <select
+                      <AppSelect
                         id="z-report-second-language"
                         value={printingForm.zReportSecondLanguage}
-                        onChange={(e) => setPrintingForm((p) => ({ ...p, zReportSecondLanguage: e.target.value }))}
-                        className="block w-full rounded-md border-border shadow-sm focus:border-brand focus:ring-brand sm:text-sm px-3 py-2 border"
-                      >
-                        <option value="none">{t('secondLanguageNone')}</option>
-                        {SELECTABLE_LANGUAGES.map((lang) => (
-                          <option key={lang} value={lang}>{LANGUAGES[lang].nativeName}</option>
-                        ))}
-                      </select>
+                        onValueChange={(val) => setPrintingForm((p) => ({ ...p, zReportSecondLanguage: val }))}
+                        className="w-full"
+                        options={[
+                          { value: 'none', label: t('secondLanguageNone') },
+                          ...SELECTABLE_LANGUAGES.map((lang) => ({ value: lang, label: LANGUAGES[lang].nativeName })),
+                        ]}
+                      />
                     </div>
                   </div>
                   <p className="text-xs text-gray-400 mt-2">{t('kotPrintLanguageHint')}</p>
@@ -4799,15 +4817,16 @@ export default function SettingsPage() {
                       <div className="grid sm:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-sm font-medium text-foreground mb-1">{t('googleDriveFrequency')}</label>
-                          <select
+                          <AppSelect
                             value={googleDriveStatus.frequency}
                             disabled={savingGoogleDrivePrefs}
-                            onChange={(e) => updateGoogleDrivePrefs({ frequency: e.target.value as 'daily' | 'weekly' })}
-                            className="w-full px-3 py-2 border border-gray-300 dark:border-border rounded-lg text-sm focus:ring-2 focus:ring-brand outline-none disabled:opacity-50"
-                          >
-                            <option value="daily">{t('googleDriveFrequencyDaily')}</option>
-                            <option value="weekly">{t('googleDriveFrequencyWeekly')}</option>
-                          </select>
+                            onValueChange={(val) => updateGoogleDrivePrefs({ frequency: val as 'daily' | 'weekly' })}
+                            className="w-full"
+                            options={[
+                              { value: 'daily', label: t('googleDriveFrequencyDaily') },
+                              { value: 'weekly', label: t('googleDriveFrequencyWeekly') },
+                            ]}
+                          />
                         </div>
                         <div>
                           <label className="block text-sm font-medium text-foreground mb-1">{t('googleDriveRetention')}</label>

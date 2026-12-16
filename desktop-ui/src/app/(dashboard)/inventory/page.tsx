@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import api, { isCloudApiActive } from '@/lib/api';
+import { AppSelect } from '@/components/ui/select';
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useFormatDate } from '@/hooks/useFormatDate';
@@ -840,28 +841,27 @@ export default function InventoryPage() {
                         <div key={index} className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-muted/20 border border-border/40 text-xs">
                           {/* Ingredient Select */}
                           <div className="flex-1 min-w-[160px]">
-                            <select
+                            <AppSelect
                               value={item.ingredient_id}
-                              onChange={e => {
-                                const sel = ingredients.find(ing => ing.id === e.target.value);
+                              onValueChange={(val) => {
+                                const sel = ingredients.find(ing => ing.id === val);
                                 const updated = [...recipeItems];
                                 updated[index] = {
                                   ...updated[index],
-                                  ingredient_id: e.target.value,
+                                  ingredient_id: val,
                                   ingredient_name: sel?.name,
                                   unit: sel?.unit || 'kg',
                                   cost_per_unit: sel?.cost_per_unit,
                                 };
                                 setRecipeItems(updated);
                               }}
-                              className="w-full bg-background border border-border rounded-lg px-2.5 py-1.5 focus:outline-none"
-                            >
-                              {ingredients.map(ing => (
-                                <option key={ing.id} value={ing.id}>
-                                  {ing.name} ({ing.unit})
-                                </option>
-                              ))}
-                            </select>
+                              size="sm"
+                              className="w-full"
+                              options={ingredients.map((ing) => ({
+                                value: ing.id,
+                                label: `${ing.name} (${ing.unit})`,
+                              }))}
+                            />
                           </div>
 
                           {/* Quantity */}

@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import api from '@/lib/api';
+import { AppSelect } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import toast from 'react-hot-toast';
 import { ChevronRight, Eye, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, Pencil, Plus, Sparkles, Table2, Trash2, Users } from 'lucide-react';
@@ -1260,28 +1261,25 @@ export default function FloorplanEditor({ mode, canManage = false, tables, order
                       required
                     />
                   ) : (
-                    <select
+                    <AppSelect
                       id="floorplan-table-floor"
                       value={form.floor}
-                      onChange={(e) => {
-                        if (e.target.value === '__new__') {
+                      onValueChange={(val) => {
+                        if (val === '__new__') {
                           setNewFloorMode(true);
                           setNewFloorName('');
                         } else {
-                          setForm({ ...form, floor: e.target.value });
+                          setForm({ ...form, floor: val });
                         }
                       }}
-                      className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
-                    >
-                      {form.floor === '' && <option value="">{t('floorplanUnassigned')}</option>}
-                      {namedFloors.map((f) => (
-                        <option key={f} value={f}>{f}</option>
-                      ))}
-                      {form.floor !== '' && !namedFloors.includes(form.floor) && (
-                        <option value={form.floor}>{form.floor}</option>
-                      )}
-                      <option value="__new__">+ {t('newFloor')}</option>
-                    </select>
+                      className="w-full"
+                      options={[
+                        ...(form.floor === '' ? [{ value: '', label: t('floorplanUnassigned') }] : []),
+                        ...namedFloors.map((f) => ({ value: f, label: f })),
+                        ...(form.floor !== '' && !namedFloors.includes(form.floor) ? [{ value: form.floor, label: form.floor }] : []),
+                        { value: '__new__', label: `+ ${t('newFloor')}` },
+                      ]}
+                    />
                   )}
                 </div>
               </div>

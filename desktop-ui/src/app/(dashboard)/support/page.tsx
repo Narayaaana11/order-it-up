@@ -5,6 +5,7 @@ import { Bug, CheckCircle2, LifeBuoy, Loader2, MessageSquareText, ShieldCheck } 
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -119,23 +120,35 @@ export default function SupportPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="support-category">{t('category')}</Label>
-                <select id="support-category" value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs">
-                  <option value="general">{t('categoryGeneral')}</option>
-                  <option value="bug">{t('categoryBug')}</option>
-                  <option value="printer">{t('categoryPrinter')}</option>
-                  <option value="account">{t('categoryAccount')}</option>
-                  <option value="tax">{t('categoryTax')}</option>
-                  <option value="feature">{t('categoryFeature')}</option>
-                </select>
+                <AppSelect
+                  id="support-category"
+                  value={category}
+                  onValueChange={setCategory}
+                  className="w-full"
+                  options={[
+                    { value: 'general', label: t('categoryGeneral') },
+                    { value: 'bug', label: t('categoryBug') },
+                    { value: 'printer', label: t('categoryPrinter') },
+                    { value: 'account', label: t('categoryAccount') },
+                    { value: 'tax', label: t('categoryTax') },
+                    { value: 'feature', label: t('categoryFeature') },
+                  ]}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="support-severity">{t('urgency')}</Label>
-                <select id="support-severity" value={severity} onChange={(e) => setSeverity(e.target.value)} className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs">
-                  <option value="low">{t('urgencyLow')}</option>
-                  <option value="normal">{t('urgencyNormal')}</option>
-                  <option value="high">{t('urgencyHigh')}</option>
-                  <option value="urgent">{t('urgencyUrgent')}</option>
-                </select>
+                <AppSelect
+                  id="support-severity"
+                  value={severity}
+                  onValueChange={setSeverity}
+                  className="w-full"
+                  options={[
+                    { value: 'low', label: t('urgencyLow') },
+                    { value: 'normal', label: t('urgencyNormal') },
+                    { value: 'high', label: t('urgencyHigh') },
+                    { value: 'urgent', label: t('urgencyUrgent') },
+                  ]}
+                />
               </div>
             </div>
             <div className="space-y-2">

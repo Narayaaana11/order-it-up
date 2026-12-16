@@ -6,6 +6,8 @@ import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
+import { DatePicker } from '@/components/ui/date-picker';
 import {
   Bike,
   Clock,
@@ -508,36 +510,29 @@ export default function OnlineOrdersPage() {
         </div>
 
         {/* Status Filter */}
-        <div className="flex items-center gap-2">
-          <select
+        <div className="flex flex-wrap items-center gap-2">
+          <AppSelect
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="px-3 py-2 bg-background border border-border rounded-lg text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30"
-          >
-            <option value="all">All Statuses</option>
-            <option value="active">Active (Pending/Prep/Ready)</option>
-            <option value="completed">Completed / Dispatched</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
+            onValueChange={(val) => setStatusFilter(val as typeof statusFilter)}
+            size="sm"
+            aria-label="Filter by order status"
+            options={[
+              { value: 'all', label: 'All Statuses' },
+              { value: 'active', label: 'Active (Pending/Prep/Ready)' },
+              { value: 'completed', label: 'Completed / Dispatched' },
+              { value: 'cancelled', label: 'Cancelled' },
+            ]}
+          />
 
           {/* Date Picker */}
-          <div className="relative flex items-center">
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-3 py-2 bg-background border border-border rounded-lg text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30"
-            />
-            {selectedDate && (
-              <button
-                onClick={() => setSelectedDate('')}
-                className="ms-1.5 text-xs text-muted-foreground hover:text-foreground underline"
-                title="View All Dates"
-              >
-                Clear
-              </button>
-            )}
-          </div>
+          <DatePicker
+            value={selectedDate}
+            onChange={setSelectedDate}
+            clearable
+            placeholder="All Dates"
+            aria-label="Filter by date"
+            className="h-8 text-xs"
+          />
         </div>
       </div>
 
@@ -858,16 +853,14 @@ export default function OnlineOrdersPage() {
                   <div className="p-3 rounded-lg border border-border space-y-2">
                     <p className="text-xs font-semibold text-foreground">Send Verified Live Webhook</p>
                     <div className="flex items-center gap-2">
-                      <select
+                      <AppSelect
                         aria-label="Webhook platform"
                         value={webhookTestPlatform}
-                        onChange={(e) => setWebhookTestPlatform(e.target.value as AggregatorPlatform)}
-                        className="flex-1 px-2.5 py-1.5 border border-border rounded-lg bg-background text-xs"
-                      >
-                        {AGGREGATOR_PLATFORMS.map((p) => (
-                          <option key={p.id} value={p.id}>{p.label}</option>
-                        ))}
-                      </select>
+                        onValueChange={(val) => setWebhookTestPlatform(val as AggregatorPlatform)}
+                        size="sm"
+                        className="flex-1"
+                        options={AGGREGATOR_PLATFORMS.map((p) => ({ value: p.id, label: p.label }))}
+                      />
                       <Button
                         size="sm"
                         onClick={() => void sendLiveWebhookTest()}

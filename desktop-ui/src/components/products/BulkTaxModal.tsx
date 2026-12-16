@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 import type { Product } from '@/lib/types';
@@ -70,11 +71,15 @@ export function BulkTaxModal({
               {t('taxBulkBody', { count: legacyProducts.length })}
             </p>
             <label className="block text-sm font-medium text-foreground mb-1">{t('taxRateGroupLabel')}</label>
-            <select value={bulkTaxCategoryId} onChange={(e) => setBulkTaxCategoryId(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none mb-5">
-              <option value="">{t('selectPlaceholder')}</option>
-              {taxCategories.map((tc) => <option key={tc.id} value={tc.id}>{taxCategoryOptionLabel(tc)}</option>)}
-            </select>
+            <AppSelect
+              value={bulkTaxCategoryId}
+              onValueChange={setBulkTaxCategoryId}
+              className="w-full mb-5"
+              options={[
+                { value: '', label: t('selectPlaceholder') },
+                ...taxCategories.map((tc) => ({ value: tc.id, label: taxCategoryOptionLabel(tc) })),
+              ]}
+            />
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={onClose}>{tCommon('cancel')}</Button>
               <Button onClick={handleBulkTaxAssign} disabled={!bulkTaxCategoryId || bulkTaxApplying}>

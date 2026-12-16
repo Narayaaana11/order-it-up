@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { Layers, Trash2, X } from 'lucide-react';
 import type { Product } from '@/lib/types';
@@ -54,15 +55,25 @@ export function CombosModal({ open, onClose, products }: { open: boolean; onClos
         </div>
         <div className="p-5 max-h-[70vh] overflow-y-auto space-y-4">
           <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl border">
-            <select value={parentId} onChange={(e) => setParentId(e.target.value)} className="px-3 py-2 border rounded-lg text-sm bg-background">
-              <option value="">Parent combo product...</option>
-              {products.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
-            </select>
+            <AppSelect
+              value={parentId}
+              onValueChange={setParentId}
+              className="w-full"
+              options={[
+                { value: '', label: 'Parent combo product...' },
+                ...products.map((p) => ({ value: String(p.id), label: p.name })),
+              ]}
+            />
             <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Combo Name" className="px-3 py-2 border rounded-lg text-sm bg-background" />
-            <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="px-3 py-2 border rounded-lg text-sm bg-background">
-              <option value="">Included item...</option>
-              {products.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
-            </select>
+            <AppSelect
+              value={itemId}
+              onValueChange={setItemId}
+              className="w-full"
+              options={[
+                { value: '', label: 'Included item...' },
+                ...products.map((p) => ({ value: String(p.id), label: p.name })),
+              ]}
+            />
             <div className="flex gap-2">
               <input type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Combo Price" className="flex-1 px-3 py-2 border rounded-lg text-sm bg-background" />
               <Button type="submit" size="sm">Create</Button>

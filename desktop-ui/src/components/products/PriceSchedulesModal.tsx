@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
+import { TimePicker } from '@/components/ui/time-picker';
 import toast from 'react-hot-toast';
 import { Clock, Trash2, X } from 'lucide-react';
 
@@ -55,15 +57,20 @@ export function PriceSchedulesModal({ open, onClose }: { open: boolean; onClose:
         <div className="p-5 max-h-[70vh] overflow-y-auto space-y-4">
           <form onSubmit={handleAdd} className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 rounded-xl border">
             <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (e.g. Happy Hour)" className="col-span-2 px-3 py-2 border rounded-lg text-sm bg-background" />
-            <input type="time" value={start} onChange={(e) => setStart(e.target.value)} className="px-2 py-2 border rounded-lg text-sm bg-background" />
-            <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} className="px-2 py-2 border rounded-lg text-sm bg-background" />
+            <TimePicker value={start} onChange={setStart} aria-label="Start time" className="w-full" />
+            <TimePicker value={end} onChange={setEnd} aria-label="End time" className="w-full" />
             <input type="number" min="1" max="100" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="% Off" className="px-3 py-2 border rounded-lg text-sm bg-background" />
-            <select value={channel} onChange={(e) => setChannel(e.target.value)} className="col-span-2 px-3 py-2 border rounded-lg text-sm bg-background">
-              <option value="all">All Channels</option>
-              <option value="dine_in">Dine-In</option>
-              <option value="takeaway">Takeaway</option>
-              <option value="delivery">Delivery</option>
-            </select>
+            <AppSelect
+              value={channel}
+              onValueChange={setChannel}
+              className="col-span-2 w-full"
+              options={[
+                { value: 'all', label: 'All Channels' },
+                { value: 'dine_in', label: 'Dine-In' },
+                { value: 'takeaway', label: 'Takeaway' },
+                { value: 'delivery', label: 'Delivery' },
+              ]}
+            />
             <Button type="submit" size="sm" className="col-span-3">Add Schedule</Button>
           </form>
           <div className="space-y-2">

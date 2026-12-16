@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { Plus, X, Edit, RotateCcw, Eye, EyeOff } from 'lucide-react';
 import type { Staff } from '@/lib/types';
@@ -269,17 +270,18 @@ export default function StaffPage() {
                 className="w-full px-3 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-brand"
                 required={!editingStaff || Boolean(form.password)}
               />
-              <select
-                value={form.role} onChange={(e) => {
-                  const role = e.target.value;
+              <AppSelect
+                value={form.role}
+                onValueChange={(role) => {
                   setForm({ ...form, role, pin: hasRole(role, ROLE_ACCESS.ownerManager) ? form.pin : '' });
                 }}
-                className="w-full px-3 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-brand"
-              >
-                {VALID_ROLES.map((r) => (
-                  <option key={r} value={r} disabled={editingLastActiveOwner && r !== 'owner'}>{roleLabel(r, t)}</option>
-                ))}
-              </select>
+                className="w-full"
+                options={VALID_ROLES.map((r) => ({
+                  value: r,
+                  label: roleLabel(r, t),
+                  disabled: editingLastActiveOwner && r !== 'owner',
+                }))}
+              />
               {hasRole(form.role, ROLE_ACCESS.ownerManager) && (
                 <div>
                   <div className="relative">

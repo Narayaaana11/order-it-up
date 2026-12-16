@@ -3,6 +3,9 @@
 import { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
+import { DatePicker } from '@/components/ui/date-picker';
+import { TimePicker } from '@/components/ui/time-picker';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 
@@ -127,41 +130,37 @@ export function BookReservationModal({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="font-medium text-foreground">Date</label>
-              <input
-                type="date"
-                required
+              <DatePicker
                 value={form.reservation_date}
-                onChange={(e) => setForm({ ...form, reservation_date: e.target.value })}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono focus:outline-none"
+                onChange={(val) => setForm({ ...form, reservation_date: val })}
+                className="w-full rounded-xl"
               />
             </div>
 
             <div className="space-y-1">
               <label className="font-medium text-foreground">Time Slot</label>
-              <input
-                type="time"
-                required
+              <TimePicker
                 value={form.reservation_time}
-                onChange={(e) => setForm({ ...form, reservation_time: e.target.value })}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 font-mono focus:outline-none"
+                onChange={(val) => setForm({ ...form, reservation_time: val })}
+                className="w-full rounded-xl"
               />
             </div>
           </div>
 
           <div className="space-y-1">
             <label className="font-medium text-foreground">Allocate Table (Optional)</label>
-            <select
+            <AppSelect
               value={form.table_id}
-              onChange={(e) => setForm({ ...form, table_id: e.target.value })}
-              className="w-full bg-background border border-border rounded-xl px-3 py-2 focus:outline-none"
-            >
-              <option value="">Assign Table upon Arrival</option>
-              {tables.map((tbl) => (
-                <option key={tbl.id} value={tbl.id}>
-                  Table {tbl.number} ({tbl.capacity} Seats) — {tbl.status}
-                </option>
-              ))}
-            </select>
+              onValueChange={(val) => setForm({ ...form, table_id: val })}
+              className="w-full rounded-xl"
+              options={[
+                { value: '', label: 'Assign Table upon Arrival' },
+                ...tables.map((tbl) => ({
+                  value: tbl.id,
+                  label: `Table ${tbl.number} (${tbl.capacity} Seats) — ${tbl.status}`,
+                })),
+              ]}
+            />
           </div>
 
           <div className="space-y-1">

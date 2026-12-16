@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef, useTransition } from 'react';
 import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
+import { AppSelect } from '@/components/ui/select';
+import { DatePicker } from '@/components/ui/date-picker';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { 
@@ -298,39 +300,34 @@ export default function ReportsPage() {
           </div>
 
           {branches.length > 0 && (
-            <select
+            <AppSelect
               id="report-branch-filter"
-              name="branch_id"
               aria-label="Filter by branch"
               value={selectedBranchId}
-              onChange={(e) => setSelectedBranchId(e.target.value)}
-              className="px-3 py-1.5 bg-background border border-border rounded-lg text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30"
-            >
-              <option value="">All Branches</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
+              onValueChange={setSelectedBranchId}
+              size="sm"
+              options={[
+                { value: '', label: 'All Branches' },
+                ...branches.map((b) => ({ value: b.id, label: b.name })),
+              ]}
+            />
           )}
 
-          <div className="flex flex-wrap items-center gap-1.5 bg-muted/30 px-3 py-1.5 rounded-lg border border-border/40 text-xs w-full sm:w-auto">
-            <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-            <input
+          <div className="flex flex-wrap items-center gap-1.5 text-xs w-full sm:w-auto">
+            <DatePicker
               id="report-start-date"
-              name="start_date"
-              type="date"
               value={startDate}
-              onChange={(e) => { setPreset('custom'); setStartDate(e.target.value); }}
-              className="bg-transparent focus:outline-none text-foreground font-mono"
+              onChange={(val) => { setPreset('custom'); setStartDate(val); }}
+              aria-label="Start date"
+              className="h-8 text-xs"
             />
             <span className="text-muted-foreground">to</span>
-            <input
+            <DatePicker
               id="report-end-date"
-              name="end_date"
-              type="date"
               value={endDate}
-              onChange={(e) => { setPreset('custom'); setEndDate(e.target.value); }}
-              className="bg-transparent focus:outline-none text-foreground font-mono"
+              onChange={(val) => { setPreset('custom'); setEndDate(val); }}
+              aria-label="End date"
+              className="h-8 text-xs"
             />
           </div>
 
