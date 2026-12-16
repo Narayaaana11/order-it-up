@@ -182,7 +182,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
     <footer
       role="status"
       aria-live="polite"
-      className="flex h-8 shrink-0 items-center gap-3 border-t border-border/70 bg-background/95 px-3 text-[11px] text-muted-foreground shadow-[0_-1px_5px_rgba(15,23,42,0.035)] backdrop-blur supports-[backdrop-filter]:bg-background/85"
+      className={`${displaySyncState === 'online' ? 'hidden md:flex' : 'flex'} h-8 shrink-0 items-center gap-3 border-t border-border/70 bg-background/95 px-3 text-[11px] text-muted-foreground shadow-[0_-1px_5px_rgba(15,23,42,0.035)] backdrop-blur supports-[backdrop-filter]:bg-background/85`}
     >
       {hasElectronStatus && (
         <div

@@ -50,17 +50,27 @@
   --flo-sidebar-block-start: var(--oiu-sidebar-block-start);
 }
 
+html,
 body {
   font-family: var(--font-sans);
+  overflow-x: clip;
+  max-width: 100%;
 }
 
-.touch-target {
-  min-height: 44px;
-  min-width: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  touch-action: manipulation;
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@layer components {
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+    touch-action: manipulation;
+  }
 }
 
 /* Desktop title bar: native-overlay mode supplies the caption buttons through

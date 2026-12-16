@@ -180,15 +180,15 @@ export default function ProductsPage() {
       <PriceSchedulesModal open={showPriceSchedules} onClose={() => setShowPriceSchedules(false)} />
       <CombosModal open={showCombos} onClose={() => setShowCombos(false)} products={products} />
 
-      <div className="flex gap-1 mb-6 border-b">
-        <button onClick={() => setActiveTab('products')} className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 -mb-px ${activeTab === 'products' ? 'border-brand text-brand' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+      <div className="flex gap-1 mb-6 border-b overflow-x-auto hide-scrollbar">
+        <button onClick={() => setActiveTab('products')} className={`shrink-0 min-h-11 flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${activeTab === 'products' ? 'border-brand text-brand' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
           <Package size={16} /> {t('tabProducts')}
         </button>
-        <button onClick={() => setActiveTab('categories')} className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 -mb-px ${activeTab === 'categories' ? 'border-brand text-brand' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+        <button onClick={() => setActiveTab('categories')} className={`shrink-0 min-h-11 flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${activeTab === 'categories' ? 'border-brand text-brand' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
           <Folder size={16} /> {t('tabCategories')}
         </button>
         {isRestaurant && (
-          <button onClick={() => setActiveTab('addons')} className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 -mb-px ${activeTab === 'addons' ? 'border-brand text-brand' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+          <button onClick={() => setActiveTab('addons')} className={`shrink-0 min-h-11 flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${activeTab === 'addons' ? 'border-brand text-brand' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
             <Puzzle size={16} /> {t('tabAddonGroups')}
           </button>
         )}
@@ -197,8 +197,8 @@ export default function ProductsPage() {
       {activeTab === 'products' && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-              <div className="relative flex-1 max-w-xs">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0 w-full sm:w-auto">
+              <div className="relative flex-1 min-w-[160px] max-w-xs">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="text"
@@ -241,7 +241,7 @@ export default function ProductsPage() {
             </div>
           </div>
 
-          <div className="bg-card rounded-xl border border-border overflow-hidden">
+          <div className="bg-card rounded-xl border border-border overflow-x-auto">
             <table className="w-full">
               <thead className="bg-muted">
                 <tr>

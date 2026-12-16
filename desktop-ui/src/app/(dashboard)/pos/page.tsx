@@ -1286,20 +1286,28 @@ export default function POSPage() {
         </div>
       </div>
 
-      {/* Mobile & Portrait Tablet: Floating Cart Button + Bottom Sheet — outside flex container */}
+      {/* Mobile & Portrait Tablet: Floating Cart Pill / Button + Bottom Sheet — outside flex container */}
       <Drawer open={mobileCartOpen} onOpenChange={setMobileCartOpen}>
         <DrawerTrigger asChild>
-          <button className="touch-target fixed bottom-20 md:bottom-5 end-5 z-40 w-14 h-14 bg-brand text-white rounded-full shadow-lg hover:bg-brand-hover active:bg-brand-hover transition-colors lg:hidden" aria-label={t('cart')}>
-            <ShoppingCart size={22} />
+          <button
+            data-testid="mobile-cart-trigger"
+            className={`touch-target fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-5 end-3 sm:end-5 z-40 bg-brand text-white rounded-full shadow-lg hover:bg-brand-hover active:bg-brand-hover transition-all lg:hidden flex items-center justify-center gap-2 ${
+              itemCount > 0 ? 'h-12 px-4' : 'w-13 h-13'
+            }`}
+            aria-label={t('cart')}
+          >
+            <ShoppingCart size={20} />
             {itemCount > 0 && (
-              <span className="absolute -top-0.5 -end-0.5 bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">
-                {itemCount}
-              </span>
+              <>
+                <span className="text-xs font-bold tabular-nums">{itemCount}</span>
+                <span className="text-xs opacity-75">·</span>
+                <span className="text-sm font-bold tabular-nums">{currencyFmt(cart.subtotal())}</span>
+              </>
             )}
           </button>
         </DrawerTrigger>
-        <DrawerContent className="max-h-[85vh]">
-          <div className="overflow-y-auto max-h-[80vh] px-2 pb-2">
+        <DrawerContent className="max-h-[85dvh]">
+          <div className="overflow-y-auto max-h-[80dvh] px-2 pb-2">
             <CartPanel {...cartPanelProps} variant="drawer" />
           </div>
         </DrawerContent>

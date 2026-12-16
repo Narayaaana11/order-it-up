@@ -73,14 +73,14 @@ export default function ProductGrid({
   });
 
   return (
-    <div data-testid="pos-product-grid" className="flex-1 flex min-w-0 h-full overflow-hidden bg-background">
+    <div data-testid="pos-product-grid" className="flex-1 flex flex-col md:flex-row min-w-0 h-full overflow-hidden bg-background">
       
-      {/* Left Sidebar: Categories */}
-      <div className="w-24 md:w-32 lg:w-48 shrink-0 border-r border-border h-full overflow-y-auto bg-card hide-scrollbar flex flex-col gap-2 p-3">
+      {/* Categories: Horizontal scrollable strip on mobile, left sidebar on tablet/desktop */}
+      <div className="w-full md:w-32 lg:w-36 xl:w-44 shrink-0 border-b md:border-b-0 md:border-e border-border md:h-full overflow-x-auto md:overflow-x-hidden md:overflow-y-auto bg-card hide-scrollbar flex flex-row md:flex-col gap-1.5 md:gap-2 p-2 md:p-3">
         <button
           onClick={() => setSelectedCategory(null)}
           className={cn(
-            "w-full px-3 py-3 rounded-xl text-sm font-semibold transition-all text-start leading-tight",
+            "shrink-0 md:w-full px-3 py-2 md:py-3 min-h-10 rounded-xl text-xs sm:text-sm font-semibold transition-all text-start leading-tight whitespace-nowrap md:whitespace-normal touch-manipulation",
             !selectedCategory 
               ? "bg-brand text-white shadow-md shadow-brand/20" 
               : "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -97,7 +97,7 @@ export default function ProductGrid({
               key={cat.id}
               onClick={() => setSelectedCategory(cat.id)}
               className={cn(
-                "w-full px-3 py-3 rounded-xl text-sm font-semibold transition-all text-start leading-tight",
+                "shrink-0 md:w-full px-3 py-2 md:py-3 min-h-10 rounded-xl text-xs sm:text-sm font-semibold transition-all text-start leading-tight whitespace-nowrap md:whitespace-normal touch-manipulation",
                 isSelected
                   ? colorClasses
                     ? `${colorClasses.activeBg} ${colorClasses.activeText} shadow-md`
@@ -114,11 +114,11 @@ export default function ProductGrid({
       </div>
 
       {/* Right Area: Products */}
-      <div className="flex-1 overflow-y-auto p-4 bg-muted/20">
-        <div className={`grid gap-3 ${
+      <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 pb-20 lg:pb-4 bg-muted/20">
+        <div className={`grid gap-2.5 sm:gap-3 ${
           sidebarOpen 
-            ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4' 
-            : 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-5'
+            ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4' 
+            : 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5'
         }`}>
           {filtered.map((product) => {
             const inCartQty = cartQuantities.get(product.id) || 0;

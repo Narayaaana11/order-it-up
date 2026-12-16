@@ -1179,7 +1179,7 @@ export default function OrdersPage() {
       </div>
 
       {/* Daily Performance Stats Banner */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mb-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-4">
         <div className="bg-card border border-border rounded-xl p-3 shadow-xs">
           <div className="text-[11px] font-medium text-muted-foreground">Orders Placed</div>
           <div className="text-xl font-black text-foreground mt-0.5">{dailyStats.totalCount}</div>
@@ -1230,14 +1230,14 @@ export default function OrdersPage() {
         )}
 
         {/* Search by order number */}
-        <div className="relative flex-1 min-w-[200px]">
+        <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[200px]">
           <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
             placeholder={tOrders('search')}
             value={filters.search}
             onChange={(e) => setFilters(prev => ({ ...prev, search: e.target.value }))}
-            className="w-full ps-9 pe-3 py-2 border border-border bg-card rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
+            className="w-full min-h-10 ps-9 pe-3 py-2 border border-border bg-card rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
           />
         </div>
 
@@ -1245,7 +1245,7 @@ export default function OrdersPage() {
         <select
           value={filters.table}
           onChange={(e) => setFilters(prev => ({ ...prev, table: e.target.value }))}
-          className="px-3 py-2 border border-border bg-card rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
+          className="w-full sm:w-auto min-h-10 px-3 py-2 border border-border bg-card rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
         >
           <option value="">{tOrders('allTables')}</option>
           {tables.map((table: Table) => (

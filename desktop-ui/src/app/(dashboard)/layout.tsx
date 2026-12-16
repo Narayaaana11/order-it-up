@@ -19,19 +19,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <AuthGuard>
-      <SidebarProvider defaultOpen className="flex h-screen min-h-0 flex-col w-full md:pb-0 pb-[calc(4rem+env(safe-area-inset-bottom))]" style={{ minHeight: 0 }}>
+      <SidebarProvider defaultOpen className="flex h-screen h-dvh min-h-0 flex-col w-full md:pb-0 pb-[calc(4rem+env(safe-area-inset-bottom))]" style={{ minHeight: 0 }}>
         <TitleBar />
         <div className="flex min-h-0 flex-1 w-full overflow-hidden">
-          <div className="hidden md:flex">
-            <AppSidebar />
-          </div>
+          <AppSidebar />
           <SidebarInset className="h-full min-h-0 overflow-hidden flex flex-col w-full">
             <GlobalNotifications />
             <div className={isPos
-              ? 'flex-1 min-h-0 flex flex-col overflow-hidden p-4'
+              ? 'flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-4'
               : isSettings
-              ? 'flex-1 min-h-0 p-4 overflow-auto md:overflow-hidden min-w-0'
-              : 'flex-1 p-4 overflow-auto min-w-0'
+              ? 'flex-1 min-h-0 p-2.5 sm:p-4 overflow-auto md:overflow-hidden min-w-0'
+              : 'flex-1 p-2.5 sm:p-4 overflow-auto min-w-0'
             }>
               {children}
             </div>

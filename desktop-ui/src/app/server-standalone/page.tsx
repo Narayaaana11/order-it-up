@@ -311,15 +311,15 @@ export default function ServerStandalonePage() {
             <h1 className="truncate text-base font-semibold">{t('title')}</h1>
             <p className="truncate text-xs text-gray-500">{activeTable ? t('tableLabel', { name: activeTable.name ?? String(activeTable.number) }) : t('selectTable')}</p>
           </div>
-          <button onClick={() => loadAll().catch(() => toast.error(t('refreshFailed')))} className="rounded-lg border border-gray-200 p-2 text-gray-600"><RefreshCw size={17} /></button>
-          <button onClick={logout} className="rounded-lg border border-gray-200 p-2 text-gray-600"><LogOut size={17} /></button>
+          <button onClick={() => loadAll().catch(() => toast.error(t('refreshFailed')))} aria-label="Refresh" className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-600 touch-manipulation"><RefreshCw size={17} /></button>
+          <button onClick={logout} aria-label="Logout" className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-600 touch-manipulation"><LogOut size={17} /></button>
         </div>
       </header>
 
       <main className="mx-auto grid max-w-6xl gap-3 p-3 lg:grid-cols-[220px_1fr_340px]">
         <section className="rounded-lg border border-gray-200 bg-white p-3">
           <h2 className="mb-2 text-xs font-semibold uppercase text-gray-500">{t('tables')}</h2>
-          <div className="grid grid-cols-3 gap-2 lg:grid-cols-1">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 lg:grid-cols-1">
             {tables.map((table) => {
               const selected = table.id === selectedTableId;
               const order = table.activeOrder || table.current_order;

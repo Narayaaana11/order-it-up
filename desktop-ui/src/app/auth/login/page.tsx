@@ -160,7 +160,7 @@ function LoginContent() {
 
   if (shouldShowTenantSelect) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-background px-4 pt-14 pb-10">
+      <div className="min-h-screen min-h-dvh flex flex-col items-center justify-center bg-background px-4 pt-[max(3.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-md">
           <Card>
             <CardContent className="pt-6">
@@ -196,7 +196,7 @@ function LoginContent() {
   const hasQuickUsers = quickUsers.length > 0;
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-background px-4 pt-14 pb-10">
+    <div className="min-h-screen min-h-dvh flex flex-col items-center justify-center bg-background px-4 pt-[max(3.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
       <div className={`w-full mx-auto ${hasQuickUsers ? 'max-w-5xl' : 'max-w-md'}`}>
         <div className="text-center mb-6">
           <img

@@ -44,10 +44,10 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
   const isRestaurant = (currentTenant?.business_type ?? 'restaurant') === 'restaurant';
 
   return (
-    <div className="flex flex-wrap items-center gap-2 md:gap-3 border-b bg-card shrink-0 px-3 md:px-4 py-2 shadow-sm z-10 relative">
+    <div className="flex flex-wrap items-center gap-2 md:gap-3 border-b bg-card shrink-0 px-2.5 sm:px-4 py-2 shadow-sm z-10 relative">
       
       {/* Order Types */}
-      <div className="flex gap-1 bg-muted/60 p-1 rounded-xl shrink-0">
+      <div className="flex gap-1 bg-muted/60 p-1 rounded-xl shrink-0 overflow-x-auto hide-scrollbar max-w-full">
         {(['dine_in', 'takeaway', 'delivery', 'online'] as const)
           .filter((type) => isRestaurant || type !== 'dine_in')
           .map((type) => {
@@ -58,8 +58,9 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
               <button
                 key={type}
                 onClick={() => cart.setOrderType(type)}
+                aria-label={label}
                 className={cn(
-                  "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-medium transition-all",
+                  "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-medium transition-all shrink-0",
                   isActive
                     ? "bg-background text-brand shadow-sm"
                     : "text-muted-foreground hover:text-foreground hover:bg-background/50"
@@ -73,7 +74,7 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
       </div>
 
       {/* Search */}
-      <div className="relative flex-1 min-w-[140px] max-w-sm">
+      <div className="relative flex-1 min-w-[140px] sm:max-w-sm">
         <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
         <input
           type="text"
@@ -83,32 +84,32 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
             if (e.key === 'Enter') onSearchEnter(search);
           }}
           placeholder={t('searchProducts')}
-          className="w-full ps-9 pe-4 py-2 bg-muted/50 border-transparent focus:bg-background border rounded-xl focus:border-brand focus:ring-2 focus:ring-brand/20 outline-none transition-all text-sm h-10"
+          className="w-full ps-9 pe-4 py-2 bg-muted/50 border-transparent focus:bg-background border rounded-xl focus:border-brand focus:ring-2 focus:ring-brand/20 outline-none transition-all text-sm h-11"
         />
       </div>
 
-      <div className="w-full sm:w-64 lg:w-72 shrink-0">
+      <div className="w-full sm:w-56 lg:w-72 shrink-0">
         <CustomerSearch variant="topbar" />
       </div>
 
       <div className="shrink-0 flex flex-wrap items-center gap-1.5 ms-auto">
-        <button type="button" onClick={() => setShowDrawer(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Cash Drawer & Shift">
+        <button type="button" onClick={() => setShowDrawer(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Cash Drawer & Shift" aria-label="Cash Drawer & Shift">
           <Vault size={15} />
         </button>
-        <button type="button" onClick={() => setShowPinSwitch(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Switch Operator (PIN)">
+        <button type="button" onClick={() => setShowPinSwitch(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Switch Operator (PIN)" aria-label="Switch Operator (PIN)">
           <KeyRound size={15} />
         </button>
-        <button type="button" onClick={() => setShowOpenTabs(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Open Bar Tabs">
+        <button type="button" onClick={() => setShowOpenTabs(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Open Bar Tabs" aria-label="Open Bar Tabs">
           <Wine size={15} />
         </button>
-        <button type="button" onClick={() => setShowSyncOutbox(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Cloud Sync Outbox">
+        <button type="button" onClick={() => setShowSyncOutbox(true)} className="touch-target shrink-0 rounded-lg border border-border bg-card px-2.5 text-muted-foreground hover:bg-muted h-10 flex items-center gap-1 text-xs font-semibold" title="Cloud Sync Outbox" aria-label="Cloud Sync Outbox">
           <RefreshCw size={15} />
         </button>
         <PrinterStatus />
         <button
           type="button"
           onClick={onToggleFullscreen}
-          className="touch-target shrink-0 rounded-lg border border-border bg-card px-3 text-muted-foreground transition-colors hover:bg-muted active:bg-muted h-10"
+          className="touch-target hidden sm:inline-flex shrink-0 rounded-lg border border-border bg-card px-3 text-muted-foreground transition-colors hover:bg-muted active:bg-muted h-10"
           title={fullscreen ? t('exitFullscreen') : t('enterFullscreen')}
           aria-label={fullscreen ? t('exitFullscreen') : t('enterFullscreen')}
         >

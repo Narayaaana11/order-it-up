@@ -9,10 +9,12 @@ import {
   Grid3X3,
   Settings,
   ChefHat,
+  Menu,
 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore } from '@/store/pos-settings';
+import { useSidebar } from '@/components/ui/sidebar';
 import { ROLE_ACCESS, hasRole, type Role } from '@shared/role-permissions';
 import { cn } from '@/lib/utils';
 import { isElectronEnvironment } from '@/lib/api';
@@ -42,6 +44,7 @@ export default function BottomNav() {
   const pathname = usePathname();
   const { currentTenant } = useAuthStore();
   const { tablesRequired } = usePosSettingsStore();
+  const { openMobile, toggleSidebar } = useSidebar();
   const t = useTranslations('nav');
   const isClient = useIsClient();
 
@@ -54,10 +57,13 @@ export default function BottomNav() {
     if (item.href === '/tables' && !tablesRequired) return false;
     return hasRole(role, item.roles)
       && (item.businessTypes === null || item.businessTypes.includes(businessType));
-  });
+  }).slice(0, 4);
 
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 flex min-h-16 items-center justify-around border-t border-border bg-card/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_12px_rgba(0,0,0,0.08)]">
+    <nav
+      aria-label="Mobile navigation"
+      className="md:hidden fixed bottom-0 inset-x-0 z-50 flex min-h-16 items-center justify-around border-t border-border bg-card/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] px-1 shadow-[0_-1px_12px_rgba(0,0,0,0.08)]"
+    >
       {navItems.map((item) => {
         const [hrefPath, hrefQuery] = item.href.split('?');
         const isActive = !hrefQuery && (pathname === hrefPath || pathname?.startsWith(hrefPath + '/'));
@@ -66,7 +72,8 @@ export default function BottomNav() {
           <Link
             key={item.href}
             href={item.href}
-            className="flex flex-col items-center justify-center flex-1 h-full gap-1 transition-all"
+            aria-current={isActive ? 'page' : undefined}
+            className="flex flex-col items-center justify-center flex-1 min-w-0 min-h-12 py-1 px-0.5 gap-1 transition-all touch-manipulation"
           >
             <div className={cn(
               "flex items-center justify-center w-10 h-7 rounded-xl transition-all",
@@ -81,7 +88,7 @@ export default function BottomNav() {
               />
             </div>
             <span className={cn(
-              "text-[10px] leading-none font-medium transition-colors",
+              "text-[10px] leading-none font-medium transition-colors max-w-full truncate",
               isActive ? "text-brand font-bold" : "text-muted-foreground"
             )}>
               {t(item.labelKey)}
@@ -89,6 +96,33 @@ export default function BottomNav() {
           </Link>
         );
       })}
+      <button
+        type="button"
+        onClick={toggleSidebar}
+        aria-label={t('toggleSidebar')}
+        aria-expanded={openMobile}
+        data-testid="mobile-nav-more"
+        className="flex flex-col items-center justify-center flex-1 min-w-0 min-h-12 py-1 px-0.5 gap-1 transition-all touch-manipulation"
+      >
+        <div className={cn(
+          "flex items-center justify-center w-10 h-7 rounded-xl transition-all",
+          openMobile ? "bg-brand/15 scale-105" : "scale-100"
+        )}>
+          <Menu
+            className={cn(
+              "transition-all",
+              openMobile ? "size-5 text-brand" : "size-5 text-muted-foreground"
+            )}
+            strokeWidth={openMobile ? 2.5 : 1.8}
+          />
+        </div>
+        <span className={cn(
+          "text-[10px] leading-none font-medium transition-colors max-w-full truncate",
+          openMobile ? "text-brand font-bold" : "text-muted-foreground"
+        )}>
+          Menu
+        </span>
+      </button>
     </nav>
   );
 }

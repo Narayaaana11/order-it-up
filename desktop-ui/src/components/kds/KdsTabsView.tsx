@@ -63,7 +63,7 @@ export function KdsTabsView({ orders, updating, updateItemStatus }: KdsTabsViewP
             <button
               key={status}
               onClick={() => setActiveTab(status)}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 ${
+              className={`min-h-11 px-3 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 touch-manipulation ${
                 isActive
                   ? `${config.bg} ${config.text} ring-2 ring-current`
                   : `${config.bg} ${config.text} opacity-50 hover:opacity-80`

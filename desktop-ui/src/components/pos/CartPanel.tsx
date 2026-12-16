@@ -103,9 +103,9 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
           <div className="flex items-center justify-between rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-xs">
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Users size={14} /><span>{t('pax')}</span></div>
             <div className="flex items-center gap-1.5">
-              <button type="button" aria-label={t('decreasePax')} onClick={() => cart.setGuestCount(Math.max(1, cart.guestCount - 1))} className="h-7 w-7 inline-flex items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"><Minus size={14} /></button>
+              <button type="button" aria-label={t('decreasePax')} onClick={() => cart.setGuestCount(Math.max(1, cart.guestCount - 1))} className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors touch-manipulation"><Minus size={14} /></button>
               <input aria-label={t('pax')} inputMode="numeric" type="number" min="1" max="99" value={cart.guestCount} onChange={(e) => cart.setGuestCount(Math.min(99, Math.max(1, Number(e.target.value) || 1)))} className="w-8 text-center text-sm font-semibold border-0 outline-none bg-transparent tabular-nums" />
-              <button type="button" aria-label={t('increasePax')} onClick={() => cart.setGuestCount(Math.min(99, cart.guestCount + 1))} className="h-7 w-7 inline-flex items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"><Plus size={14} /></button>
+              <button type="button" aria-label={t('increasePax')} onClick={() => cart.setGuestCount(Math.min(99, cart.guestCount + 1))} className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors touch-manipulation"><Plus size={14} /></button>
             </div>
           </div>
         )}

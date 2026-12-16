@@ -313,7 +313,7 @@ export default function ReportsPage() {
             </select>
           )}
 
-          <div className="flex items-center gap-1 bg-muted/30 px-3 py-1.5 rounded-lg border border-border/40 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 bg-muted/30 px-3 py-1.5 rounded-lg border border-border/40 text-xs w-full sm:w-auto">
             <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
             <input
               id="report-start-date"
