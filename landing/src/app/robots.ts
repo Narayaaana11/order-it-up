@@ -3,19 +3,27 @@ import { getLandingUrl } from "@/lib/urls";
 
 export const dynamic = "force-static";
 
-const DISALLOWED_PATHS = ["/dashboard/", "/pilot-invitation/", "/cloud-pos/"];
+const PRIVATE_OR_NON_SEARCH_ROUTES = [
+  "/dashboard/",
+  "/pilot-invitation/",
+  "/cloud-pos/",
+  "/api/",
+];
 
 export default function robots(): MetadataRoute.Robots {
   const baseUrl = getLandingUrl();
+
   return {
     rules: [
       {
         userAgent: "*",
         allow: "/",
-        disallow: DISALLOWED_PATHS,
+        disallow: PRIVATE_OR_NON_SEARCH_ROUTES,
       },
       {
         userAgent: [
+          "Googlebot",
+          "Bingbot",
           "GPTBot",
           "OAI-SearchBot",
           "ChatGPT-User",
@@ -25,7 +33,7 @@ export default function robots(): MetadataRoute.Robots {
           "Applebot-Extended",
         ],
         allow: "/",
-        disallow: DISALLOWED_PATHS,
+        disallow: PRIVATE_OR_NON_SEARCH_ROUTES,
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

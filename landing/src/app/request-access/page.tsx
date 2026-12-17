@@ -7,7 +7,7 @@ import JsonLd from "@/components/JsonLd";
 import { buildOpenGraph, getBreadcrumbSchema } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "Request Pilot Access | Order It Up",
+  title: "Request Pilot Access",
   description:
     "Tell us about your restaurant and the workflows you would like to evaluate with the Order It Up offline-first restaurant POS and KDS pilot.",
   alternates: {

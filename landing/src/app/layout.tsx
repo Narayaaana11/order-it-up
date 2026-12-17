@@ -31,6 +31,15 @@ const siteGraph = {
   ],
 };
 
+const verification: Metadata["verification"] = {
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+    : {}),
+  ...(process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
+    ? { other: { "msvalidate.01": process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION } }
+    : {}),
+};
+
 export const viewport: Viewport = {
   themeColor: "#F8FAFC",
   width: "device-width",
@@ -40,20 +49,22 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(LANDING_URL),
   applicationName: "Order It Up",
-  title: "Order It Up | Offline-First Restaurant POS, KDS & Cloud Operations",
+  title: {
+    default: "Order It Up | Restaurant POS, Offline Billing & Kitchen Display",
+    template: "%s | Order It Up",
+  },
   description:
-    "Order It Up is an offline-first restaurant POS, kitchen display system (KDS), thermal printing, and cloud operations platform for restaurants, cafes, and QSRs.",
+    "Order It Up is an early-access restaurant POS pilot for India, exploring local-first billing, kitchen display workflows, compatible thermal printing, and optional cloud operations.",
   keywords: [
-    "Restaurant POS",
-    "Offline POS",
-    "Offline-first restaurant billing software",
-    "Kitchen Display System",
-    "KDS",
-    "Restaurant billing software India",
-    "Thermal Printer ESC/POS",
-    "Restaurant management software",
-    "Cloud POS",
-    "QR table ordering",
+    "restaurant POS software India",
+    "restaurant billing software",
+    "offline restaurant POS",
+    "cafe POS system",
+    "kitchen display system",
+    "KDS software",
+    "restaurant thermal printer billing",
+    "ESC/POS POS software",
+    "restaurant operations software",
     "GST restaurant billing",
   ],
   authors: [{ name: "Order It Up", url: `${LANDING_URL}/` }],
@@ -61,6 +72,10 @@ export const metadata: Metadata = {
   publisher: "Order It Up",
   category: "Business Software",
   manifest: "/manifest.json",
+  alternates: {
+    canonical: "/",
+  },
+  verification,
   robots: {
     index: true,
     follow: true,
@@ -73,16 +88,16 @@ export const metadata: Metadata = {
     },
   },
   openGraph: buildOpenGraph({
-    title: "Order It Up — Offline-First Restaurant POS & KDS",
+    title: "Order It Up — Restaurant POS, Offline Billing & Kitchen Display",
     description:
-      "Offline-first restaurant billing, kitchen display system, ESC/POS thermal printing, QR ordering, and cloud sync.",
+      "Explore local-first restaurant billing, kitchen display workflows, compatible ESC/POS thermal printing, and optional cloud operations in the Order It Up pilot.",
     path: "/",
   }),
   twitter: {
     card: "summary_large_image",
-    title: "Order It Up | Offline-First Restaurant POS & KDS",
+    title: "Order It Up | Restaurant POS, Offline Billing & KDS",
     description:
-      "Offline-first restaurant billing, kitchen display system, ESC/POS thermal printing, and cloud sync.",
+      "An early-access restaurant POS pilot for India, with local-first billing, KDS, and thermal printing workflows.",
     images: ["/og-image.png"],
   },
   icons: {

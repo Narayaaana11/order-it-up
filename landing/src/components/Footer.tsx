@@ -8,6 +8,8 @@ const PRODUCT_LINKS = [
   { label: "Dashboard sandbox", href: "/dashboard" },
   { label: "Platform admin", href: "/dashboard?perspective=founder" },
   { label: "Request pilot access", href: "/request-access" },
+  { label: "Solutions", href: "/solutions/" },
+  { label: "Guides & Checklists", href: "/guides/" },
   { label: "Counter POS Billing", href: "/#features" },
   { label: "Kitchen Display System", href: "/#ui-preview" },
   { label: "Mobile Waiter Workflow", href: "/#roles" },
