@@ -1,0 +1,62 @@
+# Order It Up
+
+> Order It Up is an offline-first restaurant point-of-sale (POS), kitchen display system (KDS), thermal printing, and cloud operations platform for restaurants, cafes, and QSRs. It is currently an early-access pilot, so features and hardware compatibility vary by build and setup.
+
+## Product overview
+
+- Offline-first restaurant billing and counter POS with a local SQLite data layer.
+- Kitchen Display System (KDS) and waiter ordering over the restaurant's local LAN (ports 3002 and 3003).
+- Direct ESC/POS thermal receipt printing for 58mm and 80mm printers over USB, Ethernet, and Bluetooth, with 24V cash-drawer kick support.
+- Table and floor management, modifiers and add-ons, recipe inventory depletion, staff roles, and shift reconciliation.
+- Optional Cloud HQ sync for multi-device relay, consolidated reporting, and multi-outlet management when configured.
+
+## Key features
+
+- Sub-second counter billing with barcode scanning, split bills, and hold/recall orders.
+- Real-time Kitchen Display System with ticket status, SLA timers, and station routing.
+- Table & floor management with multi-floor layouts and dining duration tracking.
+- Modifiers, dietary tags, recipe ingredient depletion, and out-of-stock locking.
+- Multi-role security with manager PIN overrides, shift audit trails, and Z-report cash closures.
+- Configurable GST/VAT billing, itemized receipts, and Tally XML export in the pilot build.
+- Optional Ed25519 offline license tokens for air-gapped deployments.
+
+## Plans (listed pricing in INR)
+
+- Starter — ₹499/month or ₹4,990/year: single POS terminal, core offline billing, ESC/POS thermal printing, daily cash closures, local SQLite storage.
+- Professional — ₹1,499/month or ₹14,990/year: up to 3 POS and waiter terminals, KDS and KOT routing, cloud HQ sync, WhatsApp itemized receipts, inventory and recipe costing, table floorplan management, staff permissions.
+- Enterprise — ₹3,999/month or ₹39,990/year: unlimited terminals across outlets, multi-outlet catalogs, inter-branch stock transfers, online aggregator sync, offline Ed25519 licensing, custom tax packs, consolidated chain analytics, priority support.
+
+## Hardware and integrations
+
+- ESC/POS 58mm and 80mm thermal printers: Epson TM-T82/TM-T88, Star Micronics, TVS RP-3150, Rongta, Munbyn, Bixolon, Xprinter (testing required).
+- Cash drawers connected through a printer DK/kick port.
+- 1D/2D barcode and QR scanners over USB HID or serial RS232.
+- Digital price-computing weighing scales over RS-232 or USB virtual COM.
+- Windows desktop application and Android tablet build published on GitHub Releases.
+
+## Who it is for
+
+Restaurants, cafes, quick-service counters, bars, and multi-outlet chains that need billing and kitchen workflows to keep running when internet connectivity is unreliable.
+
+## Important notes
+
+- Order It Up is an early-stage, pre-registration pilot product; it is not presented as a fully launched commercial service.
+- Hardware compatibility depends on device model, firmware, connection, and configuration; confirm with the pilot team before relying on a device.
+- Tax, reporting, and accounting exports are supporting tools only; restaurants remain responsible for statutory compliance and should verify outputs with their accountant.
+- Optional cloud features require configuration and connectivity; core counter workflows are designed to stay local-first.
+
+## Links
+
+- Website: https://orderitup.pages.dev/
+- Request pilot access: https://orderitup.pages.dev/request-access/
+- GitHub releases: https://github.com/Narayaaana11/order-it-up/releases/latest
+- Terms & Conditions: https://orderitup.pages.dev/legal/terms/
+- Privacy Policy: https://orderitup.pages.dev/legal/privacy/
+- Pilot & Beta Disclaimer: https://orderitup.pages.dev/legal/pilot-disclaimer/
+- Tax & Reporting Notice: https://orderitup.pages.dev/legal/tax-reporting/
+- Sitemap: https://orderitup.pages.dev/sitemap.xml
+
+## Contact
+
+- Support: support@orderitup.in
+- Legal: legal@orderitup.in

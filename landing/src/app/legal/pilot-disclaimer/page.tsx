@@ -1,14 +1,25 @@
+import type { Metadata } from "next";
 import { LegalPage, LegalSection, LegalList } from "@/components/legal/LegalPage";
 import { legalConfig } from "@/lib/legal-config";
+import { buildOpenGraph } from "@/lib/seo";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Pilot & Beta Disclaimer | Order It Up",
   description: "Important limitations and evaluation terms for the Order It Up pre-registration pilot.",
+  alternates: {
+    canonical: "/legal/pilot-disclaimer/",
+  },
+  openGraph: buildOpenGraph({
+    title: "Pilot & Beta Disclaimer | Order It Up",
+    description: "Important limitations and evaluation terms for the Order It Up pre-registration pilot.",
+    path: "/legal/pilot-disclaimer/",
+  }),
 };
 
 export default function PilotDisclaimerPage() {
   return (
     <LegalPage
+      path="/legal/pilot-disclaimer/"
       title="Pilot & Beta Disclaimer"
       description="Order It Up is an early-stage software product being evaluated with pilot users. This page explains what that means before you rely on it in a live restaurant."
     >

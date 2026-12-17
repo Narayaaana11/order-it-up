@@ -11,6 +11,7 @@ const PRODUCT_LINKS = [
   { label: "Counter POS Billing", href: "/#features" },
   { label: "Kitchen Display System", href: "/#ui-preview" },
   { label: "Mobile Waiter Workflow", href: "/#roles" },
+  { label: "FAQ", href: "/#faq" },
 ];
 
 const PILOT_CAPABILITIES = [

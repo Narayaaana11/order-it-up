@@ -3,15 +3,33 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ModalProvider from "@/components/ModalProvider";
 import PilotAccessForm from "@/components/PilotAccessForm";
+import JsonLd from "@/components/JsonLd";
+import { buildOpenGraph, getBreadcrumbSchema } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: "Request Pilot Access | Order It Up",
-  description: "Tell us about your restaurant and the workflows you would like to evaluate with the Order It Up pilot.",
+  description:
+    "Tell us about your restaurant and the workflows you would like to evaluate with the Order It Up offline-first restaurant POS and KDS pilot.",
+  alternates: {
+    canonical: "/request-access/",
+  },
+  openGraph: buildOpenGraph({
+    title: "Request Pilot Access | Order It Up",
+    description:
+      "Tell us about your restaurant and the workflows you would like to evaluate with the Order It Up offline-first restaurant POS and KDS pilot.",
+    path: "/request-access/",
+  }),
 };
 
 export default function RequestAccessPage() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+      <JsonLd
+        data={getBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Request Pilot Access", path: "/request-access/" },
+        ])}
+      />
       <ModalProvider />
       <Navbar />
       <main className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">

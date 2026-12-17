@@ -1,14 +1,25 @@
+import type { Metadata } from "next";
 import { LegalPage, LegalSection, LegalList } from "@/components/legal/LegalPage";
 import { legalConfig } from "@/lib/legal-config";
+import { buildOpenGraph } from "@/lib/seo";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Privacy Policy | Order It Up",
   description: "How the Order It Up pilot handles personal and business information.",
+  alternates: {
+    canonical: "/legal/privacy/",
+  },
+  openGraph: buildOpenGraph({
+    title: "Privacy Policy | Order It Up",
+    description: "How the Order It Up pilot handles personal and business information.",
+    path: "/legal/privacy/",
+  }),
 };
 
 export default function PrivacyPage() {
   return (
     <LegalPage
+      path="/legal/privacy/"
       title="Privacy Policy"
       description="This policy describes the information that may be handled through the Order It Up website and pilot software, why it may be used, how it may be shared, and how to raise a privacy concern."
     >

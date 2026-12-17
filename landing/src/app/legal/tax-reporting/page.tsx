@@ -1,14 +1,25 @@
+import type { Metadata } from "next";
 import { LegalPage, LegalSection, LegalList } from "@/components/legal/LegalPage";
 import { legalConfig } from "@/lib/legal-config";
+import { buildOpenGraph } from "@/lib/seo";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Tax & Reporting Notice | Order It Up",
   description: "Important information about GST, VAT, FSSAI references, reports and accounting exports in the Order It Up pilot.",
+  alternates: {
+    canonical: "/legal/tax-reporting/",
+  },
+  openGraph: buildOpenGraph({
+    title: "Tax & Reporting Notice | Order It Up",
+    description: "Important information about GST, VAT, FSSAI references, reports and accounting exports in the Order It Up pilot.",
+    path: "/legal/tax-reporting/",
+  }),
 };
 
 export default function TaxReportingPage() {
   return (
     <LegalPage
+      path="/legal/tax-reporting/"
       title="Tax & Reporting Notice"
       description="Order It Up includes or may include configurable billing, tax, receipt and reporting tools. These tools assist restaurant workflows; the restaurant remains responsible for legal and tax decisions."
     >

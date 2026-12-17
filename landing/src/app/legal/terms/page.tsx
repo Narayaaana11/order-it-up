@@ -1,14 +1,25 @@
+import type { Metadata } from "next";
 import { LegalPage, LegalSection, LegalList } from "@/components/legal/LegalPage";
 import { legalConfig } from "@/lib/legal-config";
+import { buildOpenGraph } from "@/lib/seo";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Terms & Conditions | Order It Up",
   description: "Terms governing access to the Order It Up early-access pilot.",
+  alternates: {
+    canonical: "/legal/terms/",
+  },
+  openGraph: buildOpenGraph({
+    title: "Terms & Conditions | Order It Up",
+    description: "Terms governing access to the Order It Up early-access pilot.",
+    path: "/legal/terms/",
+  }),
 };
 
 export default function TermsPage() {
   return (
     <LegalPage
+      path="/legal/terms/"
       title="Terms & Conditions"
       description="These terms govern access to and evaluation of Order It Up during its early-stage pilot. Read them before installing, accessing or using the pilot software."
     >

@@ -2,6 +2,13 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { getLandingUrl } from "@/lib/urls";
+import {
+  buildOpenGraph,
+  getOrganizationSchema,
+  getSoftwareApplicationSchema,
+  getWebSiteSchema,
+} from "@/lib/seo";
+import JsonLd from "@/components/JsonLd";
 
 const LANDING_URL = getLandingUrl();
 
@@ -15,6 +22,15 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const siteGraph = {
+  "@context": "https://schema.org",
+  "@graph": [
+    getOrganizationSchema(),
+    getWebSiteSchema(),
+    getSoftwareApplicationSchema(),
+  ],
+};
+
 export const viewport: Viewport = {
   themeColor: "#F8FAFC",
   width: "device-width",
@@ -23,32 +39,50 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(LANDING_URL),
+  applicationName: "Order It Up",
   title: "Order It Up | Offline-First Restaurant POS, KDS & Cloud Operations",
   description:
     "Order It Up is an offline-first restaurant POS, kitchen display system (KDS), thermal printing, and cloud operations platform for restaurants, cafes, and QSRs.",
   keywords: [
     "Restaurant POS",
     "Offline POS",
+    "Offline-first restaurant billing software",
     "Kitchen Display System",
     "KDS",
+    "Restaurant billing software India",
     "Thermal Printer ESC/POS",
-    "Offline-First",
-    "Restaurant Billing Software",
+    "Restaurant management software",
+    "Cloud POS",
+    "QR table ordering",
+    "GST restaurant billing",
   ],
+  authors: [{ name: "Order It Up", url: `${LANDING_URL}/` }],
+  creator: "Order It Up",
+  publisher: "Order It Up",
+  category: "Business Software",
   manifest: "/manifest.json",
-  openGraph: {
-    title: "Order It Up — Offline-First Restaurant POS & KDS",
-    description: "Offline-first restaurant billing, kitchen display system, ESC/POS thermal printing, QR ordering, and cloud sync.",
-    type: "website",
-    siteName: "Order It Up",
-    url: LANDING_URL,
-    locale: "en_IN",
-    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Order It Up — Offline-First Restaurant POS & KDS" }],
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
   },
+  openGraph: buildOpenGraph({
+    title: "Order It Up — Offline-First Restaurant POS & KDS",
+    description:
+      "Offline-first restaurant billing, kitchen display system, ESC/POS thermal printing, QR ordering, and cloud sync.",
+    path: "/",
+  }),
   twitter: {
     card: "summary_large_image",
     title: "Order It Up | Offline-First Restaurant POS & KDS",
-    description: "Offline-first restaurant billing, kitchen display system, ESC/POS thermal printing, and cloud sync.",
+    description:
+      "Offline-first restaurant billing, kitchen display system, ESC/POS thermal printing, and cloud sync.",
     images: ["/og-image.png"],
   },
   icons: {
@@ -71,9 +105,9 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#F8FAFC] text-slate-900 min-h-screen selection:bg-orange-500 selection:text-white`}
       >
+        <JsonLd data={siteGraph} />
         {children}
       </body>
     </html>
   );
 }
-

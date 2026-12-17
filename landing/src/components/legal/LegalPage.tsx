@@ -1,16 +1,25 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { legalConfig } from "@/lib/legal-config";
+import { getBreadcrumbSchema } from "@/lib/seo";
+import JsonLd from "@/components/JsonLd";
 
 type LegalPageProps = {
   title: string;
   description: string;
+  path: string;
   children: ReactNode;
 };
 
-export function LegalPage({ title, description, children }: LegalPageProps) {
+export function LegalPage({ title, description, path, children }: LegalPageProps) {
   return (
     <main className="min-h-screen bg-[#090909] text-neutral-200">
+      <JsonLd
+        data={getBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: title, path },
+        ])}
+      />
       <div className="mx-auto max-w-4xl px-5 py-12 sm:px-8 sm:py-16">
         <div className="mb-10 border-b border-neutral-800 pb-8">
           <Link href="/" className="text-sm font-semibold text-orange-400 hover:text-orange-300">
