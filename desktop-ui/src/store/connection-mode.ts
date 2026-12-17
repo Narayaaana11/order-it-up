@@ -98,7 +98,11 @@ export const useConnectionModeStore = create<ConnectionModeState>((set) => ({
 export async function checkCloudReachable(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
   try {
-    const cloudBase = getCloudApiUrl().replace(/\/$/, '');
+    const isLocalDevProxy =
+      typeof window !== 'undefined' &&
+      window.location.port === '3000' &&
+      process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true';
+    const cloudBase = (isLocalDevProxy ? `${window.location.origin}/cloud-proxy` : getCloudApiUrl()).replace(/\/$/, '');
     const res = await fetch(`${cloudBase}/health`, {
       method: 'GET',
       signal: AbortSignal.timeout(4000),

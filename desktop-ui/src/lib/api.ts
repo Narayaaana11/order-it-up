@@ -10,6 +10,15 @@ import { getAndroidDeviceInfo } from '@/lib/platform/android-bridge';
 let authRedirectInProgress = false;
 
 function resolveCloudApiBase(): string {
+  if (
+    typeof window !== 'undefined' &&
+    !isElectronEnvironment() &&
+    !isCapacitorEnvironment() &&
+    window.location.port === '3000' &&
+    process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true'
+  ) {
+    return `${window.location.origin}/cloud-proxy`;
+  }
   if (process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL) {
     return process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL.replace(/\/$/, '');
   }

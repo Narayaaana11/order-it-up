@@ -23,14 +23,25 @@ const nextConfig: NextConfig = {
     unoptimized: isExport,
   },
 
-  // In `next dev`, proxy /api/* to the local Express backend (:3001).
+  // In `next dev`, proxy /cloud-proxy/* to Cloud API (when NEXT_PUBLIC_OIU_USE_CLOUD_API=true) and /api/* to local Express (:3001).
   ...(!isExport
     ? {
         async rewrites() {
+          const useCloud = process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true';
+          const cloudTarget = (process.env.NEXT_PUBLIC_OIU_CLOUD_API_URL || 'https://orderitup-cloud-api.narayaaana11.workers.dev').replace(/\/$/, '');
+          const localTarget = (process.env.OIU_DEV_API_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
           return [
+            ...(useCloud
+              ? [
+                  {
+                    source: '/cloud-proxy/:path*',
+                    destination: `${cloudTarget}/:path*`,
+                  },
+                ]
+              : []),
             {
               source: '/api/:path*',
-              destination: `${(process.env.OIU_DEV_API_URL || 'http://127.0.0.1:3001').replace(/\/$/, '')}/api/:path*`,
+              destination: `${useCloud ? cloudTarget : localTarget}/api/:path*`,
             },
           ];
         },

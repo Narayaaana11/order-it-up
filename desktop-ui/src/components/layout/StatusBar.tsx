@@ -93,13 +93,30 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
     }
   }, [syncing, setOnline, setMode, setSyncing, setSyncStats]);
 
+  const toggleOfflineMode = useCallback(() => {
+    const state = useConnectionModeStore.getState();
+    const currentlyOffline = !state.isOnline || state.mode === 'local' || state.manualOffline;
+    if (currentlyOffline) {
+      setMode('cloud', false);
+      setOnline(true);
+      void runCloudSync();
+    } else {
+      setMode('local', true);
+      setOnline(false);
+    }
+  }, [setMode, setOnline, runCloudSync]);
+
   useEffect(() => {
     void refreshSyncStatus();
     const conn = useConnectionModeStore.getState();
-    if (conn.mode === 'local' || conn.pendingOutboxCount > 0) {
+    if (!conn.manualOffline && (conn.mode === 'local' || conn.pendingOutboxCount > 0)) {
       void runCloudSync();
     }
-    const onOnline = () => { void runCloudSync(); };
+    const onOnline = () => {
+      if (!useConnectionModeStore.getState().manualOffline) {
+        void runCloudSync();
+      }
+    };
     const onOffline = () => {
       setOnline(false);
       if (isElectronEnvironment() && useConnectionModeStore.getState().mode === 'cloud') {
@@ -110,10 +127,14 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
     window.addEventListener('offline', onOffline);
 
     // Guaranteed 2-hour sync cycle + 30s automatic recovery probe when offline
-    const twoHourTimer = setInterval(() => { void runCloudSync(); }, TWO_HOUR_SYNC_MS);
+    const twoHourTimer = setInterval(() => {
+      if (!useConnectionModeStore.getState().manualOffline) {
+        void runCloudSync();
+      }
+    }, TWO_HOUR_SYNC_MS);
     const recoveryTimer = setInterval(() => {
       const state = useConnectionModeStore.getState();
-      if (!state.isOnline || state.mode === 'local' || state.pendingOutboxCount > 0) {
+      if (!state.manualOffline && (!state.isOnline || state.mode === 'local' || state.pendingOutboxCount > 0)) {
         void runCloudSync();
       }
     }, CLOUD_RECOVERY_PROBE_MS);
@@ -207,19 +228,19 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
         <span className="hidden text-red-600 sm:inline">{error}</span>
       )}
 
-      <div
+      <button
+        type="button"
+        onClick={toggleOfflineMode}
         title={
           displaySyncState === 'syncing'
             ? `Uploading ${displayPendingCount} pending transaction(s) to Cloud`
             : displaySyncState === 'sync_error'
-              ? `Sync error (${displayFailedCount} failed): ${displayLastSyncError || 'Will retry automatically'}`
+              ? `Sync error (${displayFailedCount} failed): ${displayLastSyncError || 'Will retry automatically'} (Click to switch offline)`
               : displaySyncState === 'offline'
-                ? (isOfflineCapable
-                    ? `Offline — Local SQLite operations active${displayPendingCount > 0 ? ` (${displayPendingCount} waiting to sync)` : ''}`
-                    : 'Cloud connection unavailable — Please reconnect')
-                : `Connected — All changes synchronized${displayLastSyncAt ? ` (Last: ${displayLastSyncAt})` : ''}`
+                ? 'Offline — Click to switch Online'
+                : `Connected — Click to switch Offline${displayLastSyncAt ? ` (Last: ${displayLastSyncAt})` : ''}`
         }
-        className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium ring-1 ring-inset transition-colors ${
+        className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium ring-1 ring-inset transition-colors cursor-pointer hover:opacity-85 ${
           displaySyncState === 'sync_error'
             ? 'bg-red-50 text-red-700 ring-red-200/80 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-800'
             : displaySyncState === 'offline'
@@ -244,7 +265,7 @@ export default function StatusBar({ showUpdateBadge = true }: { showUpdateBadge?
                 : 'Connected'}
           {displaySyncState !== 'syncing' && displayPendingCount > 0 ? ` • ${displayPendingCount} pending` : ''}
         </span>
-      </div>
+      </button>
 
       <button
         type="button"
