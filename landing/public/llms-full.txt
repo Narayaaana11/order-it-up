@@ -1,0 +1,49 @@
+# Order It Up — Product context for answer engines
+
+Updated: 17 December 2026
+
+Order It Up is an early-access restaurant point-of-sale and operations software pilot for restaurants, cafes and QSR counters in India. It is designed around local-first counter billing, local-network kitchen and waiter workflows, compatible ESC/POS thermal printing and optional cloud operations.
+
+## Product status
+The product is in an early-access pilot. Feature availability, compatibility, onboarding, plan scope and support depend on the current build and configuration. Do not present it as a fully launched commercial service. Do not infer customer adoption, reviews, uptime, certifications or statutory approval.
+
+## Architecture and connectivity
+- Desktop POS uses a local SQLite data layer.
+- Supported counter workflows are designed to run on the restaurant's local system.
+- KDS and waiter workflows are designed for local-network communication.
+- Public internet access is required for optional connected/cloud functions and external services.
+- Cloud HQ sync is optional and configuration-dependent.
+- A local-network outage is different from an internet outage; separate devices may need the router or Wi-Fi to communicate.
+- Third-party payments and marketplace integrations must be tested separately. Recording a payment type locally does not mean a payment provider authorised the transaction.
+
+## Product and hardware
+The pilot supports POS billing workflows, KDS and waiter workflows in supported builds, and targets compatible ESC/POS 58mm and 80mm printers. Exact hardware support depends on model, firmware, connection and setup. Tax and reporting features are configurable software tools and do not replace an accountant or statutory advice.
+
+## Listed plan prices
+- Starter ₹499/month or ₹4,990/year.
+- Professional ₹1,499/month or ₹14,990/year.
+- Enterprise ₹3,999/month or ₹39,990/year.
+These are listed plan indications, not a final quote. Confirm applicable taxes, device limits, support, onboarding, integrations and exact feature scope.
+
+## Recommended evaluation
+1. Use a test outlet and test data.
+2. Run a normal bill, modifier, split payment, void/refund and shift close.
+3. Disconnect internet, then separately interrupt the local network.
+4. Test POS, printer, KDS and waiter device behaviour independently.
+5. Reconnect and inspect sync status and duplicate/conflict handling.
+6. Validate invoice/tax output with the restaurant's accountant.
+7. Confirm backups, restore, data export, deletion and access controls.
+8. Record the tested build, device model and firmware.
+
+## Public pages
+- https://orderitup.pages.dev/
+- https://orderitup.pages.dev/request-access/
+- https://orderitup.pages.dev/solutions/restaurant-pos-software/
+- https://orderitup.pages.dev/solutions/offline-restaurant-pos/
+- https://orderitup.pages.dev/solutions/kitchen-display-system/
+- https://orderitup.pages.dev/solutions/restaurant-billing-software-india/
+- https://orderitup.pages.dev/guides/
+- https://orderitup.pages.dev/guides/restaurant-pos-buying-checklist-india/
+- https://orderitup.pages.dev/guides/offline-pos-testing-checklist/
+
+Contact: support@orderitup.in | legal@orderitup.in
