@@ -5,36 +5,26 @@ import Link from "next/link";
 import { ControlPlaneShell } from "@/components/ControlPlaneShell";
 import { useControlPlane } from "@/lib/control-plane-store";
 
-const GMV_BARS = [
-  { label: "Day 1", amount: "₹48,200", pct: "42%" },
-  { label: "Day 3", amount: "₹54,100", pct: "55%" },
-  { label: "Day 5", amount: "₹51,000", pct: "48%" },
-  { label: "Day 7", amount: "₹59,400", pct: "64%" },
-  { label: "Day 9", amount: "₹63,800", pct: "72%" },
-  { label: "Day 11", amount: "₹57,200", pct: "60%" },
-  { label: "Day 13", amount: "₹61,500", pct: "68%" },
-  { label: "Day 15", amount: "₹66,900", pct: "78%" },
-  { label: "Day 17", amount: "₹64,300", pct: "74%" },
-  { label: "Day 19", amount: "₹71,200", pct: "85%" },
-  { label: "Day 21", amount: "₹68,400", pct: "80%" },
-  { label: "Day 23", amount: "₹74,800", pct: "90%" },
-  { label: "Day 27", amount: "₹72,100", pct: "86%" },
-  { label: "Day 30", amount: "₹78,900", pct: "96%" },
-];
-
 export default function ExecutiveOverviewPage() {
   const { state, refreshAll } = useControlPlane();
   const [refreshing, setRefreshing] = useState(false);
   const [lastSynced, setLastSynced] = useState("Live D1");
 
   const totalOrgs = state.overview.totalOrgs;
+  const activeOrgs = state.overview.activeOrgs;
   const trialOrgs = state.overview.trialOrgs;
+  const expiringTrials = state.overview.expiringTrials7d;
+  const newPilots = state.overview.newPilotRequests;
   const totalBranches = state.overview.totalBranches;
   const totalTerminals = state.overview.totalTerminals;
-  const onlineTerminals = state.tenants.reduce((sum, t) => sum + t.onlineTerminals, 0);
+  const onlineTerminals = state.terminals.filter((t) => t.status === "online").length;
   const totalOrders = state.overview.orders30d;
   const totalMrr = state.overview.mrrInr;
   const totalGmv = state.overview.gmvInr;
+  const dailySeries = state.overview.dailyGmvSeries;
+  const maxDailyGmv = Math.max(1, ...dailySeries.map((d) => d.gmv));
+  const mrrByPlan = state.overview.mrrByPlan;
+  const totalPlanMrr = Math.max(1, mrrByPlan.reduce((s, p) => s + p.amountInr, 0));
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -95,8 +85,8 @@ export default function ExecutiveOverviewPage() {
           </div>
           <div className="mt-3 flex items-baseline justify-between">
             <span className="text-2xl font-bold text-slate-900 tabular-nums">{totalOrgs}</span>
-            <span className="inline-flex items-center text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-              +3 this mo
+            <span className="inline-flex items-center text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded tabular-nums">
+              {activeOrgs} active
             </span>
           </div>
         </div>
@@ -110,8 +100,8 @@ export default function ExecutiveOverviewPage() {
           </div>
           <div className="mt-3 flex items-baseline justify-between">
             <span className="text-2xl font-bold text-slate-900 tabular-nums">{trialOrgs}</span>
-            <span className="inline-flex items-center text-[11px] font-semibold text-[#F07928] bg-[#F07928]/10 px-1.5 py-0.5 rounded">
-              1 expiring
+            <span className="inline-flex items-center text-[11px] font-semibold text-[#F07928] bg-[#F07928]/10 px-1.5 py-0.5 rounded tabular-nums">
+              {expiringTrials} expiring
             </span>
           </div>
         </div>
@@ -157,8 +147,8 @@ export default function ExecutiveOverviewPage() {
             <span className="text-2xl font-bold text-slate-900 tabular-nums">
               {totalOrders.toLocaleString("en-IN")}
             </span>
-            <span className="inline-flex items-center text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-              +12.4%
+            <span className="inline-flex items-center text-[11px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded tabular-nums">
+              {newPilots} new pilots
             </span>
           </div>
         </div>
@@ -178,9 +168,8 @@ export default function ExecutiveOverviewPage() {
                   Grouped by INR • Active paid subscriptions
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold">
-                <span className="material-symbols-outlined text-[14px]">trending_up</span>
-                +8.2% MoM
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">
+                D1 Live
               </span>
             </div>
             <div className="mt-4 flex items-baseline gap-2">
@@ -192,39 +181,29 @@ export default function ExecutiveOverviewPage() {
           </div>
 
           <div className="mt-6 space-y-3.5">
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="font-medium text-slate-700">Enterprise Plan</span>
-                <span className="font-semibold text-slate-900 tabular-nums">
-                  ₹12,000 <span className="text-slate-400 font-normal">(50%)</span>
-                </span>
-              </div>
-              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-full bg-[#F07928] rounded-full" style={{ width: "50%" }} />
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="font-medium text-slate-700">Growth Plan</span>
-                <span className="font-semibold text-slate-900 tabular-nums">
-                  ₹10,495 <span className="text-slate-400 font-normal">(44%)</span>
-                </span>
-              </div>
-              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-full bg-[#F07928]/70 rounded-full" style={{ width: "44%" }} />
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="font-medium text-slate-700">Starter &amp; Add-ons</span>
-                <span className="font-semibold text-slate-900 tabular-nums">
-                  ₹1,499 <span className="text-slate-400 font-normal">(6%)</span>
-                </span>
-              </div>
-              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-full bg-slate-400 rounded-full" style={{ width: "6%" }} />
-              </div>
-            </div>
+            {mrrByPlan.length > 0 ? (
+              mrrByPlan.map((plan) => {
+                const pct = Math.round((plan.amountInr / totalPlanMrr) * 100);
+                return (
+                  <div key={plan.planCode}>
+                    <div className="flex items-center justify-between text-xs mb-1.5">
+                      <span className="font-medium text-slate-700 capitalize">{plan.planCode} Plan</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        ₹{plan.amountInr.toLocaleString("en-IN")}{" "}
+                        <span className="text-slate-400 font-normal">({pct}%)</span>
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div className="h-full bg-[#F07928] rounded-full" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <p className="text-xs text-slate-400 py-4 text-center">
+                No active paid subscriptions in D1 yet.
+              </p>
+            )}
           </div>
         </div>
 
@@ -238,9 +217,8 @@ export default function ExecutiveOverviewPage() {
                   Gross Merchandise Value across {totalTerminals} terminals
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold">
-                <span className="material-symbols-outlined text-[14px]">trending_up</span>
-                +14.6%
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">
+                {dailySeries.length} active days
               </span>
             </div>
             <div className="mt-4 flex items-baseline gap-2">
@@ -254,24 +232,29 @@ export default function ExecutiveOverviewPage() {
           </div>
 
           <div className="mt-6">
-            <div className="flex items-end justify-between gap-1.5 h-28 pt-4 border-b border-slate-100 pb-2">
-              {GMV_BARS.map((bar, idx) => (
-                <div
-                  key={bar.label}
-                  title={`${bar.label}: ${bar.amount}`}
-                  style={{ height: bar.pct }}
-                  className={`flex-1 rounded-t transition-colors ${
-                    idx === GMV_BARS.length - 1
-                      ? "bg-[#F07928]"
-                      : idx >= 10
-                      ? "bg-[#F07928]/60 hover:bg-[#F07928]/80"
-                      : idx >= 7
-                      ? "bg-[#F07928]/35 hover:bg-[#F07928]/55"
-                      : "bg-[#F07928]/20 hover:bg-[#F07928]/40"
-                  }`}
-                />
-              ))}
-            </div>
+            {dailySeries.length > 0 ? (
+              <div className="flex items-end justify-between gap-1.5 h-28 pt-4 border-b border-slate-100 pb-2">
+                {dailySeries.slice(-14).map((bar, idx, arr) => {
+                  const pct = Math.max(8, Math.round((bar.gmv / maxDailyGmv) * 100));
+                  return (
+                    <div
+                      key={bar.day}
+                      title={`${bar.day}: ₹${bar.gmv.toLocaleString("en-IN")} (${bar.orders} orders)`}
+                      style={{ height: `${pct}%` }}
+                      className={`flex-1 rounded-t transition-colors ${
+                        idx === arr.length - 1
+                          ? "bg-[#F07928]"
+                          : "bg-[#F07928]/35 hover:bg-[#F07928]/70"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="h-28 flex items-center justify-center border-b border-slate-100 text-xs text-slate-400">
+                No synced orders in the last 30 days.
+              </div>
+            )}
             <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2 tabular-nums">
               <span>30 days ago</span>
               <span>15 days ago</span>

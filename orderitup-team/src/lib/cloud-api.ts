@@ -118,14 +118,28 @@ export async function fetchPlatformAdminMe() {
 export async function fetchOverview() {
   return apiRequest<{
     generated_at: string;
-    tenants: { total: number; active: number; suspended: number; closed: number; trial: number };
+    tenants: {
+      total: number;
+      active: number;
+      suspended: number;
+      closed: number;
+      trial: number;
+      expiring_trials_7d?: number;
+    };
+    new_pilot_requests?: number;
     infrastructure: { branches: number; terminals: number; active_users: number };
     last_30_days: {
       orders: number;
       gross_merchandise_value_by_currency: { currency: string; amount: number; orders: number }[];
+      daily_series?: { day: string; orders: number; gmv: number }[];
     };
     monthly_recurring_revenue_by_currency: { currency: string; amount_minor: number; amount: number }[];
+    mrr_by_plan?: { plan_code: string; amount_minor: number; amount: number }[];
   }>("/api/platform-admin/overview");
+}
+
+export async function fetchTerminals() {
+  return apiRequest<{ terminals: any[] }>("/api/platform-admin/terminals");
 }
 
 export async function fetchPilotRequests() {
@@ -134,7 +148,7 @@ export async function fetchPilotRequests() {
 
 export async function updatePilotRequestStatus(
   id: string,
-  payload: { status: string; internal_notes?: string; reason: string }
+  payload: { status: string; admin_notes?: string; reason: string }
 ) {
   return apiRequest<{ request: any }>(
     `/api/platform-admin/pilot-requests/${encodeURIComponent(id)}`,
@@ -143,18 +157,60 @@ export async function updatePilotRequestStatus(
 }
 
 export async function createPilotInvitationForLead(id: string) {
-  return apiRequest<{ invitation: { token: string; expires_at?: string } }>(
+  return apiRequest<{
+    ok: boolean;
+    invitation: {
+      id: string;
+      token: string;
+      expires_at: string;
+      path: string;
+      delivery: string;
+      url?: string;
+    };
+    message: string;
+  }>(
     `/api/platform-admin/pilot-requests/${encodeURIComponent(id)}/invitation`,
     { method: "POST" }
   );
 }
 
-export async function submitPublicPilotRequest(payload: Record<string, unknown>) {
-  return apiRequest<{ request: { id: string } }>("/api/pilot-requests", {
-    method: "POST",
-    auth: false,
-    body: JSON.stringify(payload),
-  });
+export async function revokePilotInvitationForLead(id: string) {
+  return apiRequest<{ ok: boolean; revoked_count: number; audit_id: string }>(
+    `/api/platform-admin/pilot-requests/${encodeURIComponent(id)}/invitation`,
+    { method: "DELETE" }
+  );
+}
+
+export interface PublicPilotRequestPayload {
+  contact_name: string;
+  restaurant_name: string;
+  email: string;
+  phone?: string;
+  city?: string;
+  country: string;
+  restaurant_type: "restaurant" | "cafe" | "qsr" | "bar" | "other";
+  outlet_count: number;
+  requested_features?: string[];
+  consent: boolean;
+}
+
+export async function submitPublicPilotRequest(
+  payload: PublicPilotRequestPayload,
+  idempotencyKey?: string
+) {
+  const headers: Record<string, string> = {};
+  if (idempotencyKey) {
+    headers["Idempotency-Key"] = idempotencyKey;
+  }
+  return apiRequest<{ ok?: boolean; request?: { id: string }; message?: string }>(
+    "/api/pilot-requests",
+    {
+      method: "POST",
+      auth: false,
+      headers,
+      body: JSON.stringify(payload),
+    }
+  );
 }
 
 export async function redeemPilotInvitation(payload: {
@@ -162,7 +218,11 @@ export async function redeemPilotInvitation(payload: {
   password: string;
   timezone: string;
 }) {
-  return apiRequest<{ organization: { id: string; name: string }; token?: string }>(
+  return apiRequest<{
+    tenant?: { id: string; name: string; timezone?: string };
+    organization?: { id: string; name: string };
+    token?: string;
+  }>(
     "/api/pilot-invitations/redeem",
     {
       method: "POST",

@@ -1,24 +1,30 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ControlPlaneShell } from "@/components/ControlPlaneShell";
 import { useControlPlane } from "@/lib/control-plane-store";
 
-export default function ModularConfiguratorPage() {
+const CORE_POS_BASE_INR = 499;
+
+function ConfiguratorContent() {
+  const searchParams = useSearchParams();
+  const leadIdParam = searchParams.get("lead") || "";
   const { state, saveQuote } = useControlPlane();
+  const prefillLead = state.leads.find((l) => l.id === leadIdParam) || state.leads[0];
+
   const [targetName, setTargetName] = useState(
-    state.leads[0]?.restaurantName || "Spice Garden Bistro"
+    prefillLead?.restaurantName || ""
   );
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("yearly");
-  const [outlets, setOutlets] = useState(2);
+  const [outlets, setOutlets] = useState(prefillLead?.outlets || 1);
   const [discountPct, setDiscountPct] = useState(10);
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([
-    "offline_pos_core",
-    "kds_kitchen_routing",
-    "escpos_dual_print",
-  ]);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>(
+    prefillLead?.modules?.length ? prefillLead.modules : ["kdsStations", "merchantUpi"]
+  );
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const toggleModule = (key: string) => {
     setSelectedKeys((prev) =>
@@ -27,9 +33,10 @@ export default function ModularConfiguratorPage() {
   };
 
   const pricing = useMemo(() => {
-    const basePerOutlet = state.featureFlags
+    const addonPerOutlet = state.featureFlags
       .filter((f) => selectedKeys.includes(f.key))
       .reduce((sum, f) => sum + f.monthlyAddonPrice, 0);
+    const basePerOutlet = CORE_POS_BASE_INR + addonPerOutlet;
     const grossMonthly = basePerOutlet * Math.max(1, outlets);
     const afterDiscount = Math.round(grossMonthly * (1 - discountPct / 100));
     const yearlyTotal = afterDiscount * 10; // Yearly = 2 months free
@@ -37,10 +44,15 @@ export default function ModularConfiguratorPage() {
   }, [state.featureFlags, selectedKeys, outlets, discountPct]);
 
   const handleSaveQuote = async () => {
+    if (!targetName.trim()) {
+      setSaveError("Restaurant / Organization name is required.");
+      return;
+    }
     setSaving(true);
+    setSaveError(null);
     try {
       await saveQuote({
-        targetName,
+        targetName: targetName.trim(),
         billingCycle,
         outlets,
         discountPct,
@@ -49,9 +61,11 @@ export default function ModularConfiguratorPage() {
         yearlyTotalInr: pricing.yearlyTotal,
       });
       setSavedNotice(
-        `Quote saved to D1 for ${targetName} and recorded in Platform Audit Log.`
+        `Quote saved to D1 for ${targetName.trim()} and recorded in Platform Audit Log.`
       );
       setTimeout(() => setSavedNotice(null), 4000);
+    } catch (err: any) {
+      setSaveError(err?.message || "Failed to save quote.");
     } finally {
       setSaving(false);
     }
@@ -62,6 +76,11 @@ export default function ModularConfiguratorPage() {
       title="Modular Feature Configurator & Quote Builder"
       subtitle="Compose custom POS bundles, apply founder discounts, and lock yearly 2-months-free quotes"
     >
+      {saveError && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-800">
+          {saveError}
+        </div>
+      )}
       {savedNotice && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-medium text-emerald-900 flex items-center gap-2">
           <span className="material-symbols-outlined text-emerald-600 text-[18px]">
@@ -275,6 +294,65 @@ export default function ModularConfiguratorPage() {
           </button>
         </aside>
       </div>
+
+      {/* Saved Quotes History */}
+      <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Saved Quotes History</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Persisted quotes in Cloudflare D1 ({state.quotes.length})
+            </p>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="py-3 px-5">Organization</th>
+                <th className="py-3 px-4">Cadence</th>
+                <th className="py-3 px-4 text-right">Outlets</th>
+                <th className="py-3 px-4 text-right">Discount</th>
+                <th className="py-3 px-4 text-right">Monthly</th>
+                <th className="py-3 px-4 text-right">Yearly</th>
+                <th className="py-3 px-5 text-right">Created</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {state.quotes.map((q) => (
+                <tr key={q.id} className="hover:bg-slate-50/70">
+                  <td className="py-3.5 px-5 font-semibold text-slate-900">{q.targetName}</td>
+                  <td className="py-3.5 px-4 capitalize text-slate-600">{q.billingCycle}</td>
+                  <td className="py-3.5 px-4 text-right font-mono-tech tabular-nums">{q.outlets}</td>
+                  <td className="py-3.5 px-4 text-right font-mono-tech tabular-nums">{q.discountPct}%</td>
+                  <td className="py-3.5 px-4 text-right font-mono-tech tabular-nums font-semibold">
+                    ₹{q.monthlyTotalInr.toLocaleString("en-IN")}
+                  </td>
+                  <td className="py-3.5 px-4 text-right font-mono-tech tabular-nums">
+                    ₹{q.yearlyTotalInr.toLocaleString("en-IN")}
+                  </td>
+                  <td className="py-3.5 px-5 text-right text-slate-500">{q.createdAt}</td>
+                </tr>
+              ))}
+              {state.quotes.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-500">
+                    No saved quotes in D1 yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </ControlPlaneShell>
+  );
+}
+
+export default function ModularConfiguratorPage() {
+  return (
+    <Suspense fallback={null}>
+      <ConfiguratorContent />
+    </Suspense>
   );
 }

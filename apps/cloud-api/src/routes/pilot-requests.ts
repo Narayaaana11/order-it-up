@@ -155,22 +155,28 @@ export async function purgeExpiredPilotRequests(env: Env, now = new Date()): Pro
 async function listPilotRequests(url: URL, env: Env): Promise<Response> {
   const query = (url.searchParams.get('q') || '').trim().slice(0, 100);
   const status = (url.searchParams.get('status') || '').trim().toLowerCase();
+  const restaurantType = (url.searchParams.get('restaurant_type') || '').trim().toLowerCase();
   const limit = Number(url.searchParams.get('limit') || 25);
   const offset = Number(url.searchParams.get('offset') || 0);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 ||
-      (status && !REQUEST_STATUSES.includes(status as RequestStatus))) {
+      (status && !REQUEST_STATUSES.includes(status as RequestStatus)) ||
+      (restaurantType && !['restaurant', 'cafe', 'qsr', 'bar', 'other'].includes(restaurantType))) {
     return Response.json({ error: 'Invalid request filters or pagination values' }, { status: 400 });
   }
 
   const clauses: string[] = [];
   const values: unknown[] = [];
   if (query) {
-    clauses.push('(contact_name LIKE ? OR restaurant_name LIKE ? OR email LIKE ? OR city LIKE ?)');
-    values.push(`%${query}%`, `%${query}%`, `%${query}%`, `%${query}%`);
+    clauses.push('(contact_name LIKE ? OR restaurant_name LIKE ? OR email LIKE ? OR COALESCE(phone, \'\') LIKE ? OR COALESCE(city, \'\') LIKE ?)');
+    values.push(`%${query}%`, `%${query}%`, `%${query}%`, `%${query}%`, `%${query}%`);
   }
   if (status) {
     clauses.push('status = ?');
     values.push(status);
+  }
+  if (restaurantType) {
+    clauses.push('restaurant_type = ?');
+    values.push(restaurantType);
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   try {
@@ -179,7 +185,18 @@ async function listPilotRequests(url: URL, env: Env): Promise<Response> {
         .bind(...values).first<any>(),
       env.DB.prepare(`
         SELECT id, contact_name, restaurant_name, email, phone, city, country,
-               restaurant_type, outlet_count, status, created_at, updated_at
+               restaurant_type, outlet_count, current_pos, message, requested_features_json,
+               status, admin_notes, reviewed_by, reviewed_at, created_at, updated_at,
+               (SELECT CASE WHEN redeemed_at IS NOT NULL THEN 'redeemed'
+                            WHEN revoked_at IS NOT NULL THEN 'revoked'
+                            WHEN julianday(expires_at) <= julianday('now') THEN 'expired'
+                            ELSE 'active' END
+                  FROM pilot_access_invitations WHERE request_id = pilot_access_requests.id
+                  ORDER BY created_at DESC LIMIT 1) AS invitation_status,
+               (SELECT expires_at FROM pilot_access_invitations WHERE request_id = pilot_access_requests.id
+                  ORDER BY created_at DESC LIMIT 1) AS invitation_expires_at,
+               (SELECT organization_id FROM pilot_access_invitations WHERE request_id = pilot_access_requests.id
+                  ORDER BY created_at DESC LIMIT 1) AS provisioned_organization_id
         FROM pilot_access_requests ${where}
         ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END,
                  created_at DESC, id ASC
@@ -343,6 +360,45 @@ function validReason(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length >= 10 && value.trim().length <= 500;
 }
 
+async function revokePilotInvitation(
+  env: Env,
+  actorEmail: string,
+  requestId: string,
+): Promise<Response> {
+  if (!requestId || requestId.length > 128) return Response.json({ error: 'Invalid request identifier' }, { status: 400 });
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  try {
+    const result = await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE pilot_access_invitations
+        SET revoked_at = ?
+        WHERE request_id = ? AND redeemed_at IS NULL AND revoked_at IS NULL
+      `).bind(now, requestId),
+      env.DB.prepare(`
+        INSERT INTO platform_admin_audit_log
+          (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+        VALUES (?, ?, 'pilot_access_request.invitation_revoked', NULL, ?, ?, ?, ?)
+      `).bind(
+        auditId,
+        actorEmail,
+        'Revoked active pilot account setup invitation.',
+        JSON.stringify({ request_id: requestId }),
+        JSON.stringify({ revoked_at: now }),
+        now,
+      ),
+    ]);
+    const revokedCount = Number((result[0] as any)?.meta?.changes ?? (result[0] as any)?.changes ?? 0);
+    if (revokedCount === 0) {
+      return Response.json({ error: 'No active invitation found to revoke for this request.' }, { status: 404 });
+    }
+    return Response.json({ ok: true, revoked_count: revokedCount, audit_id: auditId });
+  } catch (error) {
+    console.error('[PilotInvitation] Could not revoke invitation:', error);
+    return Response.json({ error: 'Pilot invitation storage is not available.' }, { status: 503 });
+  }
+}
+
 async function updatePilotRequest(request: Request, env: Env, actorEmail: string, id: string): Promise<Response> {
   if (!id || id.length > 128) return Response.json({ error: 'Invalid request identifier' }, { status: 400 });
   let body: any;
@@ -350,8 +406,9 @@ async function updatePilotRequest(request: Request, env: Env, actorEmail: string
   catch { return Response.json({ error: 'Invalid update payload' }, { status: 400 }); }
 
   const status = typeof body?.status === 'string' ? body.status.trim().toLowerCase() : '';
-  const adminNotes = typeof body?.admin_notes === 'string' ? body.admin_notes.trim() : '';
-  if (!REQUEST_STATUSES.includes(status as RequestStatus) || adminNotes.length > 2000 || !validReason(body?.reason)) {
+  const hasNotes = typeof body?.admin_notes === 'string';
+  const requestedNotes = hasNotes ? body.admin_notes.trim() : '';
+  if (!REQUEST_STATUSES.includes(status as RequestStatus) || requestedNotes.length > 2000 || !validReason(body?.reason)) {
     return Response.json({ error: 'Choose a valid request status, keep notes under 2000 characters, and provide an audit reason of 10–500 characters.' }, { status: 400 });
   }
 
@@ -360,6 +417,7 @@ async function updatePilotRequest(request: Request, env: Env, actorEmail: string
       'SELECT id, status, admin_notes FROM pilot_access_requests WHERE id = ?'
     ).bind(id).first<any>();
     if (!current) return Response.json({ error: 'Pilot request not found' }, { status: 404 });
+    const adminNotes = hasNotes ? requestedNotes : (current.admin_notes || '');
     const now = new Date().toISOString();
     const auditId = crypto.randomUUID();
     const before = { status: current.status };
@@ -403,11 +461,12 @@ export async function handleAdminPilotRequests(
   }
   if (path.startsWith('/api/platform-admin/pilot-requests/')) {
     const invitationMatch = path.match(/^\/api\/platform-admin\/pilot-requests\/([^/]+)\/invitation$/);
-    if (invitationMatch && method === 'POST') {
+    if (invitationMatch && (method === 'POST' || method === 'DELETE')) {
       let requestId: string;
       try { requestId = decodeURIComponent(invitationMatch[1]); }
       catch { return Response.json({ error: 'Invalid request identifier' }, { status: 400 }); }
       if (requestId.includes('/')) return Response.json({ error: 'Invalid request identifier' }, { status: 400 });
+      if (method === 'DELETE') return revokePilotInvitation(env, actorEmail, requestId);
       return createPilotInvitation(env, actorEmail, requestId);
     }
     let id: string;

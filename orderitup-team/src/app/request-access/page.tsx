@@ -12,15 +12,15 @@ interface AddonItem {
 }
 
 const ADDONS: AddonItem[] = [
-  { id: "ai-copilot", name: "AI Copilot", description: "Menu optimization & smart order insights", price: 499 },
-  { id: "kds-routing", name: "KDS (Kitchen Display System)", description: "Real-time ticket routing", price: 299 },
-  { id: "merchant-upi", name: "Merchant UPI", description: "Dynamic QR & instant settlement", price: 199 },
-  { id: "multi-terminal", name: "Multi-Terminal Sync", description: "Sync across multiple POS counters", price: 199 },
-  { id: "whatsapp-crm", name: "WhatsApp Receipts & CRM", description: "Automated digital bills & alerts", price: 299 },
-  { id: "inventory", name: "Inventory & Recipes", description: "Raw material & stock tracking", price: 249 },
-  { id: "aggregator-sync", name: "Aggregator Sync", description: "Zomato & Swiggy two-way menu/order bridge", price: 599 },
-  { id: "loyalty-crm", name: "Loyalty & CRM", description: "Points, tiers & repeat guest rewards", price: 199 },
-  { id: "offline-sync", name: "Offline Mode Sync", description: "Local POS queue & conflict resolution", price: 149 },
+  { id: "aiCopilot", name: "AI Copilot & Insights", description: "Menu optimization & smart order insights", price: 499 },
+  { id: "kdsStations", name: "KDS (Kitchen Display System)", description: "Real-time ticket routing", price: 299 },
+  { id: "merchantUpi", name: "Merchant / Gateway UPI", description: "Dynamic QR & instant settlement", price: 299 },
+  { id: "multiTerminal", name: "Multi-Terminal POS", description: "Sync across multiple POS counters", price: 199 },
+  { id: "whatsappReceipts", name: "WhatsApp Receipts & Bot", description: "Automated digital bills & alerts", price: 299 },
+  { id: "inventoryTracking", name: "Inventory, Recipes & Vendors", description: "Raw material & stock tracking", price: 399 },
+  { id: "onlineAggregators", name: "Online Aggregators (Swiggy / Zomato)", description: "Zomato & Swiggy two-way menu/order bridge", price: 499 },
+  { id: "loyaltyGiftCards", name: "Loyalty, Gift Cards & CRM", description: "Points, tiers & repeat guest rewards", price: 299 },
+  { id: "cloudSync", name: "Cloud Sync & Backups", description: "Real-time Cloud D1 sync & automated backups", price: 299 },
 ];
 
 const CORE_PRICE = 499;
@@ -33,17 +33,22 @@ export default function PublicPosRequestPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("");
-  const [country, setCountry] = useState("India");
-  const [businessType, setBusinessType] = useState("QSR / Cafe");
+  const [country, setCountry] = useState("IN");
+  const [businessType, setBusinessType] = useState<"restaurant" | "cafe" | "qsr" | "bar" | "other">("qsr");
   const [outlets, setOutlets] = useState(1);
   const [selectedAddons, setSelectedAddons] = useState<string[]>([
-    "ai-copilot",
-    "kds-routing",
+    "aiCopilot",
+    "kdsStations",
   ]);
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedLeadId, setSubmittedLeadId] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `pilot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
 
   const toggleAddon = (id: string) => {
     setSelectedAddons((prev) =>
@@ -63,22 +68,57 @@ export default function PublicPosRequestPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!privacyConsent) return;
+    if (submitting) return;
+
+    const cleanContact = contactName.trim();
+    const cleanRestaurant = restaurantName.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim();
+    const cleanCity = city.trim();
+
+    if (!cleanContact || !cleanRestaurant) {
+      setSubmitError("Contact name and restaurant name are required.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSubmitError("Please enter a valid email address.");
+      return;
+    }
+    if (cleanPhone && !/^[+0-9().\s-]+$/.test(cleanPhone)) {
+      setSubmitError("Phone number may only contain digits, spaces, +, -, and parentheses.");
+      return;
+    }
+    if (!Number.isInteger(outlets) || outlets < 1 || outlets > 10000) {
+      setSubmitError("Outlet count must be an integer between 1 and 10,000.");
+      return;
+    }
+    if (!privacyConsent) {
+      setSubmitError("You must accept the privacy policy and contact consent to submit.");
+      return;
+    }
+
     setSubmitting(true);
     setSubmitError(null);
     try {
       const createdId = await addLead({
-        contactName: contactName || "Prospective Owner",
-        restaurantName: restaurantName || "New Restaurant Pilot",
-        email: email || "owner@restaurant.in",
-        phone: phone || "+91 98000 00000",
-        city: city || "Bengaluru",
+        contactName: cleanContact,
+        restaurantName: cleanRestaurant,
+        email: cleanEmail,
+        phone: cleanPhone,
+        city: cleanCity,
         country,
         businessType,
-        outlets: Math.max(1, outlets),
-        modules: ["offline-pos", ...selectedAddons],
+        outlets,
+        modules: selectedAddons,
+        consent: true,
+        idempotencyKey,
       });
       setSubmittedLeadId(createdId);
+      setIdempotencyKey(
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `pilot-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      );
     } catch (err: any) {
       setSubmitError(err?.message || "Could not submit POS request. Please try again.");
     } finally {
@@ -228,11 +268,11 @@ export default function PublicPosRequestPage() {
                     onChange={(e) => setCountry(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 text-sm text-slate-900 focus:border-[#F07928] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F07928]/20 transition-all"
                   >
-                    <option value="India">India</option>
-                    <option value="United Arab Emirates">United Arab Emirates</option>
-                    <option value="Singapore">Singapore</option>
-                    <option value="United Kingdom">United Kingdom</option>
-                    <option value="United States">United States</option>
+                    <option value="IN">India</option>
+                    <option value="AE">United Arab Emirates</option>
+                    <option value="SG">Singapore</option>
+                    <option value="GB">United Kingdom</option>
+                    <option value="US">United States</option>
                   </select>
                 </div>
                 <div>
@@ -242,14 +282,14 @@ export default function PublicPosRequestPage() {
                   <select
                     id="business-type"
                     value={businessType}
-                    onChange={(e) => setBusinessType(e.target.value)}
+                    onChange={(e) => setBusinessType(e.target.value as "restaurant" | "cafe" | "qsr" | "bar" | "other")}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 text-sm text-slate-900 focus:border-[#F07928] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F07928]/20 transition-all"
                   >
-                    <option value="Fine Dining">Fine Dining</option>
-                    <option value="QSR / Cafe">QSR / Cafe</option>
-                    <option value="Cloud Kitchen">Cloud Kitchen</option>
-                    <option value="Bakery">Bakery</option>
-                    <option value="Bar & Brewery">Bar &amp; Brewery</option>
+                    <option value="restaurant">Fine Dining / Full-Service Restaurant</option>
+                    <option value="qsr">QSR / Fast Casual</option>
+                    <option value="cafe">Cafe / Bakery</option>
+                    <option value="bar">Bar &amp; Brewery</option>
+                    <option value="other">Cloud Kitchen / Other</option>
                   </select>
                 </div>
                 <div>

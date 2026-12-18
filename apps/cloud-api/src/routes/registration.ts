@@ -154,6 +154,17 @@ export async function handleRegisterPilotInvitation(request: Request, env: Env):
     return Response.json({ error: 'This setup link is invalid, expired, already used, or no longer approved.' }, { status: 410 });
   }
 
+  const rawTimezone = typeof body?.timezone === 'string' ? body.timezone.trim() : '';
+  let resolvedTimezone = invitation.country === 'IN' ? 'Asia/Kolkata' : 'UTC';
+  if (rawTimezone) {
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: rawTimezone });
+      resolvedTimezone = rawTimezone;
+    } catch {
+      return Response.json({ error: 'Invalid IANA timezone selected.' }, { status: 400 });
+    }
+  }
+
   const serviceModel = invitation.restaurant_type === 'cafe'
     ? 'cafe'
     : invitation.restaurant_type === 'restaurant' ? 'finedine' : 'qsr';
@@ -165,7 +176,7 @@ export async function handleRegisterPilotInvitation(request: Request, env: Env):
     password,
     country: invitation.country,
     currency: invitation.country === 'IN' ? 'INR' : 'USD',
-    timezone: invitation.country === 'IN' ? 'Asia/Kolkata' : 'UTC',
+    timezone: resolvedTimezone,
     service_model: serviceModel,
   };
   const registrationRequest = new Request(request.url, {

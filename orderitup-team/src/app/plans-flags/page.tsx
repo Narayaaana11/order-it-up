@@ -1,11 +1,25 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { ControlPlaneShell } from "@/components/ControlPlaneShell";
 import { useControlPlane } from "@/lib/control-plane-store";
 
 export default function GlobalPlansAndFlagsPage() {
-  const { state, toggleFeatureFlag, updateFlagRollout } = useControlPlane();
+  const { state, toggleFeatureFlag } = useControlPlane();
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleToggle = async (key: string) => {
+    setBusyKey(key);
+    setErrorMsg(null);
+    try {
+      await toggleFeatureFlag(key);
+    } catch (err: any) {
+      setErrorMsg(err?.message || `Failed to update feature ${key}.`);
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   return (
     <ControlPlaneShell
@@ -53,6 +67,11 @@ export default function GlobalPlansAndFlagsPage() {
       </section>
 
       {/* Feature Flags Table */}
+      {errorMsg && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-800">
+          {errorMsg}
+        </div>
+      )}
       <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
@@ -86,33 +105,26 @@ export default function GlobalPlansAndFlagsPage() {
                 <p className="text-xs text-slate-500">{flag.description}</p>
               </div>
 
-              <div className="flex items-center gap-6 shrink-0">
-                <div className="w-36">
-                  <div className="flex justify-between text-[11px] font-medium text-slate-600 mb-1">
-                    <span>Rollout</span>
-                    <span className="font-mono-tech tabular-nums">{flag.rolloutPct}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={flag.rolloutPct}
-                    onChange={(e) => updateFlagRollout(flag.key, Number(e.target.value))}
-                    className="w-full accent-[#F07928]"
-                  />
-                </div>
+              <div className="flex items-center gap-4 shrink-0">
+                <span className="text-[11px] font-medium text-slate-500">
+                  {flag.enabledGlobal ? "Available in catalog" : "Disabled globally"}
+                </span>
 
                 <button
                   type="button"
-                  onClick={() => toggleFeatureFlag(flag.key)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                  disabled={busyKey === flag.key}
+                  onClick={() => handleToggle(flag.key)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors disabled:opacity-60 ${
                     flag.enabledGlobal
-                      ? "bg-emerald-600 text-white"
+                      ? "bg-emerald-600 text-white hover:bg-emerald-700"
                       : "bg-slate-200 text-slate-700 hover:bg-slate-300"
                   }`}
                 >
-                  {flag.enabledGlobal ? "Global ON" : "Canary / OFF"}
+                  {busyKey === flag.key
+                    ? "Saving..."
+                    : flag.enabledGlobal
+                    ? "Global ON"
+                    : "Global OFF"}
                 </button>
               </div>
             </div>

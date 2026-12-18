@@ -8,6 +8,7 @@ import { useControlPlane } from "@/lib/control-plane-store";
 export default function PaymentsInvoicesPage() {
   const { state, replayWebhook } = useControlPlane();
   const [toast, setToast] = useState<string | null>(null);
+  const [replayError, setReplayError] = useState<string | null>(null);
 
   const collected = state.invoices
     .filter((i) => i.status === "paid")
@@ -17,10 +18,15 @@ export default function PaymentsInvoicesPage() {
     .reduce((sum, i) => sum + i.amount, 0);
   const failedCount = state.webhooks.filter((w) => w.status === "failed").length;
 
-  const handleReplay = (id: string) => {
-    replayWebhook(id);
-    setToast(`Replayed webhook ${id} — HTTP 200 OK (State recovered & audit logged)`);
-    setTimeout(() => setToast(null), 3500);
+  const handleReplay = async (id: string) => {
+    setReplayError(null);
+    try {
+      await replayWebhook(id);
+      setToast(`Replayed webhook ${id} — HTTP 200 OK (State recovered & audit logged)`);
+      setTimeout(() => setToast(null), 3500);
+    } catch (err: any) {
+      setReplayError(err?.message || `Failed to replay webhook ${id}`);
+    }
   };
 
   return (
@@ -28,6 +34,11 @@ export default function PaymentsInvoicesPage() {
       title="Payments, Invoices & Webhook Recovery"
       subtitle="Track subscription billing, dunning invoices, and replay failed Razorpay / aggregator webhooks"
     >
+      {replayError && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-800">
+          {replayError}
+        </div>
+      )}
       {toast && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-medium text-emerald-900 flex items-center gap-2">
           <span className="material-symbols-outlined text-emerald-600 text-[18px]">

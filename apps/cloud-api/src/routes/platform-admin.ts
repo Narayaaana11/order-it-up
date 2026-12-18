@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Platform-level SaaS administration.
  *
  * This identity is intentionally separate from restaurant-owner accounts:
@@ -89,13 +89,29 @@ async function handlePlatformAdminLogin(request: Request, env: Env): Promise<Res
   if (email !== admin.email) {
     // Perform a password derivation for unknown accounts as well, reducing timing-based enumeration.
     await verifyPassword(password, admin.passwordHash);
+    await env.DB.prepare(`
+      INSERT INTO platform_admin_audit_log
+        (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+      VALUES (?, ?, 'platform_admin.login_failed', NULL, ?, NULL, ?, ?)
+    `).bind(crypto.randomUUID(), email, 'Failed platform admin login attempt (unknown email).', JSON.stringify({ ip }), new Date().toISOString()).run().catch(() => {});
     return Response.json({ error: 'Invalid credentials' }, { status: 401 });
   }
 
   const verification = await verifyPassword(password, admin.passwordHash);
   if (!verification.valid) {
+    await env.DB.prepare(`
+      INSERT INTO platform_admin_audit_log
+        (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+      VALUES (?, ?, 'platform_admin.login_failed', NULL, ?, NULL, ?, ?)
+    `).bind(crypto.randomUUID(), admin.email, 'Failed platform admin login attempt (invalid password).', JSON.stringify({ ip }), new Date().toISOString()).run().catch(() => {});
     return Response.json({ error: 'Invalid credentials' }, { status: 401 });
   }
+
+  await env.DB.prepare(`
+    INSERT INTO platform_admin_audit_log
+      (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+    VALUES (?, ?, 'platform_admin.login_succeeded', NULL, ?, NULL, ?, ?)
+  `).bind(crypto.randomUUID(), admin.email, 'Platform admin signed in.', JSON.stringify({ ip }), new Date().toISOString()).run().catch(() => {});
 
   const token = await createJWT({
     sub: PLATFORM_ADMIN_SUBJECT,
@@ -148,7 +164,7 @@ async function handleOverview(env: Env): Promise<Response> {
     const now = new Date();
     const dateFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-    const [tenantTotals, branchTotals, terminalTotals, userTotals, orderTotals, gmvRows, mrrRows] = await Promise.all([
+    const [tenantTotals, branchTotals, terminalTotals, userTotals, orderTotals, gmvRows, mrrRows, dailyRows, planMrrRows, newPilots, expiringTrials] = await Promise.all([
       env.DB.prepare(`
         SELECT
           COUNT(*) AS total,
@@ -182,6 +198,24 @@ async function handleOverview(env: Env): Promise<Response> {
         GROUP BY currency
         ORDER BY currency
       `).all<any>(),
+      env.DB.prepare(`
+        SELECT substr(so.ordered_at, 1, 10) AS day, COUNT(so.id) AS orders, COALESCE(SUM(so.grand_total), 0) AS gmv
+        FROM synced_orders so
+        WHERE so.ordered_at >= ? AND so.status != 'cancelled'
+        GROUP BY substr(so.ordered_at, 1, 10)
+        ORDER BY day ASC
+      `).bind(dateFrom).all<any>().catch(() => ({ results: [] })),
+      env.DB.prepare(`
+        SELECT plan_code,
+          ROUND(SUM(CASE WHEN status = 'active'
+            THEN CASE WHEN billing_cycle = 'yearly' THEN amount_minor / 12.0 ELSE amount_minor END
+            ELSE 0 END)) AS mrr_minor
+        FROM organization_subscriptions
+        GROUP BY plan_code
+      `).all<any>().catch(() => ({ results: [] })),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM pilot_access_requests WHERE status = 'new'").first<any>().catch(() => ({ total: 0 })),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM organization_subscriptions WHERE status = 'trial' AND trial_ends_at IS NOT NULL AND trial_ends_at <= ?")
+        .bind(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()).first<any>().catch(() => ({ total: 0 })),
     ]);
 
     const trials = await env.DB.prepare("SELECT COUNT(*) AS total FROM organization_subscriptions WHERE status = 'trial'").first<any>();
@@ -194,7 +228,9 @@ async function handleOverview(env: Env): Promise<Response> {
         suspended: Number(tenantTotals?.suspended || 0),
         closed: Number(tenantTotals?.closed || 0),
         trial: Number(trials?.total || 0),
+        expiring_trials_7d: Number(expiringTrials?.total || 0),
       },
+      new_pilot_requests: Number(newPilots?.total || 0),
       infrastructure: {
         branches: Number(branchTotals?.total || 0),
         terminals: Number(terminalTotals?.total || 0),
@@ -207,9 +243,19 @@ async function handleOverview(env: Env): Promise<Response> {
           amount: Number(row.gmv || 0),
           orders: Number(row.orders || 0),
         })),
+        daily_series: (dailyRows.results || []).map((row: any) => ({
+          day: row.day,
+          orders: Number(row.orders || 0),
+          gmv: Number(row.gmv || 0),
+        })),
       },
       monthly_recurring_revenue_by_currency: (mrrRows.results || []).map((row: any) => ({
         currency: row.currency,
+        amount_minor: Number(row.mrr_minor || 0),
+        amount: Number(row.mrr_minor || 0) / 100,
+      })),
+      mrr_by_plan: (planMrrRows.results || []).map((row: any) => ({
+        plan_code: row.plan_code || 'starter',
         amount_minor: Number(row.mrr_minor || 0),
         amount: Number(row.mrr_minor || 0) / 100,
       })),
@@ -985,6 +1031,14 @@ async function handleListTeamMembers(env: Env): Promise<Response> {
   }
 }
 
+const ALLOWED_TEAM_ROLES = new Set([
+  'Founder • Superadmin',
+  'Operations Lead',
+  'Support Engineer',
+  'Billing & Finance',
+  'Read-Only Auditor',
+]);
+
 async function handleInviteTeamMember(
   request: Request,
   env: Env,
@@ -996,6 +1050,13 @@ async function handleInviteTeamMember(
   const role = typeof body?.role === 'string' ? body.role.trim() : 'Support Engineer';
   if (!name || !EMAIL_REGEX.test(email)) {
     return Response.json({ error: 'Valid name and email are required' }, { status: 400 });
+  }
+  if (!ALLOWED_TEAM_ROLES.has(role)) {
+    return Response.json({ error: 'Invalid platform team role' }, { status: 400 });
+  }
+  const existing = await env.DB.prepare('SELECT id FROM platform_team_members WHERE email = ?').bind(email).first<any>();
+  if (existing) {
+    return Response.json({ error: 'A team member with this email already exists' }, { status: 409 });
   }
   const id = `usr_${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
@@ -1025,7 +1086,9 @@ async function handleUpdateTeamMemberRole(
 ): Promise<Response> {
   const body = await parseAdminJson(request);
   const role = typeof body?.role === 'string' ? body.role.trim() : '';
-  if (!role) return Response.json({ error: 'Role is required' }, { status: 400 });
+  if (!role || !ALLOWED_TEAM_ROLES.has(role)) {
+    return Response.json({ error: 'A valid platform team role is required' }, { status: 400 });
+  }
   const now = new Date().toISOString();
   const auditId = crypto.randomUUID();
   await env.DB.batch([
@@ -1064,11 +1127,32 @@ async function handleCreateQuote(
   const body = await parseAdminJson(request);
   const targetName = typeof body?.target_name === 'string' ? body.target_name.trim() : '';
   const billingCycle = body?.billing_cycle === 'monthly' ? 'monthly' : 'yearly';
-  const outlets = Math.max(1, Number(body?.outlets || 1));
-  const discountPct = Math.min(50, Math.max(0, Number(body?.discount_pct || 0)));
-  const modules = Array.isArray(body?.modules) ? body.modules : [];
-  const monthlyTotalMinor = Math.max(0, Math.round(Number(body?.monthly_total_minor || 0)));
-  const yearlyTotalMinor = Math.max(0, Math.round(Number(body?.yearly_total_minor || 0)));
+  const outlets = Math.min(200, Math.max(1, Math.round(Number(body?.outlets || 1))));
+  const discountPct = Math.min(50, Math.max(0, Math.round(Number(body?.discount_pct || 0))));
+  const rawModules = Array.isArray(body?.modules) ? body.modules : [];
+  const validModuleKeys = new Set(FEATURE_CATALOG.map((f) => f.key));
+  const modules: string[] = Array.from(
+    new Set(
+      rawModules.filter(
+        (m: unknown): m is string => typeof m === 'string' && validModuleKeys.has(m as any),
+      ),
+    ),
+  );
+
+  // Authoritative server-side pricing from saas_feature_catalog / FEATURE_CATALOG
+  const priceMap = new Map<string, number>(FEATURE_CATALOG.map((f) => [f.key, f.monthlyPriceMinor]));
+  try {
+    const catalogRows = await env.DB.prepare('SELECT key, monthly_price_minor FROM saas_feature_catalog').all<any>();
+    for (const row of catalogRows.results || []) {
+      priceMap.set(row.key, Number(row.monthly_price_minor));
+    }
+  } catch { /* fallback to FEATURE_CATALOG */ }
+
+  const perOutletMinor = BASE_POS_MONTHLY_MINOR + modules.reduce((sum: number, key: string) => sum + (priceMap.get(key) ?? 0), 0);
+  const grossMonthlyMinor = perOutletMinor * outlets;
+  const monthlyTotalMinor = Math.round(grossMonthlyMinor * (1 - discountPct / 100));
+  const yearlyTotalMinor = monthlyTotalMinor * ANNUAL_BILLING_MONTHS;
+
   if (!targetName) {
     return Response.json({ error: 'target_name is required' }, { status: 400 });
   }
@@ -1108,6 +1192,25 @@ async function handleCreateQuote(
     ),
   ]);
   return Response.json({ ok: true, id, audit_id: auditId }, { status: 201 });
+}
+
+async function handleListTerminals(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(`
+      SELECT t.id, t.organization_id, o.name AS organization_name,
+             t.branch_id, b.name AS branch_name,
+             t.terminal_name, t.app_version, t.last_seen_at, t.created_at
+      FROM terminals t
+      JOIN organizations o ON o.id = t.organization_id
+      LEFT JOIN branches b ON b.id = t.branch_id
+      ORDER BY COALESCE(t.last_seen_at, '') DESC, t.created_at DESC
+      LIMIT 200
+    `).all<any>();
+    return Response.json({ terminals: rows.results || [], data_source: 'cloudflare_d1' });
+  } catch (error) {
+    console.error('[PlatformAdmin] Terminals query failed:', error);
+    return Response.json({ terminals: [], data_source: 'cloudflare_d1_empty' });
+  }
 }
 
 async function handleTenantImpersonation(
@@ -1211,6 +1314,9 @@ export async function handlePlatformAdminRequest(
   }
   if (path === '/api/platform-admin/tenants' && method === 'GET') {
     return handleListTenants(new URL(request.url), env);
+  }
+  if (path === '/api/platform-admin/terminals' && method === 'GET') {
+    return handleListTerminals(env);
   }
   if (path === '/api/platform-admin/pilot-requests' || path.startsWith('/api/platform-admin/pilot-requests/')) {
     return handleAdminPilotRequests(request, env, path, method, admin.email);

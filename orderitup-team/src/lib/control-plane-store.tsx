@@ -15,6 +15,8 @@ import {
   fetchPlatformAdminMe,
   fetchTeamMembers,
   fetchTenants,
+  fetchTerminals,
+  fetchQuotes,
   fetchWebhookEvents,
   getStoredAdminEmail,
   getStoredAdminToken,
@@ -22,6 +24,7 @@ import {
   loginPlatformAdmin,
   redeemPilotInvitation,
   retryWebhookEvent,
+  revokePilotInvitationForLead,
   startTenantImpersonation,
   submitPublicPilotRequest,
   updateFeatureCatalogItem,
@@ -31,23 +34,32 @@ import {
   updateTenantAccountStatus,
 } from "@/lib/cloud-api";
 
-export type LeadStage = "new" | "qualified" | "quote_sent" | "pilot_approved" | "converted";
+export type LeadStage = "new" | "qualified" | "quote_sent" | "pilot_approved" | "converted" | "declined" | "closed";
 
 export interface Lead {
   id: string;
   restaurantName: string;
   city: string;
+  country: string;
+  restaurantType: string;
   ownerName: string;
   email: string;
   phone: string;
-  outlets: number;
-  terminals: number;
+  outlets: number | null;
+  terminals: number | null;
   stage: LeadStage;
   modules: string[];
-  estimatedMrr: number;
+  estimatedMrr: number | null;
   createdAt: string;
+  updatedAt?: string;
   notes: string;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  invitationStatus?: "active" | "redeemed" | "revoked" | "expired" | null;
+  invitationExpiresAt?: string | null;
+  provisionedOrgId?: string | null;
   inviteToken?: string;
+  inviteUrl?: string;
 }
 
 export interface TerminalNode {
@@ -175,14 +187,41 @@ export interface AdminSession {
   signedInAt: string;
 }
 
+export interface SavedQuote {
+  id: string;
+  targetName: string;
+  leadId?: string | null;
+  organizationId?: string | null;
+  billingCycle: "monthly" | "yearly";
+  outlets: number;
+  discountPct: number;
+  modules: string[];
+  monthlyTotalInr: number;
+  yearlyTotalInr: number;
+  status: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface TerminalFleetNode extends TerminalNode {
+  orgId: string;
+  orgName: string;
+}
+
 export interface OverviewSummary {
   totalOrgs: number;
+  activeOrgs: number;
+  suspendedOrgs: number;
   trialOrgs: number;
+  expiringTrials7d: number;
+  newPilotRequests: number;
   totalBranches: number;
   totalTerminals: number;
   orders30d: number;
   mrrInr: number;
   gmvInr: number;
+  dailyGmvSeries: { day: string; orders: number; gmv: number }[];
+  mrrByPlan: { planCode: string; amountInr: number }[];
 }
 
 interface ControlPlaneState {
@@ -190,6 +229,8 @@ interface ControlPlaneState {
   overview: OverviewSummary;
   leads: Lead[];
   tenants: Tenant[];
+  terminals: TerminalFleetNode[];
+  quotes: SavedQuote[];
   invoices: Invoice[];
   webhooks: WebhookEvent[];
   auditLogs: AuditLogEntry[];
@@ -203,15 +244,23 @@ const EMPTY_STATE: ControlPlaneState = {
   session: null,
   overview: {
     totalOrgs: 0,
+    activeOrgs: 0,
+    suspendedOrgs: 0,
     trialOrgs: 0,
+    expiringTrials7d: 0,
+    newPilotRequests: 0,
     totalBranches: 0,
     totalTerminals: 0,
     orders30d: 0,
     mrrInr: 0,
     gmvInr: 0,
+    dailyGmvSeries: [],
+    mrrByPlan: [],
   },
   leads: [],
   tenants: [],
+  terminals: [],
+  quotes: [],
   invoices: [],
   webhooks: [],
   auditLogs: [],
@@ -221,10 +270,13 @@ const EMPTY_STATE: ControlPlaneState = {
   incidents: [],
 };
 
-function mapBackendPilotStatus(status: string): LeadStage {
+function mapBackendPilotStatus(status: string, provisionedOrgId?: string | null): LeadStage {
+  if (provisionedOrgId) return "converted";
   const s = (status || "").toLowerCase();
   if (s === "approved" || s === "invited") return "pilot_approved";
   if (s === "converted") return "converted";
+  if (s === "declined") return "declined";
+  if (s === "closed") return "closed";
   if (s === "contacted" || s === "quote_sent") return "quote_sent";
   if (s === "reviewing" || s === "qualified") return "qualified";
   return "new";
@@ -240,8 +292,11 @@ function mapStageToBackend(stage: LeadStage): string {
       return "contacted";
     case "pilot_approved":
       return "approved";
+    case "declined":
+      return "declined";
+    case "closed":
     case "converted":
-      return "converted";
+      return "closed";
   }
 }
 
@@ -268,11 +323,15 @@ interface ControlPlaneContextValue {
     phone: string;
     city: string;
     country: string;
-    businessType: string;
+    businessType: "restaurant" | "cafe" | "qsr" | "bar" | "other";
     outlets: number;
     modules: string[];
+    consent: boolean;
+    idempotencyKey?: string;
   }) => Promise<string>;
-  updateLeadStage: (leadId: string, stage: LeadStage, reason?: string) => Promise<void>;
+  updateLeadStage: (leadId: string, stage: LeadStage, reason?: string, adminNotes?: string) => Promise<{ inviteToken?: string }>;
+  generateLeadInvitation: (leadId: string) => Promise<{ token: string; expiresAt: string; url?: string }>;
+  revokeLeadInvitation: (leadId: string) => Promise<void>;
   activatePilotAccount: (params: {
     token: string;
     password: string;
@@ -280,7 +339,6 @@ interface ControlPlaneContextValue {
   }) => Promise<{ id: string; name: string }>;
   replayWebhook: (webhookId: string) => Promise<void>;
   toggleFeatureFlag: (key: string) => Promise<void>;
-  updateFlagRollout: (key: string, pct: number) => void;
   inviteTeamMember: (name: string, email: string, role: TeamMember["role"]) => Promise<void>;
   updateMemberRole: (memberId: string, role: TeamMember["role"]) => Promise<void>;
   updateIncidentStatus: (incidentId: string, status: Incident["status"]) => Promise<void>;
@@ -303,6 +361,9 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
   const [state, setState] = useState<ControlPlaneState>(EMPTY_STATE);
   const [isLoading, setIsLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [generatedInvites, setGeneratedInvites] = useState<
+    Record<string, { token: string; expiresAt: string; url?: string }>
+  >({});
 
   const refreshAll = useCallback(async () => {
     const token = getStoredAdminToken();
@@ -329,6 +390,8 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
         auditRes,
         teamRes,
         incidentsRes,
+        terminalsRes,
+        quotesRes,
       ] = await Promise.allSettled([
         fetchOverview(),
         fetchPilotRequests(),
@@ -340,6 +403,8 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
         fetchAuditLogs(),
         fetchTeamMembers(),
         fetchIncidents(),
+        fetchTerminals(),
+        fetchQuotes(),
       ]);
 
       const overviewData = overviewRes.status === "fulfilled" ? overviewRes.value : null;
@@ -351,30 +416,71 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
           (c) => c.currency === "INR"
         )?.amount ?? 0;
 
+      const featureFlags: FeatureFlag[] =
+        catalogRes.status === "fulfilled"
+          ? (catalogRes.value.features || []).map((f: any) => ({
+              key: f.key,
+              name: f.name,
+              description: f.description,
+              category: f.category || "Core POS",
+              enabledGlobal: Boolean(f.isActive),
+              rolloutPct: f.isActive ? 100 : 0,
+              monthlyAddonPrice: Number(f.monthlyPriceMinor || 0) / 100,
+            }))
+          : [];
+
+      const featurePriceMap = new Map(featureFlags.map((f) => [f.key, f.monthlyAddonPrice]));
+      const baseMonthly = catalogRes.status === "fulfilled"
+        ? Number(catalogRes.value.base_monthly_minor || 49900) / 100
+        : 499;
+
       const leads: Lead[] =
         leadsRes.status === "fulfilled"
           ? (leadsRes.value.requests || []).map((r: any) => {
               let mods: string[] = [];
               try {
-                mods = JSON.parse(r.selected_features_json || "[]");
+                mods = JSON.parse(r.requested_features_json || "[]");
               } catch {
                 mods = [];
               }
+              const parsedMods = Array.isArray(mods) ? mods : [];
+              const outletCount =
+                typeof r.outlet_count === "number" && r.outlet_count > 0
+                  ? r.outlet_count
+                  : null;
+              const addonSum = parsedMods.reduce(
+                (sum, key) => sum + (featurePriceMap.get(key) ?? 0),
+                0
+              );
+              const estimatedMrr =
+                outletCount !== null ? (baseMonthly + addonSum) * outletCount : null;
+              const genInvite = generatedInvites[r.id];
               return {
                 id: r.id,
                 restaurantName: r.restaurant_name,
-                city: r.city || "India",
+                city: r.city || "—",
+                country: r.country || "IN",
+                restaurantType: r.restaurant_type || "other",
                 ownerName: r.contact_name,
                 email: r.email,
                 phone: r.phone || "",
-                outlets: Number(r.outlets || 1),
-                terminals: Number(r.outlets || 1) * 2,
-                stage: mapBackendPilotStatus(r.status),
-                modules: Array.isArray(mods) ? mods : [],
-                estimatedMrr: Number(r.estimated_monthly_minor || 49900) / 100,
+                outlets: outletCount,
+                terminals: outletCount !== null ? outletCount * 2 : null,
+                stage: mapBackendPilotStatus(r.status, r.provisioned_organization_id),
+                modules: parsedMods,
+                estimatedMrr,
                 createdAt: r.created_at ? new Date(r.created_at).toLocaleString() : "Recent",
-                notes: r.internal_notes || r.notes || "",
-                inviteToken: r.invitation_token || undefined,
+                updatedAt: r.updated_at ? new Date(r.updated_at).toLocaleString() : undefined,
+                notes: r.admin_notes || r.message || "",
+                reviewedBy: r.reviewed_by || null,
+                reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toLocaleString() : null,
+                invitationStatus: r.invitation_status || null,
+                invitationExpiresAt: r.invitation_expires_at || genInvite?.expiresAt || null,
+                provisionedOrgId: r.provisioned_organization_id || null,
+                inviteToken: r.invitation_status === "revoked" || r.invitation_status === "redeemed"
+                  ? undefined
+                  : genInvite?.token,
+                inviteUrl: genInvite?.url,
               };
             })
           : [];
@@ -418,26 +524,13 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
               name: p.name,
               monthlyPrice: Number(p.monthly_price || 0),
               yearlyPrice: Number(p.yearly_price || 0),
-              includedTerminals: Number(p.entitlements?.max_terminals || 2),
+              includedTerminals: Number(p.entitlements?.max_terminals || p.entitlements?.maxTerminals || 2),
               activeOrgs: tenants.filter(
                 (t) => t.plan.toLowerCase() === String(p.code).toLowerCase()
               ).length,
               features: Object.keys(p.entitlements || {}).filter(
                 (k) => p.entitlements[k] === true
               ),
-            }))
-          : [];
-
-      const featureFlags: FeatureFlag[] =
-        catalogRes.status === "fulfilled"
-          ? (catalogRes.value.features || []).map((f: any) => ({
-              key: f.key,
-              name: f.name,
-              description: f.description,
-              category: f.category || "Core POS",
-              enabledGlobal: Boolean(f.isActive),
-              rolloutPct: f.isActive ? 100 : 0,
-              monthlyAddonPrice: Number(f.monthlyPriceMinor || 0) / 100,
             }))
           : [];
 
@@ -576,6 +669,54 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
         }
       }
 
+      const terminals: TerminalFleetNode[] =
+        terminalsRes.status === "fulfilled"
+          ? (terminalsRes.value.terminals || []).map((n: any) => {
+              const seenMs = n.last_seen_at ? new Date(n.last_seen_at).getTime() : 0;
+              const isRecent = seenMs > 0 && Date.now() - seenMs < 24 * 60 * 60 * 1000;
+              return {
+                id: n.id,
+                name: n.terminal_name || n.id,
+                orgId: n.organization_id,
+                orgName: n.organization_name || n.organization_id,
+                branch: n.branch_name || n.branch_id || "Main",
+                version: n.app_version || "unknown",
+                status: isRecent ? "online" : "offline",
+                lastHeartbeat: n.last_seen_at
+                  ? new Date(n.last_seen_at).toLocaleString()
+                  : "Never",
+                offlineQueue: 0,
+              };
+            })
+          : [];
+
+      const quotes: SavedQuote[] =
+        quotesRes.status === "fulfilled"
+          ? (quotesRes.value.quotes || []).map((q: any) => {
+              let mods: string[] = [];
+              try {
+                mods = JSON.parse(q.modules_json || "[]");
+              } catch {
+                mods = [];
+              }
+              return {
+                id: q.id,
+                targetName: q.target_name,
+                leadId: q.lead_id || null,
+                organizationId: q.organization_id || null,
+                billingCycle: q.billing_cycle === "monthly" ? "monthly" : "yearly",
+                outlets: Number(q.outlets || 1),
+                discountPct: Number(q.discount_pct || 0),
+                modules: Array.isArray(mods) ? mods : [],
+                monthlyTotalInr: Number(q.monthly_total_minor || 0) / 100,
+                yearlyTotalInr: Number(q.yearly_total_minor || 0) / 100,
+                status: q.status || "sent",
+                createdBy: q.created_by || "",
+                createdAt: q.created_at ? new Date(q.created_at).toLocaleString() : "",
+              };
+            })
+          : [];
+
       setState({
         session: {
           email,
@@ -586,15 +727,26 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
         },
         overview: {
           totalOrgs: overviewData?.tenants?.total ?? tenants.length,
+          activeOrgs: overviewData?.tenants?.active ?? tenants.filter((t) => t.status === "active").length,
+          suspendedOrgs: overviewData?.tenants?.suspended ?? tenants.filter((t) => t.status === "suspended").length,
           trialOrgs: overviewData?.tenants?.trial ?? 0,
+          expiringTrials7d: overviewData?.tenants?.expiring_trials_7d ?? 0,
+          newPilotRequests: overviewData?.new_pilot_requests ?? leads.filter((l) => l.stage === "new").length,
           totalBranches: overviewData?.infrastructure?.branches ?? 0,
           totalTerminals: overviewData?.infrastructure?.terminals ?? 0,
           orders30d: overviewData?.last_30_days?.orders ?? 0,
           mrrInr: inrMrr,
           gmvInr: inrGmv,
+          dailyGmvSeries: overviewData?.last_30_days?.daily_series ?? [],
+          mrrByPlan: (overviewData?.mrr_by_plan ?? []).map((p) => ({
+            planCode: p.plan_code,
+            amountInr: p.amount,
+          })),
         },
         leads,
         tenants,
+        terminals,
+        quotes,
         invoices,
         webhooks,
         auditLogs,
@@ -613,7 +765,7 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [generatedInvites]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -639,44 +791,85 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
     phone: string;
     city: string;
     country: string;
-    businessType: string;
+    businessType: "restaurant" | "cafe" | "qsr" | "bar" | "other";
     outlets: number;
     modules: string[];
+    consent: boolean;
+    idempotencyKey?: string;
   }) => {
-    const res = await submitPublicPilotRequest({
-      contact_name: input.contactName,
-      restaurant_name: input.restaurantName,
-      email: input.email,
-      phone: input.phone,
-      city: input.city,
-      country: input.country,
-      business_type: input.businessType,
-      outlets: input.outlets,
-      selected_features: input.modules,
-    });
+    const res = await submitPublicPilotRequest(
+      {
+        contact_name: input.contactName,
+        restaurant_name: input.restaurantName,
+        email: input.email,
+        phone: input.phone || undefined,
+        city: input.city || undefined,
+        country: input.country,
+        restaurant_type: input.businessType,
+        outlet_count: input.outlets,
+        requested_features: input.modules,
+        consent: input.consent,
+      },
+      input.idempotencyKey
+    );
     if (getStoredAdminToken()) {
       await refreshAll();
     }
     return res.request?.id || "submitted";
   };
 
+  const generateLeadInvitation = async (leadId: string) => {
+    const res = await createPilotInvitationForLead(leadId);
+    const info = {
+      token: res.invitation.token,
+      expiresAt: res.invitation.expires_at,
+      url: res.invitation.url,
+    };
+    setGeneratedInvites((prev) => ({ ...prev, [leadId]: info }));
+    await refreshAll();
+    return info;
+  };
+
+  const revokeLeadInvitation = async (leadId: string) => {
+    await revokePilotInvitationForLead(leadId);
+    setGeneratedInvites((prev) => {
+      const next = { ...prev };
+      delete next[leadId];
+      return next;
+    });
+    await refreshAll();
+  };
+
   const updateLeadStage = async (
     leadId: string,
     stage: LeadStage,
-    reason = "Updated pipeline stage from Order It Up Control Plane."
+    reason = "Updated pipeline stage from Order It Up Control Plane.",
+    adminNotes?: string
   ) => {
     await updatePilotRequestStatus(leadId, {
       status: mapStageToBackend(stage),
+      ...(adminNotes !== undefined ? { admin_notes: adminNotes } : {}),
       reason,
     });
+    let inviteToken: string | undefined;
     if (stage === "pilot_approved") {
       try {
-        await createPilotInvitationForLead(leadId);
+        const res = await createPilotInvitationForLead(leadId);
+        inviteToken = res.invitation.token;
+        setGeneratedInvites((prev) => ({
+          ...prev,
+          [leadId]: {
+            token: res.invitation.token,
+            expiresAt: res.invitation.expires_at,
+            url: res.invitation.url,
+          },
+        }));
       } catch {
-        // Invitation may already exist
+        // Invitation may already exist or request may already be provisioned
       }
     }
     await refreshAll();
+    return { inviteToken };
   };
 
   const activatePilotAccount = async (params: {
@@ -685,9 +878,13 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
     timezone: string;
   }) => {
     const res = await redeemPilotInvitation(params);
+    if (getStoredAdminToken()) {
+      await refreshAll();
+    }
+    const org = res.tenant || res.organization;
     return {
-      id: res.organization?.id || "provisioned",
-      name: res.organization?.name || "Restaurant Workspace",
+      id: org?.id || "provisioned",
+      name: org?.name || "Restaurant Workspace",
     };
   };
 
@@ -708,15 +905,6 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
       reason: `Toggled ${key} global availability from Control Plane.`,
     });
     await refreshAll();
-  };
-
-  const updateFlagRollout = (key: string, pct: number) => {
-    setState((prev) => ({
-      ...prev,
-      featureFlags: prev.featureFlags.map((f) =>
-        f.key === key ? { ...f, rolloutPct: pct } : f
-      ),
-    }));
   };
 
   const inviteTeamMember = async (
@@ -791,10 +979,11 @@ export function ControlPlaneProvider({ children }: { children: React.ReactNode }
         signOut,
         addLead,
         updateLeadStage,
+        generateLeadInvitation,
+        revokeLeadInvitation,
         activatePilotAccount,
         replayWebhook,
         toggleFeatureFlag,
-        updateFlagRollout,
         inviteTeamMember,
         updateMemberRole,
         updateIncidentStatus,

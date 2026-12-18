@@ -8,9 +8,7 @@ export default function IncidentMonitorPage() {
   const { state, updateIncidentStatus } = useControlPlane();
 
   const activeCount = state.incidents.filter((i) => i.status !== "resolved").length;
-  const allTerminals = state.tenants.flatMap((t) =>
-    t.terminalNodes.map((n) => ({ ...n, orgName: t.name, orgId: t.id }))
-  );
+  const allTerminals = state.terminals;
 
   return (
     <ControlPlaneShell

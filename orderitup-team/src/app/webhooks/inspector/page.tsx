@@ -15,15 +15,25 @@ function WebhookInspectorContent() {
     webhookIdParam || state.webhooks[0]?.id || ""
   );
   const [replayedNotice, setReplayedNotice] = useState<string | null>(null);
+  const [replayError, setReplayError] = useState<string | null>(null);
+  const [replaying, setReplaying] = useState(false);
 
   const selected =
     state.webhooks.find((w) => w.id === selectedId) || state.webhooks[0];
 
-  const handleReplay = () => {
-    if (!selected) return;
-    replayWebhook(selected.id);
-    setReplayedNotice(`Replayed ${selected.id} -> HTTP 200 OK`);
-    setTimeout(() => setReplayedNotice(null), 3500);
+  const handleReplay = async () => {
+    if (!selected || replaying) return;
+    setReplaying(true);
+    setReplayError(null);
+    try {
+      await replayWebhook(selected.id);
+      setReplayedNotice(`Replayed ${selected.id} -> HTTP 200 OK`);
+      setTimeout(() => setReplayedNotice(null), 3500);
+    } catch (err: any) {
+      setReplayError(err?.message || `Failed to replay webhook ${selected.id}`);
+    } finally {
+      setReplaying(false);
+    }
   };
 
   return (
@@ -50,6 +60,11 @@ function WebhookInspectorContent() {
         </div>
       }
     >
+      {replayError && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-800">
+          {replayError}
+        </div>
+      )}
       {replayedNotice && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-medium text-emerald-900">
           {replayedNotice}

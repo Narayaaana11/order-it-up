@@ -9,9 +9,11 @@ const STAGES: { key: LeadStage | "all"; label: string }[] = [
   { key: "all", label: "All" },
   { key: "new", label: "New" },
   { key: "qualified", label: "Reviewing" },
-  { key: "quote_sent", label: "Quote Sent" },
+  { key: "quote_sent", label: "Contacted / Quote Sent" },
   { key: "pilot_approved", label: "Approved" },
   { key: "converted", label: "Converted" },
+  { key: "declined", label: "Declined" },
+  { key: "closed", label: "Closed" },
 ];
 
 function stageBadge(stage: LeadStage) {
@@ -25,6 +27,10 @@ function stageBadge(stage: LeadStage) {
     case "pilot_approved":
       return "bg-emerald-50 text-emerald-700 border-emerald-200";
     case "converted":
+      return "bg-teal-50 text-teal-700 border-teal-200";
+    case "declined":
+      return "bg-red-50 text-red-700 border-red-200";
+    case "closed":
       return "bg-slate-100 text-slate-700 border-slate-200";
   }
 }
@@ -34,16 +40,19 @@ function stageLabel(stage: LeadStage) {
 }
 
 export default function LeadsCrmPipelinePage() {
-  const { state, updateLeadStage } = useControlPlane();
+  const { state, updateLeadStage, generateLeadInvitation, revokeLeadInvitation } = useControlPlane();
   const [filterStage, setFilterStage] = useState<LeadStage | "all">("all");
   const [search, setSearch] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<string>(
     state.leads[0]?.id || ""
   );
   const [auditReason, setAuditReason] = useState(
-    "Verified GSTIN and outlet count; moving forward with pilot onboarding."
+    "Verified restaurant details and outlet count; updating pilot pipeline stage."
   );
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const filteredLeads = useMemo(() => {
     return state.leads.filter((lead) => {
@@ -54,7 +63,8 @@ export default function LeadsCrmPipelinePage() {
         lead.restaurantName.toLowerCase().includes(q) ||
         lead.city.toLowerCase().includes(q) ||
         lead.ownerName.toLowerCase().includes(q) ||
-        lead.email.toLowerCase().includes(q);
+        lead.email.toLowerCase().includes(q) ||
+        lead.phone.toLowerCase().includes(q);
       return matchesStage && matchesSearch;
     });
   }, [state.leads, filterStage, search]);
@@ -63,10 +73,73 @@ export default function LeadsCrmPipelinePage() {
     state.leads.find((l) => l.id === selectedLeadId) || filteredLeads[0];
 
   const handleStageChange = async (stage: LeadStage) => {
-    if (!activeLead) return;
-    await updateLeadStage(activeLead.id, stage, auditReason);
-    setToast(`Updated ${activeLead.restaurantName} to ${stageLabel(stage)} (Audit logged)`);
-    setTimeout(() => setToast(null), 3500);
+    if (!activeLead || busyAction) return;
+    if (auditReason.trim().length < 10) {
+      setErrorMsg("Audit reason must be at least 10 characters.");
+      return;
+    }
+    setBusyAction(true);
+    setErrorMsg(null);
+    try {
+      const res = await updateLeadStage(
+        activeLead.id,
+        stage,
+        auditReason.trim(),
+        notesDraft !== null ? notesDraft : undefined
+      );
+      setNotesDraft(null);
+      setToast(
+        res.inviteToken
+          ? `Approved ${activeLead.restaurantName} & generated one-time invite link.`
+          : `Updated ${activeLead.restaurantName} to ${stageLabel(stage)} (Audit logged).`
+      );
+      setTimeout(() => setToast(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to update lead stage.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleGenerateInvite = async () => {
+    if (!activeLead || busyAction) return;
+    setBusyAction(true);
+    setErrorMsg(null);
+    try {
+      await generateLeadInvitation(activeLead.id);
+      setToast(`Generated fresh 7-day invitation link for ${activeLead.restaurantName}.`);
+      setTimeout(() => setToast(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to generate pilot invitation.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRevokeInvite = async () => {
+    if (!activeLead || busyAction) return;
+    setBusyAction(true);
+    setErrorMsg(null);
+    try {
+      await revokeLeadInvitation(activeLead.id);
+      setToast(`Revoked active invitation for ${activeLead.restaurantName}.`);
+      setTimeout(() => setToast(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to revoke invitation.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleCopyInvite = async (token: string) => {
+    const url = `${window.location.origin}/pilot-invitation/?token=${encodeURIComponent(token)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setToast("Copied pilot invitation URL to clipboard.");
+      setTimeout(() => setToast(null), 3000);
+    } catch {
+      setToast(`Invitation URL: ${url}`);
+    }
   };
 
   return (
@@ -83,6 +156,15 @@ export default function LeadsCrmPipelinePage() {
         </Link>
       }
     >
+      {errorMsg && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-800 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="text-red-700 hover:text-red-950">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {toast && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-medium text-emerald-900 flex items-center justify-between">
           <span className="flex items-center gap-2">
@@ -173,7 +255,10 @@ export default function LeadsCrmPipelinePage() {
                         {lead.restaurantName}
                       </h3>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        {lead.outlets} {lead.outlets === 1 ? "outlet" : "outlets"} • {lead.city}
+                        {lead.outlets !== null
+                          ? `${lead.outlets} ${lead.outlets === 1 ? "outlet" : "outlets"}`
+                          : "Outlets N/A"}{" "}
+                        • {lead.city}
                       </p>
                     </div>
                     <span
@@ -194,7 +279,9 @@ export default function LeadsCrmPipelinePage() {
                         selected ? "text-[#F07928]" : "text-slate-600"
                       }`}
                     >
-                      ₹{lead.estimatedMrr.toLocaleString("en-IN")}/mo
+                      {lead.estimatedMrr !== null
+                        ? `₹${lead.estimatedMrr.toLocaleString("en-IN")}/mo`
+                        : "Est. N/A"}
                     </span>
                   </div>
                 </button>
@@ -249,9 +336,9 @@ export default function LeadsCrmPipelinePage() {
                 </div>
                 <div className="text-xs text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 shrink-0 tabular-nums">
                   <span className="font-semibold text-slate-700">
-                    {activeLead.outlets} outlets
+                    {activeLead.outlets !== null ? `${activeLead.outlets} outlets` : "Outlets N/A"}
                   </span>{" "}
-                  • {activeLead.city}
+                  • {activeLead.city}, {activeLead.country}
                 </div>
               </div>
 
@@ -281,25 +368,32 @@ export default function LeadsCrmPipelinePage() {
                   </label>
                   <select
                     id="reviewStatus"
+                    disabled={busyAction}
                     value={activeLead.stage}
                     onChange={(e) => handleStageChange(e.target.value as LeadStage)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#F07928] focus:ring-2 focus:ring-[#F07928]/20 focus:outline-none bg-white"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#F07928] focus:ring-2 focus:ring-[#F07928]/20 focus:outline-none bg-white disabled:opacity-60"
                   >
                     <option value="new">New</option>
                     <option value="qualified">Reviewing / Qualified</option>
-                    <option value="quote_sent">Quote Sent</option>
+                    <option value="quote_sent">Contacted / Quote Sent</option>
                     <option value="pilot_approved">Approved for Pilot</option>
-                    <option value="converted">Converted to Tenant</option>
+                    <option value="declined">Declined</option>
+                    <option value="closed">Closed / Converted</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="leadNotes">
                     Internal Notes
                   </label>
-                  <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
-                    {activeLead.notes}
-                  </p>
+                  <textarea
+                    id="leadNotes"
+                    rows={2}
+                    value={notesDraft !== null ? notesDraft : activeLead.notes}
+                    onChange={(e) => setNotesDraft(e.target.value)}
+                    placeholder="Add internal review notes..."
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 focus:border-[#F07928] focus:bg-white focus:outline-none"
+                  />
                 </div>
 
                 <div>
@@ -321,14 +415,38 @@ export default function LeadsCrmPipelinePage() {
                 <div className="flex flex-wrap items-center gap-3 pt-2">
                   <button
                     type="button"
+                    disabled={busyAction}
                     onClick={() => handleStageChange("pilot_approved")}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#F07928] text-white text-xs font-semibold hover:brightness-95 transition-all"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#F07928] text-white text-xs font-semibold hover:brightness-95 transition-all disabled:opacity-60"
                   >
                     <span className="material-symbols-outlined text-[16px]">
                       mark_email_read
                     </span>
-                    <span>Approve &amp; Issue Pilot Invite</span>
+                    <span>{busyAction ? "Working..." : "Approve & Issue Pilot Invite"}</span>
                   </button>
+                  {activeLead.stage === "pilot_approved" && !activeLead.provisionedOrgId && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={handleGenerateInvite}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-60"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">refresh</span>
+                        <span>{activeLead.invitationStatus === "active" ? "Regenerate Link" : "Generate Link"}</span>
+                      </button>
+                      {activeLead.invitationStatus === "active" && (
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={handleRevokeInvite}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 disabled:opacity-60"
+                        >
+                          <span>Revoke Invite</span>
+                        </button>
+                      )}
+                    </>
+                  )}
                   <Link
                     href={`/configurator/?lead=${encodeURIComponent(activeLead.id)}`}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-all"
@@ -338,18 +456,55 @@ export default function LeadsCrmPipelinePage() {
                     </span>
                     <span>Build Modular Quote</span>
                   </Link>
-                  {activeLead.inviteToken && (
-                    <Link
-                      href={`/pilot-invitation/?token=${encodeURIComponent(activeLead.inviteToken)}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-mono-tech font-semibold hover:bg-emerald-100 transition-colors"
-                    >
-                      <span>Invite: {activeLead.inviteToken}</span>
-                      <span className="material-symbols-outlined text-[14px]">
-                        open_in_new
-                      </span>
-                    </Link>
-                  )}
                 </div>
+
+                {(activeLead.inviteToken || activeLead.invitationStatus || activeLead.provisionedOrgId) && (
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-700">
+                        Pilot Invitation Status:{" "}
+                        <span className="uppercase font-mono-tech text-slate-900">
+                          {activeLead.invitationStatus || (activeLead.inviteToken ? "active" : "none")}
+                        </span>
+                      </span>
+                      {activeLead.invitationExpiresAt && (
+                        <span className="text-slate-500">
+                          Expires {new Date(activeLead.invitationExpiresAt).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    {activeLead.provisionedOrgId && (
+                      <div className="text-xs text-emerald-700 font-medium">
+                        Provisioned Organization:{" "}
+                        <Link
+                          href={`/tenants/detail/?id=${encodeURIComponent(activeLead.provisionedOrgId)}`}
+                          className="font-mono-tech underline"
+                        >
+                          {activeLead.provisionedOrgId}
+                        </Link>
+                      </div>
+                    )}
+                    {activeLead.inviteToken && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyInvite(activeLead.inviteToken!)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">content_copy</span>
+                          <span>Copy Setup Link</span>
+                        </button>
+                        <Link
+                          href={`/pilot-invitation/?token=${encodeURIComponent(activeLead.inviteToken)}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-mono-tech font-semibold hover:bg-emerald-100 transition-colors"
+                        >
+                          <span>Open Setup Page</span>
+                          <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </>
           ) : (
