@@ -59,7 +59,7 @@ export const PRICING_PLANS = [
     popular: CANONICAL_PLAN_PRICING.starter.popular,
     features: [
       { text: "1 POS Terminal license", included: true },
-      { text: "Core sub-second billing & Free Bill UPI QR", included: true },
+      { text: "Core counter billing & Free Bill UPI QR", included: true },
       { text: "Direct ESC/POS thermal printing (58/80mm)", included: true },
       { text: "Daily cash register & shift closures", included: true },
       { text: "Local SQLite offline data storage", included: true },
@@ -81,7 +81,7 @@ export const PRICING_PLANS = [
       { text: "Up to 3 POS & Waiter terminals", included: true },
       { text: "Kitchen Display System (KDS) & KOT routing", included: true },
       { text: "Customer QR Ordering & Customer-Facing Display", included: true },
-      { text: "Cloud HQ sync & automated backups", included: true },
+      { text: "Cloud HQ sync & configured backups", included: true },
       { text: "WhatsApp itemized digital receipts", included: true },
       { text: "Ingredient inventory & recipe costing", included: true },
       { text: "Table floorplan, reservations & advanced GST reports", included: true },
@@ -104,8 +104,8 @@ export const PRICING_PLANS = [
       { text: "AI Copilot & natural-language sales insights", included: true },
       { text: "Merchant / Gateway UPI & Loyalty Gift Cards", included: true },
       { text: "In-house delivery dispatch & rider COD tracking", included: true },
-      { text: "Offline Ed25519 asymmetric cryptographic license", included: true },
-      { text: "24/7 Priority support & dedicated deployment SLA", included: true },
+      { text: "Offline licensing option (release availability to be confirmed)", included: true },
+      { text: "Priority support (scope confirmed in the pilot agreement)", included: true },
     ],
     ctaText: CANONICAL_PLAN_PRICING.enterprise.ctaText,
   },
@@ -155,12 +155,12 @@ export const CORE_FEATURES = [
   },
   {
     id: "kds-kitchen",
-    badge: "Cloud-Synced KDS & Waiter",
+    badge: "Local Network KDS & Waiter",
     title: "Real-Time KDS & Waiter App",
     description:
       "Kitchen Display System and mobile/tablet Waiter workflows with station routing, course firing and SLA timers. Supported local-service deployments use the restaurant LAN; optional remote synchronisation requires Cloud configuration.",
     icon: "ChefHat",
-    highlights: ["Cloud real-time ticket sync", "Bar, Grill, Fryer & Main stations", "SLA elapsed countdown alerts"],
+    highlights: ["Local ticket workflow where LAN service is enabled", "Bar, Grill, Fryer & Main stations", "SLA elapsed countdown alerts"],
   },
   {
     id: "floor-qr",
@@ -220,23 +220,16 @@ export const CORE_FEATURES = [
 
 export const ARCHITECTURE_LAYERS = [
   {
-    level: "Optional Cloud Services",
-    port: "HTTPS / WSS (Internet required)",
-    tech: "Cloudflare Workers + D1 + configured storage providers",
-    description: "Optional connected services for account authentication, Cloud HQ, remote synchronization and configured off-site backups. Internet access and valid authorization are required.",
-    status: "Optional • configuration-dependent",
-  },
-  {
     level: "Desktop POS Local Data Layer",
-    port: "Local SQLite WAL (oiu.db • 99 migrations)",
-    tech: "Electron 45 + Node.js 22 + Transactional Outbox",
-    description: "Supported desktop builds use SQLite WAL for eligible local counter workflows. Cloud synchronization after reconnection depends on the deployed build and configuration.",
+    port: "Local SQLite WAL (oiu.db)",
+    tech: "Electron desktop application + SQLite",
+    description: "Supported desktop builds use local SQLite for eligible counter workflows. Cloud synchronization after reconnection depends on the deployed build and configuration.",
     status: "Local-first • build-dependent",
   },
   {
     level: "Android POS Local Data Layer",
-    port: "Android SQLite (order_it_up_android.db)",
-    tech: "Capacitor Android POS + Idempotent sync_outbox",
+    port: "Android SQLite + sync outbox",
+    tech: "Capacitor Android POS",
     description: "Supported Android builds use local SQLite and an outbox for eligible offline workflows. Cloud synchronization requires connectivity and correct account configuration.",
     status: "Local-first • build-dependent",
   },
@@ -246,6 +239,13 @@ export const ARCHITECTURE_LAYERS = [
     tech: "Local service endpoints + compatible printers",
     description: "KDS and waiter workflows communicate over the restaurant LAN where that deployment is enabled. Printer and cash-drawer support depends on exact model, interface and setup.",
     status: "Configuration & hardware dependent",
+  },
+  {
+    level: "Optional Cloud Services",
+    port: "HTTPS / WSS (Internet required)",
+    tech: "Cloudflare Workers + D1 + configured storage providers",
+    description: "Optional connected services support account authentication, Cloud HQ, remote synchronization and configured off-site backups. Internet access and valid authorization are required.",
+    status: "Optional • configuration-dependent",
   },
 ];
 
@@ -282,7 +282,7 @@ export const ROLE_PERSONAS = [
     id: "chef",
     title: "Kitchen Station Chef",
     subtitle: "Zero-Lag Order Preparation",
-    badge: "Cloud KDS Display",
+    badge: "Kitchen Display Workflow",
     icon: "ChefHat",
     responsibilities: [
       "Touch-friendly KDS view for kitchen ticket handling",

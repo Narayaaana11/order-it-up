@@ -48,10 +48,12 @@ for (const key of ["NEXT_PUBLIC_OIU_LEGAL_EMAIL", "NEXT_PUBLIC_OIU_SUPPORT_EMAIL
   }
 }
 
+const isCiBuild = ["1", "true"].includes((process.env.CI || "").toLowerCase());
+const isCloudflarePagesBuild = ["1", "true"].includes((process.env.CF_PAGES || "").toLowerCase());
 const localPreviewOverride =
   process.env.OIU_ALLOW_INCOMPLETE_LEGAL_CONFIG === "1" &&
-  process.env.CI !== "true" &&
-  process.env.CF_PAGES !== "1";
+  !isCiBuild &&
+  !isCloudflarePagesBuild;
 
 if (missing.length) {
   if (localPreviewOverride) {

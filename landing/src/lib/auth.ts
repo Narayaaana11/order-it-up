@@ -40,8 +40,12 @@ export function getCloudApiBase(): string {
  * shared devices, but is not a substitute for an HttpOnly-cookie session.
  */
 function clearLegacyPersistentAuth(): void {
-  for (const key of [AUTH_STORAGE_KEY, "token", "cloud_token", "user", "tenant", "orderitup_demo_auth_user"]) {
-    localStorage.removeItem(key);
+  try {
+    for (const key of [AUTH_STORAGE_KEY, "token", "cloud_token", "user", "tenant", "orderitup_demo_auth_user"]) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage may be unavailable in privacy-restricted browser contexts.
   }
 }
 
