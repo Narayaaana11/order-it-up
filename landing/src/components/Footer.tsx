@@ -5,8 +5,7 @@ import { getCloudPortalUrl } from "@/lib/urls";
 
 const PRODUCT_LINKS = [
   { label: "Cloud POS Terminal", href: getCloudPortalUrl("/auth/login/") },
-  { label: "Dashboard sandbox", href: "/dashboard" },
-  { label: "Platform admin", href: "/dashboard?perspective=founder" },
+  { label: "Cloud dashboard sign-in", href: "/dashboard" },
   { label: "Request pilot access", href: "/request-access" },
   { label: "Solutions", href: "/solutions/" },
   { label: "Guides & Checklists", href: "/guides/" },
@@ -59,9 +58,10 @@ export default function Footer() {
             </Link>
 
             <p className="mt-5 text-sm leading-7 text-neutral-400">
-              An offline-first restaurant operations platform designed to
-              support essential billing and service workflows when internet
-              connectivity is unreliable.
+              Local-first restaurant billing for supported builds, with
+              kitchen and waiter workflows that may use the restaurant LAN.
+              Optional Cloud HQ, sync and backup features require connectivity
+              and configuration.
             </p>
 
             <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-orange-500/30 bg-orange-500/10 px-3 py-1.5">

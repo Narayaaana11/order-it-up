@@ -6,7 +6,6 @@ import {
   Database,
   Wifi,
   WifiOff,
-  Printer,
   ShieldCheck,
   RefreshCw,
   Cpu,
@@ -23,7 +22,7 @@ import ShinyText from "@/components/reactbits/ShinyText";
 
 export default function OfflineArchitecture() {
   const [isSimulatedOffline, setIsSimulatedOffline] = useState(false);
-  const [pulseCount, setPulseCount] = useState(1482);
+  const [pulseCount, setPulseCount] = useState(0);
 
   const toggleSimulation = () => {
     setIsSimulatedOffline(!isSimulatedOffline);
@@ -44,17 +43,17 @@ export default function OfflineArchitecture() {
         <div className="text-center max-w-3xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold uppercase tracking-widest mb-4">
             <Zap className="w-3.5 h-3.5 text-emerald-600" />
-            <ShinyText text="Cloud-First + Auto-Offline Topology" speed={3.5} />
+            <ShinyText text="Local-First POS • Optional Cloud Services" speed={3.5} />
           </div>
           <h2 className="text-3xl sm:text-5xl font-extrabold text-slate-900 tracking-tight">
             <BlurText
-              text="Cloud-Connected by Default. Resilient When Offline."
+              text="Local-First POS. Optional Cloud When Connected."
               delay={40}
               className="justify-center"
             />
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed font-normal">
-            Everything connects directly through Cloud (no LAN or WAN setup required) with 28-day authenticated sessions. When internet drops on Desktop POS or Android POS, it automatically switches to local SQLite and auto-syncs end-to-end when connectivity returns.
+            Supported Desktop and Android POS builds use local SQLite for eligible counter workflows. KDS and waiter devices use the restaurant local network where that topology is enabled. Cloud HQ, remote sync and off-site backups are optional connected services that require internet access, authorization and configuration. Internet loss and local-network loss are separate failure scenarios.
           </p>
           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-6 text-amber-900">
             Interactive simulation only: this panel changes local demo state. It does not disconnect a real network, query an installed POS, read a live database or report live service health.
@@ -74,8 +73,8 @@ export default function OfflineArchitecture() {
                 <div className="flex items-start gap-4">
                   <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-110 transition-transform">
                     {index === 0 && <Database className="w-5 h-5 text-orange-600" />}
-                    {index === 1 && <Radio className="w-5 h-5 text-emerald-600" />}
-                    {index === 2 && <Printer className="w-5 h-5 text-sky-600" />}
+                    {index === 1 && <Database className="w-5 h-5 text-emerald-600" />}
+                    {index === 2 && <Radio className="w-5 h-5 text-sky-600" />}
                     {index === 3 && <Server className="w-5 h-5 text-purple-600" />}
                   </div>
                   <div>
@@ -148,7 +147,7 @@ export default function OfflineArchitecture() {
 
                   <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200">
                     <span className="text-slate-500 font-medium">Transaction performance</span>
-                    <span className="text-orange-600 font-semibold">&lt; 3.2 ms (Zero WAN wait)</span>
+                    <span className="text-orange-600 font-semibold">Local processing where supported</span>
                   </div>
 
                   <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200">

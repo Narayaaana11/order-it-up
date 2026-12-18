@@ -34,27 +34,41 @@ export function getCloudApiBase(): string {
   return CLOUD_API_BASE;
 }
 
+/**
+ * Remove credentials written by earlier versions to persistent localStorage.
+ * New sessions are tab-scoped in sessionStorage. This reduces persistence on
+ * shared devices, but is not a substitute for an HttpOnly-cookie session.
+ */
+function clearLegacyPersistentAuth(): void {
+  for (const key of [AUTH_STORAGE_KEY, "token", "cloud_token", "user", "tenant", "orderitup_demo_auth_user"]) {
+    localStorage.removeItem(key);
+  }
+}
+
 export function getStoredUser(): AuthUser | null {
   if (typeof window === "undefined") return null;
   try {
-    const legacyToken = localStorage.getItem("token") || localStorage.getItem("cloud_token");
-    if (legacyToken && (legacyToken.startsWith("demo_") || legacyToken.startsWith("demo-jwt"))) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("cloud_token");
-      localStorage.removeItem("user");
-      localStorage.removeItem("tenant");
-      localStorage.removeItem("orderitup_demo_auth_user");
-    }
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    const sessionRaw = sessionStorage.getItem(AUTH_STORAGE_KEY);
+    const legacyRaw = localStorage.getItem(AUTH_STORAGE_KEY);
+    const raw = sessionRaw || legacyRaw;
+
+    // Always remove persistent copies, including legacy token aliases.
+    clearLegacyPersistentAuth();
+
     if (raw) {
       const user = JSON.parse(raw) as AuthUser;
-      if (typeof user.token === "string" && user.token.length > 20) return user;
-      // Never trust or restore old synthetic/demo tokens.
-      setStoredUser(null);
+      if (typeof user.token === "string" && user.token.length > 20) {
+        sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+        return user;
+      }
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
     }
+
     const preview = sessionStorage.getItem(DEMO_PREVIEW_KEY);
     return preview ? JSON.parse(preview) as AuthUser : null;
   } catch {
+    clearLegacyPersistentAuth();
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
     return null;
   }
 }
@@ -67,10 +81,10 @@ export function setStoredUser(user: AuthUser | null): void {
         throw new Error("A valid cloud access token is required to create an authenticated session.");
       }
       sessionStorage.removeItem(DEMO_PREVIEW_KEY);
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-      localStorage.setItem("token", user.token);
-      localStorage.setItem("cloud_token", user.token);
-      localStorage.setItem("user", JSON.stringify({
+      sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+      sessionStorage.setItem("token", user.token);
+      sessionStorage.setItem("cloud_token", user.token);
+      sessionStorage.setItem("user", JSON.stringify({
         id: user.id,
         name: user.name,
         email: user.email,
@@ -79,7 +93,7 @@ export function setStoredUser(user: AuthUser | null): void {
         organization_id: user.organizationId,
         organization_name: user.organizationName,
       }));
-      localStorage.setItem("tenant", JSON.stringify({
+      sessionStorage.setItem("tenant", JSON.stringify({
         id: user.organizationId,
         business_name: user.organizationName,
         name: user.organizationName,
@@ -90,15 +104,15 @@ export function setStoredUser(user: AuthUser | null): void {
         timezone: "Asia/Kolkata",
         role: user.role,
       }));
+      clearLegacyPersistentAuth();
     } else {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
-      localStorage.removeItem("token");
-      localStorage.removeItem("cloud_token");
-      localStorage.removeItem("user");
-      localStorage.removeItem("tenant");
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
+      sessionStorage.removeItem("token");
+      sessionStorage.removeItem("cloud_token");
+      sessionStorage.removeItem("user");
+      sessionStorage.removeItem("tenant");
       sessionStorage.removeItem(DEMO_PREVIEW_KEY);
-      // Remove credentials created by earlier demo builds.
-      localStorage.removeItem("orderitup_demo_auth_user");
+      clearLegacyPersistentAuth();
     }
     window.dispatchEvent(new Event("orderitup_auth_change"));
   } catch (error) {
@@ -110,11 +124,12 @@ export function setStoredUser(user: AuthUser | null): void {
 export function setDemoPreviewUser(user: AuthUser | null): void {
   if (typeof window === "undefined") return;
   if (user) {
-    localStorage.removeItem(AUTH_STORAGE_KEY);
-    localStorage.removeItem("token");
-    localStorage.removeItem("cloud_token");
-    localStorage.removeItem("user");
-    localStorage.removeItem("tenant");
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    sessionStorage.removeItem("token");
+    sessionStorage.removeItem("cloud_token");
+    sessionStorage.removeItem("user");
+    sessionStorage.removeItem("tenant");
+    clearLegacyPersistentAuth();
     sessionStorage.setItem(DEMO_PREVIEW_KEY, JSON.stringify(user));
   } else {
     sessionStorage.removeItem(DEMO_PREVIEW_KEY);

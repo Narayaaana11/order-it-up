@@ -9,9 +9,6 @@ import {
   Printer,
   Sparkles,
   Receipt,
-  Download,
-  Smartphone,
-  Monitor,
 } from "lucide-react";
 import { HARDWARE_SPECS } from "@/lib/constants";
 import Squares from "@/components/reactbits/Squares";
@@ -62,45 +59,13 @@ export default function CtaSection() {
             Order It Up is currently being evaluated with pilot users. Contact the pilot team to discuss your restaurant workflows, supported setup and the features available in the current build.
           </p>
 
-          {/* Download releases, pilot enquiry, and sample receipt preview */}
+          {/* Public pilot access and illustrative receipt preview */}
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-            <a
-              href="https://github.com/Narayaaana11/order-it-up/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-16 items-center justify-center gap-3 rounded-xl bg-slate-900 px-7 text-sm font-bold text-white shadow-xl shadow-slate-900/15 transition-all hover:bg-slate-800 active:scale-[0.98]"
-            >
-              <Monitor className="w-5 h-5 text-orange-400" />
-              <div className="text-left">
-                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-semibold">
-                  Windows x64 • v1.0.0
-                </div>
-                <div className="text-sm font-extrabold flex items-center gap-1.5">
-                  Download Desktop POS <Download className="w-3.5 h-3.5" />
-                </div>
-              </div>
-            </a>
-            <a
-              href="https://github.com/Narayaaana11/order-it-up/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-16 items-center justify-center gap-3 rounded-xl bg-slate-900 px-7 text-sm font-bold text-white shadow-xl shadow-slate-900/15 transition-all hover:bg-slate-800 active:scale-[0.98]"
-            >
-              <Smartphone className="w-5 h-5 text-orange-400" />
-              <div className="text-left">
-                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-semibold">
-                  Android Tablet • v1.0.0
-                </div>
-                <div className="text-sm font-extrabold flex items-center gap-1.5">
-                  Download Tablet APK <Download className="w-3.5 h-3.5" />
-                </div>
-              </div>
-            </a>
             <Link
               href="/request-access"
               className="inline-flex h-16 items-center justify-center rounded-xl bg-[#F07928] px-8 text-sm font-bold text-white shadow-xl shadow-orange-500/25 transition-all hover:bg-[#EA580C] active:scale-[0.98]"
             >
-              Request Cloud Access
+              Request Pilot Access
             </Link>
             <Magnet padding={35} magnetStrength={3}>
               <button
@@ -111,7 +76,7 @@ export default function CtaSection() {
                 <Receipt className="w-5 h-5 text-orange-600" />
                 <div className="text-left">
                   <div className="text-[10px] uppercase tracking-wider text-orange-600 font-semibold">
-                    Thermal Output
+                    Illustrative Thermal Output
                   </div>
                   <div className="text-sm font-extrabold">80mm Bill Template</div>
                 </div>
@@ -123,11 +88,11 @@ export default function CtaSection() {
             href="/dashboard"
             className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-slate-700 underline decoration-slate-300 underline-offset-4 transition-colors hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
           >
-            Explore the interactive dashboard sandbox
+            Sign in to the Cloud Dashboard
           </Link>
 
           <p className="mt-4 text-xs text-slate-500">
-            Desktop &amp; Android installers are published on GitHub Releases. Cloud tenant onboarding is provisioned via pilot access.
+            Installers are not currently published as self-service downloads. Approved pilot participants receive platform-specific setup instructions after the build and hardware compatibility are confirmed.
           </p>
 
           {/* Reassurance Checklist */}

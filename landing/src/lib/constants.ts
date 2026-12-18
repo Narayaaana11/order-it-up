@@ -113,24 +113,24 @@ export const PRICING_PLANS = [
 
 export const TRUST_METRICS = [
   {
-    value: "Cloud-First",
-    label: "Web, Desktop & Android/iOS",
-    subtext: "Everything connects through Cloud (broadband or mobile hotspot) with zero LAN or WAN setup.",
+    value: "Local-first",
+    label: "Desktop & Android POS",
+    subtext: "Supported builds use a local SQLite data layer for eligible counter workflows; exact offline scope varies by build.",
   },
   {
-    value: "Auto-Offline",
-    label: "End-to-end SQLite fallback",
-    subtext: "When internet drops, Desktop POS & Android POS auto-switch to local SQLite and auto-sync on reconnect.",
+    value: "Local network",
+    label: "KDS & waiter workflows",
+    subtext: "Kitchen and waiter devices use the restaurant LAN where the local service topology is enabled.",
   },
   {
-    value: "28-Day Auth",
-    label: "Cloud-verified sessions",
-    subtext: "Internet-authenticated login valid for up to 28 days with automatic logout and re-verification.",
+    value: "Optional Cloud",
+    label: "HQ, sync & backups",
+    subtext: "Connected features require internet access, account authorization and deployment configuration.",
   },
   {
     value: "16 Modules",
-    label: "Modular add-on catalog",
-    subtext: "Start with Core POS + Free Bill UPI QR, then enable only the modules your restaurant needs.",
+    label: "Pilot add-on catalogue",
+    subtext: "Entitlements and availability are confirmed for each pilot build and account; catalogue listing is not an availability guarantee.",
   },
 ];
 
@@ -138,7 +138,7 @@ export const CORE_FEATURES = [
   {
     id: "pos-billing",
     badge: "Core POS • Free UPI QR",
-    title: "Sub-Second Billing & Free Bill UPI QR",
+    title: "Fast Counter Billing & Free Bill UPI QR",
     description:
       "Engineered for high-volume counter queues. Barcode scanner support, fractional weighing scales, held orders, refunds, and built-in Free Bill static/VPA UPI QR with manual cashier verify.",
     icon: "ShoppingCart",
@@ -158,7 +158,7 @@ export const CORE_FEATURES = [
     badge: "Cloud-Synced KDS & Waiter",
     title: "Real-Time KDS & Waiter App",
     description:
-      "Kitchen Display System and mobile/tablet Waiter App synced through Cloud with station routing, course firing, and SLA timers—no LAN or WAN setup required.",
+      "Kitchen Display System and mobile/tablet Waiter workflows with station routing, course firing and SLA timers. Supported local-service deployments use the restaurant LAN; optional remote synchronisation requires Cloud configuration.",
     icon: "ChefHat",
     highlights: ["Cloud real-time ticket sync", "Bar, Grill, Fryer & Main stations", "SLA elapsed countdown alerts"],
   },
@@ -220,32 +220,32 @@ export const CORE_FEATURES = [
 
 export const ARCHITECTURE_LAYERS = [
   {
-    level: "Cloud Edge & Sync Engine",
-    port: "HTTPS / WSS (Broadband or Mobile Data)",
-    tech: "Cloudflare Workers + D1 + Durable Objects",
-    description: "Primary cloud backend connecting Web, Desktop POS, Android POS, and Mobile with 28-day authenticated sessions and zero LAN/WAN wiring.",
-    status: "Cloud-connected primary",
+    level: "Optional Cloud Services",
+    port: "HTTPS / WSS (Internet required)",
+    tech: "Cloudflare Workers + D1 + configured storage providers",
+    description: "Optional connected services for account authentication, Cloud HQ, remote synchronization and configured off-site backups. Internet access and valid authorization are required.",
+    status: "Optional • configuration-dependent",
   },
   {
-    level: "Desktop POS Auto-Offline Layer",
+    level: "Desktop POS Local Data Layer",
     port: "Local SQLite WAL (oiu.db • 99 migrations)",
     tech: "Electron 45 + Node.js 22 + Transactional Outbox",
-    description: "When internet drops, Desktop POS automatically switches to offline mode, saves every bill locally, and auto-syncs when reconnected.",
-    status: "Auto-offline + auto-sync",
+    description: "Supported desktop builds use SQLite WAL for eligible local counter workflows. Cloud synchronization after reconnection depends on the deployed build and configuration.",
+    status: "Local-first • build-dependent",
   },
   {
-    level: "Android POS Auto-Offline Layer",
+    level: "Android POS Local Data Layer",
     port: "Android SQLite (order_it_up_android.db)",
     tech: "Capacitor Android POS + Idempotent sync_outbox",
-    description: "Android POS connects directly to Cloud (even over mobile hotspot) and auto-switches to local SQLite outbox during outages.",
-    status: "Auto-offline + auto-sync",
+    description: "Supported Android builds use local SQLite and an outbox for eligible offline workflows. Cloud synchronization requires connectivity and correct account configuration.",
+    status: "Local-first • build-dependent",
   },
   {
-    level: "Hardware & Off-Site Backups",
-    port: "USB / Bluetooth / TCP + Cloud Backups",
-    tech: "ESC/POS Thermal Printers + S3 / Google Drive / MongoDB",
-    description: "Direct receipt & 24V cash drawer support alongside automated S3, Google Drive, and MongoDB backups.",
-    status: "Peripheral & backup ready",
+    level: "Local Network & Peripherals",
+    port: "LAN • KDS :3002 • Waiter :3003 • ESC/POS",
+    tech: "Local service endpoints + compatible printers",
+    description: "KDS and waiter workflows communicate over the restaurant LAN where that deployment is enabled. Printer and cash-drawer support depends on exact model, interface and setup.",
+    status: "Configuration & hardware dependent",
   },
 ];
 
@@ -417,8 +417,8 @@ export const HARDWARE_SPECS = [
   },
   {
     category: "Operating Systems",
-    supported: "Web, Windows, macOS, Linux Desktop + Android POS & iOS/Android",
-    connectivity: "Cloud-connected primary (broadband or mobile hotspot) with auto-offline SQLite on Desktop & Android POS",
+    supported: "Windows, macOS and Linux Desktop + Android POS (supported builds)",
+    connectivity: "Local SQLite for supported POS workflows; optional Cloud services require internet connectivity",
     runtime: "Bundled Electron 45 + SQLite WAL on Desktop; Capacitor SQLite outbox on Android POS",
   },
 ];

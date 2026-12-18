@@ -9,47 +9,47 @@ export const FAQ_ITEMS = [
   {
     question: "What is Order It Up?",
     answer:
-      "Order It Up is a Cloud-connected restaurant operations platform across Web, Desktop POS (Windows/macOS/Linux), Android POS, and iOS/Android—combining POS billing, Kitchen Display System, Waiter App, thermal receipt printing, table & QR ordering, inventory, and Cloudflare D1 sync with zero LAN or WAN setup.",
+      "Order It Up is an early-access restaurant POS and operations product for restaurants, cafes and quick-service counters in India. Supported Desktop and Android POS builds use local SQLite for eligible counter workflows. Kitchen Display and waiter workflows use the restaurant local network where that deployment is enabled. Optional Cloud HQ, remote synchronization and off-site backups require internet connectivity, authorization and configuration. Feature availability varies by build.",
   },
   {
     question: "Does it need internet, and what happens if internet goes down?",
     answer:
-      "Initial sign-in uses Cloud authentication (works over broadband or mobile hotspot) with a maximum 28-day session before auto-logout. Once signed in, if internet drops on Desktop POS or Android POS, the app automatically switches to offline mode, saves all orders, bills, payments, and inventory locally in SQLite end-to-end, and auto-syncs to Cloud as soon as internet reconnects.",
+      "Account sign-in and connected Cloud features require internet access. Supported Desktop and Android POS builds can continue eligible local counter workflows using SQLite during an internet outage. Reconnection and sync behaviour depend on the installed build and configuration. A local Wi-Fi or LAN outage is different from an internet outage and may interrupt communication between POS, kitchen and waiter devices. Test both scenarios with sample data before live use.",
   },
   {
     question: "How much does Order It Up cost, and can I add individual features?",
     answer:
-      "Plans start with Starter at ₹499/month (₹4,990/year), Professional at ₹1,499/month (₹14,990/year), and Enterprise at ₹3,999/month (₹39,990/year) with 2 months free on annual billing and a 14-day free trial. You can also add individual modules from the 16-feature catalog (such as extra terminals at ₹199/mo, AI Copilot, or Swiggy/Zomato aggregators) via custom bundles.",
+      "The website lists indicative planning prices: Starter ₹499/month or ₹4,990/year, Professional ₹1,499/month or ₹14,990/year, and Enterprise ₹3,999/month or ₹39,990/year. The current product is an invitation-based early-access pilot; these listings are not a live checkout or automatic free-trial offer. Final price, taxes, entitlements, onboarding and available modules are confirmed during pilot discussions.",
   },
   {
     question: "What is the difference between Free Bill UPI QR and Merchant Gateway UPI?",
     answer:
-      "Every plan (including Starter) includes Free Bill UPI QR, which renders a static/VPA QR code on the bill or customer display for manual cashier verification at zero gateway fee. Merchant / Gateway UPI is an optional add-on (included in Enterprise) for automated Razorpay/gateway webhooks and soundbox reconciliation.",
+      "Free Bill UPI QR refers to a static or VPA QR display with manual cashier verification; it does not itself verify payment settlement. Merchant or gateway UPI describes an optional provider integration for automated payment verification. Availability depends on the pilot build, provider configuration and approval. Always confirm receipt of funds with the payment provider or bank.",
   },
   {
     question: "Does Order It Up support Customer QR Ordering and Android POS?",
     answer:
-      "Yes. Professional and Enterprise plans include self-service table QR ordering (with live Cloud order import) and a Customer-Facing Display, alongside our dedicated Android POS app with automatic offline SQLite outbox sync.",
+      "Customer QR ordering and Android POS are part of the product capability catalogue. Their availability, supported devices and plan entitlements depend on the pilot build and deployment. Request pilot access to confirm the exact workflow before relying on it.",
   },
   {
-    question: "How does offline commercial licensing work for air-gapped restaurants?",
+    question: "Does Order It Up support air-gapped or offline commercial licensing?",
     answer:
-      "Order It Up supports cryptographic Ed25519 offline license tokens (OIU2.*) so high-security or air-gapped outlets can activate terminals and entitlements locally without connecting to external license servers.",
+      "The repository contains Ed25519-based offline license-verification components, but that does not guarantee that an air-gapped activation workflow is enabled in every customer release. Ask the pilot team to confirm the exact release, supported limits and activation procedure before planning an offline deployment.",
   },
   {
-    question: "How are my restaurant data and backups handled?",
+    question: "How are restaurant data and backups handled?",
     answer:
-      "Your operational data lives locally in SQLite WAL with automatic pre-migration backups. When configured, you can also enable real-time Cloudflare D1 sync and automated backups to Amazon S3, Google Drive, or MongoDB.",
+      "Supported local POS builds use SQLite for local operational data. Optional Cloud synchronization and external backup destinations depend on deployment configuration and enabled features. Backup retention, destination, restore procedures and data-processing arrangements must be confirmed for the specific pilot setup. Keep an independent backup and test restoration before using the system for live operations.",
   },
   {
-    question: "Which thermal printers and OS platforms are supported?",
+    question: "Which thermal printers and operating systems are supported?",
     answer:
-      "Order It Up targets ESC/POS 58mm and 80mm thermal printers over USB, Ethernet LAN, Bluetooth, and Windows Spooler, plus 24V cash drawers, barcode scanners, and weighing scales. Desktop builds target Windows, macOS, and Linux, with Android mobile and tablet companions. Confirm exact hardware compatibility during pilot onboarding.",
+      "The pilot targets compatible ESC/POS 58mm and 80mm printers over supported USB, Ethernet and Bluetooth connections, plus compatible cash drawers, barcode scanners and weighing scales. Desktop builds target Windows, macOS and Linux, with Android POS in supported builds. Exact compatibility depends on model, firmware, driver, operating-system version and setup; confirm your hardware during onboarding.",
   },
   {
     question: "Is Order It Up GST compliant?",
     answer:
-      "The platform includes configurable tax packs for India GST and 14+ other countries, along with Z-reports, Tally XML, and SAF-T exports. These tools do not certify statutory compliance—always validate tax rules and sample outputs with your accountant.",
+      "Order It Up includes configurable GST and other tax/reporting tools, along with operational reports and accounting exports in supported builds. These tools do not certify statutory compliance or replace an accountant. The restaurant must verify registration, classifications, rates, invoice fields and filings against current rules and professional advice.",
   },
 ] as const;
 
@@ -68,7 +68,7 @@ export function getOrganizationSchema() {
     },
     description:
       "Order It Up develops an early-access offline-first restaurant POS, kitchen display, thermal printing, and cloud operations product for restaurants, cafes, and QSRs in India.",
-    email: legalConfig.supportEmail,
+    ...(legalConfig.supportEmail ? { email: legalConfig.supportEmail } : {}),
     areaServed: {
       "@type": "Country",
       name: "India",
@@ -79,15 +79,19 @@ export function getOrganizationSchema() {
       "Kitchen Display Systems",
       "ESC/POS thermal printing",
     ],
-    contactPoint: [
-      {
-        "@type": "ContactPoint",
-        contactType: "customer support",
-        email: legalConfig.supportEmail,
-        availableLanguage: ["English"],
-        areaServed: "IN",
-      },
-    ],
+    ...(legalConfig.supportEmail
+      ? {
+          contactPoint: [
+            {
+              "@type": "ContactPoint",
+              contactType: "customer support",
+              email: legalConfig.supportEmail,
+              availableLanguage: ["English"],
+              areaServed: "IN",
+            },
+          ],
+        }
+      : {}),
     sameAs: [GITHUB_REPO_URL],
   };
 }
@@ -125,7 +129,7 @@ export function getSoftwareApplicationSchema() {
     offers: PRICING_PLANS.map((plan) => ({
       "@type": "Offer",
       name: `${plan.name} plan`,
-      description: plan.description,
+      description: `${plan.description} Indicative pilot pricing only; confirm availability, taxes, onboarding and final terms with the pilot team.`,
       price: plan.monthlyPrice,
       priceCurrency: "INR",
       availability: "https://schema.org/LimitedAvailability",
