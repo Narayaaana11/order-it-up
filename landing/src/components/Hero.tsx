@@ -28,11 +28,11 @@ import { triggerOpenBillModal } from "@/lib/modalEvents";
 
 export default function Hero() {
   const rotatingHighlights = [
-    "Cloud-connected POS",
-    "Auto-offline SQLite fallback",
-    "Auto-sync on reconnect",
-    "Web, Desktop & Android POS",
-    "Free Bill UPI QR & Thermal Print",
+    "Local-first counter billing",
+    "Local SQLite in supported POS builds",
+    "Local-network KDS & waiter workflows",
+    "Optional Cloud HQ and sync",
+    "Compatible ESC/POS printing",
   ];
 
   return (

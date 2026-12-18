@@ -32,19 +32,19 @@ export default function PricingSection() {
         <div className="text-center max-w-3xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-orange-700 text-xs font-bold uppercase tracking-widest mb-4">
             <Sparkles className="w-3.5 h-3.5 text-orange-600" />
-            <ShinyText text="Transparent SaaS & Commercial Plans" speed={4} />
+            <ShinyText text="Indicative Pricing • Pilot Access" speed={4} />
           </div>
 
           <h2 className="text-3xl sm:text-5xl font-extrabold text-slate-900 tracking-tight">
             <BlurText
-              text="Simple, Predictable Restaurant Pricing"
+              text="Indicative Plans for Restaurant Pilots"
               delay={40}
               className="justify-center"
             />
           </h2>
 
           <p className="mt-4 text-base sm:text-lg text-slate-600 font-normal leading-relaxed">
-            No hidden transaction fees or surprise lock-ins. All plans include full offline-first resilience so your restaurant keeps serving even when the internet goes down.
+            The amounts below are indicative plan prices for planning discussions, not an active checkout offer. Order It Up access is currently reviewed and provisioned through the early-access pilot. Final feature availability, setup, taxes and commercial terms are confirmed during onboarding.
           </p>
 
           {/* Billing Cycle Switcher */}
@@ -71,7 +71,7 @@ export default function PricingSection() {
             >
               Annual Billing
               <span className="px-2 py-0.5 text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-full tracking-wide">
-                SAVE 17%
+                2 MONTHS FREE
               </span>
             </button>
           </div>
@@ -158,7 +158,7 @@ export default function PricingSection() {
                         : "bg-slate-900 hover:bg-slate-800 text-white"
                     }`}
                   >
-                    <span>{plan.ctaText}</span>
+                    <span>Request pilot access</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -178,7 +178,7 @@ export default function PricingSection() {
                 Need only specific add-ons on Starter or Pro?
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                Start with Core POS (₹499/mo) and add individual modules anytime. Annual billing includes 2 months free.
+                Indicative add-on prices are shown for planning. Availability and final quotes depend on the pilot build, entitlements and onboarding review. Annual figures are calculated on 10 monthly payments.
               </p>
             </div>
             <Link
@@ -227,13 +227,13 @@ export default function PricingSection() {
             <div className="max-w-2xl">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-orange-400 text-xs font-bold uppercase tracking-wider mb-3">
                 <KeyRound className="w-3.5 h-3.5" />
-                Air-Gapped & Offline Commercial Licensing
+                Advanced Offline Licensing (Build Confirmation Required)
               </div>
               <h3 className="text-xl sm:text-2xl font-extrabold text-white">
                 Operating high-security or air-gapped restaurants?
               </h3>
               <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed font-normal">
-                Order It Up features cryptographic asymmetric <strong>Ed25519</strong> digital license tokens (<code className="text-orange-300 font-mono text-xs">OIU2.*</code>). Activate unlimited terminals locally without connecting to the public internet or external cloud services.
+                Offline license-verification components are present in the codebase, but availability and activation limits depend on the exact release and license configuration. Contact the pilot team to confirm whether this workflow is enabled for your deployment.
               </p>
             </div>
 
@@ -243,7 +243,7 @@ export default function PricingSection() {
                 className="px-6 py-3 rounded-2xl bg-white text-slate-900 font-bold text-xs sm:text-sm hover:bg-slate-100 transition-all flex items-center justify-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                Request Air-Gapped Key
+                Ask About Offline Licensing
               </Link>
             </div>
           </div>
