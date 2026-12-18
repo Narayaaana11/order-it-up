@@ -14,10 +14,19 @@ import { deductIngredientsForOrderItems } from '../services/inventory-engine';
 import { notifyKdsUpdate } from '../services/kds';
 import { asyncHandler } from '../middleware/async-handler';
 import { requireRole } from '../middleware/security';
+import { requireEntitlement } from '../middleware/entitlements';
 import { ROLE_ACCESS } from '../../shared/role-permissions';
 import { reconcileUpiPayment } from '../services/upi';
 
 const router = Router();
+
+// Gate aggregator endpoints under onlineAggregators and gateway UPI webhook under merchantUpi
+router.use('/aggregators', requireEntitlement('onlineAggregators'));
+router.use('/webhooks/swiggy', requireEntitlement('onlineAggregators'));
+router.use('/webhooks/zomato', requireEntitlement('onlineAggregators'));
+router.use('/webhooks/:platform/rider', requireEntitlement('onlineAggregators'));
+router.use('/webhooks/:platform/cancel', requireEntitlement('onlineAggregators'));
+router.use('/webhooks/upi', requireEntitlement('merchantUpi'));
 
 type AggregatorPlatform = 'swiggy' | 'zomato';
 

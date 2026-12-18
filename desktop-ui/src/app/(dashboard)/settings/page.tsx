@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/store/auth';
+import { invalidateAppBootstrapCache } from '@/store/app-bootstrap';
 import { usePosSettingsStore, type PaperSize, type BillTemplate } from '@/store/pos-settings';
 import { useThemeMode, type ThemeMode } from '@/store/theme';
 import { LANGUAGES, type Language } from '@/lib/i18n';
@@ -1573,6 +1574,9 @@ export default function SettingsPage() {
         numberDigits: d.number_digits === 'latin' ? 'latin' : 'locale',
         calendar: d.calendar === 'persian' ? 'persian' : d.calendar === 'gregorian' ? 'gregorian' : 'locale',
       };
+      if (loaded.businessName && loaded.businessName !== useAuthStore.getState().currentTenant?.business_name) {
+        updateCurrentTenant({ business_name: loaded.businessName, name: loaded.businessName });
+      }
       setSavedBusiness(loaded);
       setForm(loaded);
       setTaxIdFormat(d.tax_id_format || null);
@@ -1749,6 +1753,9 @@ export default function SettingsPage() {
           numberDigits: d.number_digits === 'latin' ? 'latin' : 'locale',
           calendar: d.calendar === 'persian' ? 'persian' : d.calendar === 'gregorian' ? 'gregorian' : 'locale',
         };
+        if (loadedBiz.businessName && loadedBiz.businessName !== useAuthStore.getState().currentTenant?.business_name) {
+          updateCurrentTenant({ business_name: loadedBiz.businessName, name: loadedBiz.businessName });
+        }
         setSavedBusiness(loadedBiz);
         setForm(loadedBiz);
         setTaxIdFormat(d.tax_id_format || null);
@@ -2129,6 +2136,9 @@ export default function SettingsPage() {
         numberDigits: d.number_digits === 'latin' ? 'latin' : 'locale',
         calendar: d.calendar === 'persian' ? 'persian' : d.calendar === 'gregorian' ? 'gregorian' : 'locale',
       };
+      if (loaded.businessName && loaded.businessName !== useAuthStore.getState().currentTenant?.business_name) {
+        updateCurrentTenant({ business_name: loaded.businessName, name: loaded.businessName });
+      }
       setSavedBusiness(loaded);
       setForm(loaded);
       setTaxIdFormat(d.tax_id_format || null);
@@ -2528,6 +2538,7 @@ export default function SettingsPage() {
       posSettings.setBillingType(form.billingType);
       posSettings.setTablesRequired(form.tablesRequired);
       updateCurrentTenant({ business_name: form.businessName, name: form.businessName, currency: form.currency, timezone: form.timezone, country: form.countryCode, currency_display: form.currencyDisplay, number_digits: form.numberDigits, calendar: form.calendar });
+      invalidateAppBootstrapCache();
       if (!silent) toast.success(t('storeSaved'));
     } catch (err: unknown) {
       const responseData = (err as { response?: { data?: unknown } }).response?.data;

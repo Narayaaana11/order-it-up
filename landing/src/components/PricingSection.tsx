@@ -13,6 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { PRICING_PLANS } from "@/lib/constants";
+import { FEATURE_CATALOG, ANNUAL_BILLING_MONTHS } from "@/lib/feature-catalog";
 import BlurText from "@/components/reactbits/BlurText";
 import ShinyText from "@/components/reactbits/ShinyText";
 import { triggerOpenAuthModal } from "@/lib/modalEvents";
@@ -169,6 +170,58 @@ export default function PricingSection() {
               </div>
             );
           })}
+        </div>
+
+        {/* Modular Add-Ons Strip */}
+        <div className="mt-14 rounded-3xl border border-slate-200 bg-slate-50/70 p-7 sm:p-9">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+            <div>
+              <span className="text-[11px] font-bold text-orange-600 uppercase tracking-wider">
+                Flexible A-La-Carte Modules
+              </span>
+              <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
+                Need only specific add-ons on Starter or Pro?
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                Start with Core POS (₹499/mo) and add individual modules anytime. Annual billing includes 2 months free.
+              </p>
+            </div>
+            <Link
+              href="/request-access?plan=custom"
+              className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-900 hover:border-orange-300 hover:text-orange-700 transition-colors"
+            >
+              Request Custom Bundle
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {FEATURE_CATALOG.map((item) => {
+              const displayPrice =
+                billingCycle === "yearly"
+                  ? Math.round((item.monthlyPriceMinor * ANNUAL_BILLING_MONTHS) / 100)
+                  : Math.round(item.monthlyPriceMinor / 100);
+              return (
+                <div
+                  key={item.key}
+                  className="rounded-2xl bg-white border border-slate-200/80 p-4 flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{item.name}</div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
+                  <div className="text-xs font-extrabold text-orange-600 pt-1">
+                    +₹{displayPrice.toLocaleString("en-IN")}
+                    <span className="text-slate-400 font-medium">
+                      /{billingCycle === "yearly" ? "yr" : "mo"}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* Offline Commercial License Key Banner */}

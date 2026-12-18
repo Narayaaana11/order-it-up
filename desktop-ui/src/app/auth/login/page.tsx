@@ -15,7 +15,6 @@ import toast from 'react-hot-toast';
 import { Eye, EyeOff } from 'lucide-react';
 import { ROLE_LABEL_KEYS } from '@/lib/i18n-enums';
 import { isElectronEnvironment } from '@/lib/api';
-import QuickLoginPanel, { type QuickLoginUser } from '@/components/auth/QuickLoginPanel';
 
 // Backend enum -> leaf key maps for the tenant picker.
 type BusinessTypeKey = keyof AppConfig['Messages']['businessType'];
@@ -27,7 +26,7 @@ const BUSINESS_TYPE_LEAF_KEYS: Record<string, BusinessTypeKey> = {
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login, quickLogin, selectTenant, user, tenants, currentTenant, loadFromStorage } = useAuthStore();
+  const { login, selectTenant, user, tenants, currentTenant, loadFromStorage } = useAuthStore();
   const t = useTranslations('auth');
   const tStaff = useTranslations('staff');
   const tBusinessType = useTranslations('businessType');
@@ -39,8 +38,6 @@ function LoginContent() {
   const [dbError, setDbError] = useState<string | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [quickUsers, setQuickUsers] = useState<QuickLoginUser[]>([]);
-  const [quickLoadingUserId, setQuickLoadingUserId] = useState<string | null>(null);
 
   const triggerDesktopDownload = () => {
     toast.error('Desktop installer downloads are temporarily unavailable. Please contact Order It Up support.');
@@ -54,15 +51,6 @@ function LoginContent() {
       .then((data) => {
         if (data && data.status !== 'ok') {
           setDbError(data.db || t('dbErrorPrefix'));
-        }
-      })
-      .catch(() => {});
-
-    fetch('/api/auth/quick-users')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.users)) {
-          setQuickUsers(data.users);
         }
       })
       .catch(() => {});
@@ -130,25 +118,6 @@ function LoginContent() {
     }
   };
 
-  const handleQuickLogin = async (userId: string) => {
-    setLoading(true);
-    setQuickLoadingUserId(userId);
-    setLoginError(null);
-    try {
-      await quickLogin(userId);
-      toast.success(t('signInSuccess'));
-    } catch (err: unknown) {
-      if (err instanceof StorageUnavailableError) {
-        setLoginError(t('storageUnavailable'));
-      } else {
-        setLoginError(t('loginFailed'));
-      }
-    } finally {
-      setLoading(false);
-      setQuickLoadingUserId(null);
-    }
-  };
-
   const shouldShowTenantSelect = !!(user && (tenants.length > 1 || searchParams.get('select_tenant') === 'true'));
 
   if (shouldShowTenantSelect) {
@@ -186,11 +155,9 @@ function LoginContent() {
     );
   }
 
-  const hasQuickUsers = quickUsers.length > 0;
-
   return (
     <div className="min-h-screen min-h-dvh flex flex-col items-center justify-center bg-background px-4 pt-[max(3.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
-      <div className={`w-full mx-auto ${hasQuickUsers ? 'max-w-5xl' : 'max-w-md'}`}>
+      <div className="w-full mx-auto max-w-md">
         <div className="text-center mb-6">
           <img
             src="/logo.png"
@@ -209,8 +176,7 @@ function LoginContent() {
           </div>
         )}
 
-        <div className={hasQuickUsers ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start' : ''}>
-          <Card className={`shadow-sm border-border/80 ${hasQuickUsers ? 'lg:col-span-5' : ''}`}>
+        <Card className="shadow-sm border-border/80">
           <CardContent className="pt-6">
             <form onSubmit={handleLogin} className="space-y-4">
 
@@ -290,18 +256,6 @@ function LoginContent() {
             </form>
           </CardContent>
         </Card>
-
-          {hasQuickUsers && (
-            <div className="lg:col-span-7">
-              <QuickLoginPanel
-                users={quickUsers}
-                loadingUserId={quickLoadingUserId}
-                disabled={loading}
-                onQuickLogin={handleQuickLogin}
-              />
-            </div>
-          )}
-        </div>
 
         <p className="text-center text-[11px] text-muted-foreground/80 mt-6 tracking-wide">
           Order It Up POS &bull; Developed by <span className="font-semibold text-foreground">IndentDev</span>

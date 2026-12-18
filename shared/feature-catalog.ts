@@ -244,6 +244,8 @@ export const LEGACY_PLAN_ENTITLEMENTS: Record<'starter' | 'pro' | 'enterprise', 
     multiTerminal: true,
     kdsStations: true,
     waiterApp: true,
+    qrOrdering: true,
+    customerDisplay: true,
     tablesReservations: true,
     cloudSync: true,
     whatsappReceipts: true,
@@ -251,6 +253,60 @@ export const LEGACY_PLAN_ENTITLEMENTS: Record<'starter' | 'pro' | 'enterprise', 
     inventoryTracking: true,
   },
   enterprise: { ...FULL_ENTITLEMENTS },
+};
+
+export type PlanCode = 'starter' | 'pro' | 'enterprise';
+
+export interface CanonicalPlanDefinition {
+  id: PlanCode;
+  name: string;
+  badge: string;
+  description: string;
+  monthlyMinor: number;
+  yearlyMinor: number;
+  monthly: number;
+  yearly: number;
+  popular: boolean;
+  ctaText: string;
+}
+
+export const CANONICAL_PLAN_PRICING: Record<PlanCode, CanonicalPlanDefinition> = {
+  starter: {
+    id: 'starter',
+    name: 'Starter Plan',
+    badge: 'Solo Counters & Cafes',
+    description: 'Essential offline billing, Free Bill UPI QR, and thermal printing for single-counter cafes, quick-service stalls, and food trucks.',
+    monthlyMinor: 49900,
+    yearlyMinor: 499000,
+    monthly: 499,
+    yearly: 4990,
+    popular: false,
+    ctaText: 'Get Started',
+  },
+  pro: {
+    id: 'pro',
+    name: 'Professional Plan',
+    badge: 'Most Popular • Dine-in & QSR',
+    description: 'Full-scale restaurant operations with KDS, Waiter App, table QR ordering, customer display, inventory, and WhatsApp receipts.',
+    monthlyMinor: 149900,
+    yearlyMinor: 1499000,
+    monthly: 1499,
+    yearly: 14990,
+    popular: true,
+    ctaText: 'Start 14-Day Free Trial',
+  },
+  enterprise: {
+    id: 'enterprise',
+    name: 'Enterprise Plan',
+    badge: 'Chains & Multi-Outlet Brands',
+    description: 'Unlimited terminals, multi-outlet HQ, Swiggy/Zomato aggregators, AI Copilot, loyalty, and merchant gateway UPI.',
+    monthlyMinor: 399900,
+    yearlyMinor: 3999000,
+    monthly: 3999,
+    yearly: 39990,
+    popular: false,
+    ctaText: 'Contact Enterprise Sales',
+  },
 };
 
 export function isValidFeatureKey(value: unknown): value is FeatureKey {

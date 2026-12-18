@@ -2,7 +2,13 @@ import { Router, Request, Response } from 'express';
 import { requireRole } from '../middleware/security';
 import { ROLE_ACCESS } from '../../shared/role-permissions';
 import { subscriptionService, SubscriptionPlan, SubscriptionStatus } from '../services/subscription';
-import { ANNUAL_BILLING_MONTHS, BASE_POS_MONTHLY_MINOR, EXTRA_TERMINAL_MONTHLY_MINOR, FEATURE_CATALOG, calculateFeatureQuote } from '../../shared/feature-catalog';
+import {
+  ANNUAL_BILLING_MONTHS,
+  BASE_POS_MONTHLY_MINOR,
+  CANONICAL_PLAN_PRICING,
+  EXTRA_TERMINAL_MONTHLY_MINOR,
+  FEATURE_CATALOG,
+} from '../../shared/feature-catalog';
 import { asyncHandler } from '../middleware/async-handler';
 import { getPaymentProvider } from '../services/payment-provider';
 import { getDatabase, now, withTxn } from '../db';
@@ -12,19 +18,19 @@ const router = Router();
 
 export const PRICING_PLANS = {
   starter: {
-    name: 'Starter Plan',
-    monthly: 499,
-    yearly: 4990,
+    name: CANONICAL_PLAN_PRICING.starter.name,
+    monthly: CANONICAL_PLAN_PRICING.starter.monthly,
+    yearly: CANONICAL_PLAN_PRICING.starter.yearly,
   },
   pro: {
-    name: 'Professional Plan',
-    monthly: 1499,
-    yearly: 14990,
+    name: CANONICAL_PLAN_PRICING.pro.name,
+    monthly: CANONICAL_PLAN_PRICING.pro.monthly,
+    yearly: CANONICAL_PLAN_PRICING.pro.yearly,
   },
   enterprise: {
-    name: 'Enterprise Plan',
-    monthly: 3999,
-    yearly: 39990,
+    name: CANONICAL_PLAN_PRICING.enterprise.name,
+    monthly: CANONICAL_PLAN_PRICING.enterprise.monthly,
+    yearly: CANONICAL_PLAN_PRICING.enterprise.yearly,
   },
 } as const;
 
