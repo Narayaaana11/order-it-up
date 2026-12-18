@@ -16,18 +16,13 @@ import { PRICING_PLANS } from "@/lib/constants";
 import { FEATURE_CATALOG, ANNUAL_BILLING_MONTHS } from "@/lib/feature-catalog";
 import BlurText from "@/components/reactbits/BlurText";
 import ShinyText from "@/components/reactbits/ShinyText";
-import { triggerOpenAuthModal } from "@/lib/modalEvents";
 
 export default function PricingSection() {
   const router = useRouter();
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
 
   const handleCtaClick = (planId: string) => {
-    if (planId === "enterprise") {
-      router.push("/request-access?plan=enterprise");
-    } else {
-      triggerOpenAuthModal("signup");
-    }
+    router.push(`/request-access?plan=${encodeURIComponent(planId)}`);
   };
 
   return (
