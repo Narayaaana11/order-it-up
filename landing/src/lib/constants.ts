@@ -113,81 +113,108 @@ export const PRICING_PLANS = [
 
 export const TRUST_METRICS = [
   {
-    value: "Local-first",
-    label: "Counter workflows",
-    subtext: "Designed to keep supported core workflows on the restaurant's local system.",
+    value: "3 Local Ports",
+    label: "POS :3001 • KDS :3002 • Waiter :3003",
+    subtext: "Local-first counter, kitchen, and server workflows designed to run over your restaurant LAN.",
   },
   {
-    value: "SQLite",
-    label: "Local data layer",
-    subtext: "The desktop architecture uses a local SQLite database.",
+    value: "SQLite WAL",
+    label: "99 versioned migrations",
+    subtext: "Local desktop data layer with automatic pre-migration backups and offline resilience.",
   },
   {
-    value: "LAN",
-    label: "Kitchen and waiter workflows",
-    subtext: "KDS and waiter interfaces are designed to communicate over the restaurant's local network.",
+    value: "16 Modules",
+    label: "Modular add-on catalog",
+    subtext: "Start with Core POS + Free Bill UPI QR, then add only the features your outlet needs.",
   },
   {
-    value: "Pilot",
-    label: "Compatibility evaluation",
-    subtext: "Features and hardware compatibility are being evaluated with pilot users.",
+    value: "Cross-Platform",
+    label: "Desktop, Mobile & Tablet",
+    subtext: "Electron desktop POS (Windows/macOS/Linux) plus Flutter Mobile and Android Tablet companions.",
   },
 ];
 
 export const CORE_FEATURES = [
   {
     id: "pos-billing",
-    badge: "QSR & Counter Ready",
-    title: "Sub-Second Counter Billing",
+    badge: "Core POS • Free UPI QR",
+    title: "Sub-Second Billing & Free Bill UPI QR",
     description:
-      "Engineered for high-volume counter queues. Barcode scanner support, touch-optimized numpad, fractional weighing scale inputs, and split-bill settlement workflows.",
+      "Engineered for high-volume counter queues. Barcode scanner support, fractional weighing scales, held orders, refunds, and built-in Free Bill static/VPA UPI QR with manual cashier verify.",
     icon: "ShoppingCart",
-    highlights: ["Speed cart search & scan", "Fractional scales (kg/g/lb)", "Hold & recall orders in 1 click"],
+    highlights: ["Speed cart search & barcode scan", "Free Bill static UPI QR included", "Hold, recall & split-bill tenders"],
   },
   {
     id: "thermal-printing",
     badge: "ESC/POS Raw Driver",
     title: "Thermal Receipts & 24V Drawer Kick",
     description:
-      "Native direct thermal printing without browser print dialog lag. Supports 58mm and 80mm rolls over USB, Ethernet LAN, and Bluetooth, with automated 24V cash drawer pulses.",
+      "Native direct thermal printing without browser print dialog lag. Supports 58mm and 80mm rolls over USB, Ethernet LAN, Bluetooth, and Windows Spooler, with automated 24V cash drawer pulses.",
     icon: "Printer",
-    highlights: ["Raw ESC/POS bytecode engine", "Automated cash drawer pulse", "Bilingual GST/VAT itemized slips"],
+    highlights: ["Raw ESC/POS bytecode engine", "Automated 24V cash drawer pulse", "Custom merchant receipt templates"],
   },
   {
     id: "kds-kitchen",
-    badge: "Local network workflow",
-    title: "Real-Time Kitchen Display (KDS)",
+    badge: "LAN :3002 & :3003",
+    title: "Real-Time KDS & Waiter App",
     description:
-      "A local-network kitchen display workflow with ticket status views and station-oriented order handling. Exact behaviour depends on the pilot build and network setup.",
+      "Standalone Kitchen Display System (:3002) and mobile/tablet Waiter App (:3003) communicating over your local Wi-Fi with station routing, course firing, and SLA timers.",
     icon: "ChefHat",
-    highlights: ["Local Wi-Fi WebSocket sync", "SLA elapsed countdown alerts", "Allergy & course highlight chips"],
+    highlights: ["Local Wi-Fi WebSocket sync", "Bar, Grill, Fryer & Main stations", "SLA elapsed countdown alerts"],
   },
   {
-    id: "floor-tables",
-    badge: "Turnover Intelligence",
-    title: "Table & Floor Management",
+    id: "floor-qr",
+    badge: "Dine-In & Self-Service",
+    title: "Floorplan, Reservations & Table QR",
     description:
-      "Visual room designer for Indoor, Patio, Rooftop, and Private Dining. Track live table states (Available, Occupied, Billed, Held, Cleaning) with duration timers to maximize turnover.",
-    icon: "LayoutGrid",
-    highlights: ["Interactive multi-floor canvas", "Live dining duration alerts", "Pax & cover capacity tracking"],
+      "Visual room designer for Indoor, Patio, and Rooftop seating with live dining timers, guest reservations, Customer-Facing Display, and self-service Customer QR Ordering.",
+    icon: "QrCode",
+    highlights: ["Interactive multi-floor canvas", "Table QR menu & live POS import", "Secondary customer display screen"],
   },
   {
     id: "modifiers-inventory",
-    badge: "Catalog & Recipe Control",
-    title: "Modifiers, Add-ons & Stock Depletion",
+    badge: "Catalog & Recipe COGS",
+    title: "Modifiers, Recipes & Stock Control",
     description:
-      "Hierarchical categories, required/optional modifier groups, dietary badges (Veg, Vegan, Non-Veg, Egg, Gluten-Free), and real-time recipe ingredient depletion with 86'd out-of-stock locking.",
+      "Hierarchical categories, multi-quantity add-on groups, dietary tags (Veg, Vegan, Egg, Gluten-Free), purchase orders, vendor ledgers, and automatic 86'd out-of-stock locking.",
     icon: "Sliders",
-    highlights: ["Multi-quantity add-ons", "Dietary & allergy tagging", "Automatic low-stock lockout"],
+    highlights: ["Ingredient stock & recipe COGS", "Purchase orders & vendor ledger", "Automatic low-stock lockout"],
   },
   {
     id: "security-audit",
-    badge: "Role permissions",
-    title: "Multi-Role Security & Shift Reconciliation",
+    badge: "15+ Country Tax Packs",
+    title: "Multi-Role Security, Tax & Exports",
     description:
-      "Role-based operational views with configurable permissions, cash-closure summaries and accounting export workflows. Availability depends on the pilot build and configuration.",
+      "Six operational personas with Master Manager PIN gates, shift cash closures, configurable India GST & 14+ international tax packs, Tally XML, and SAF-T exports.",
     icon: "ShieldCheck",
-    highlights: ["Master Manager PIN gates", "Opening float & cash drops", "End-of-day Z-Report balancing"],
+    highlights: ["Master Manager PIN & audit log", "15+ regional tax pack configs", "Z-Report, Tally XML & SAF-T"],
+  },
+  {
+    id: "whatsapp-loyalty",
+    badge: "Guest Retention",
+    title: "WhatsApp Receipts, Loyalty & Gift Cards",
+    description:
+      "Send itemized digital bills via WhatsApp, run customer loyalty points and wallets, issue gift cards, and manage corporate house accounts.",
+    icon: "MessageSquare",
+    highlights: ["WhatsApp itemized bill delivery", "Loyalty points & customer wallet", "Gift cards & house accounts"],
+  },
+  {
+    id: "aggregators-delivery",
+    badge: "Online & In-House",
+    title: "Swiggy / Zomato & Delivery Dispatch",
+    description:
+      "Ingest and manage third-party aggregator orders inside POS alongside in-house rider dispatch, pickup verification, and COD collection reconciliation.",
+    icon: "Bike",
+    highlights: ["Swiggy & Zomato order ingestion", "In-house rider dispatch tracking", "COD settlement & phone masking"],
+  },
+  {
+    id: "ai-cloud-backups",
+    badge: "AI & Multi-Cloud",
+    title: "AI Copilot & Automated Backups",
+    description:
+      "Natural-language AI Copilot for sales insights and menu engineering, paired with real-time Cloudflare D1 sync and automated S3, Google Drive, or MongoDB backups.",
+    icon: "Sparkles",
+    highlights: ["AI sales & menu insights", "Cloudflare D1 multi-outlet HQ", "S3, Google Drive & MongoDB backups"],
   },
 ];
 
@@ -195,15 +222,15 @@ export const ARCHITECTURE_LAYERS = [
   {
     level: "Local Counter Hardware",
     port: "Port 3001 (Internal)",
-    tech: "Electron 43 + Node.js 22 + SQLite WAL (`oiu.db`)",
-    description: "Local desktop transaction engine designed to operate without a continuous internet connection for supported workflows.",
+    tech: "Electron 45 + Node.js 22 + SQLite WAL (oiu.db • 99 migrations)",
+    description: "Local desktop transaction engine designed to operate without a continuous internet connection for supported core POS workflows.",
     status: "Local-first design",
   },
   {
     level: "Local Network Mesh (LAN)",
     port: "Ports 3002 (KDS) & 3003 (Waiter)",
-    tech: "Local WebSockets & Micro-HTTP Server",
-    description: "Kitchen screens and server tablets communicate directly over your in-house Wi-Fi without internet.",
+    tech: "Local WebSockets, Express API & Companion Apps",
+    description: "Kitchen screens, Flutter Mobile apps, and Android Capacitor tablets communicate directly over your in-house Wi-Fi without internet.",
     status: "LAN workflow",
   },
   {
@@ -214,10 +241,10 @@ export const ARCHITECTURE_LAYERS = [
     status: "Model testing required",
   },
   {
-    level: "Cloud HQ Sync (Optional)",
+    level: "Cloud HQ & Backups (Optional)",
     port: "HTTPS Background Outbox",
-    tech: "Cloudflare Edge + D1 Database",
-    description: "Optional connected features may synchronise selected information when enabled and configured.",
+    tech: "Cloudflare Workers + D1 + Durable Objects • S3 / Drive / MongoDB",
+    description: "Optional connected features synchronise multi-outlet catalogs, stock transfers, and automated off-site backups when configured.",
     status: "Optional / configuration-dependent",
   },
 ];
@@ -390,9 +417,9 @@ export const HARDWARE_SPECS = [
   },
   {
     category: "Operating Systems",
-    supported: "Desktop platform support under evaluation",
-    connectivity: "Confirm currently available build and compatibility with the pilot team",
-    runtime: "Zero runtime dependencies, standalone bundled Electron + SQLite",
+    supported: "Windows, macOS, Linux Desktop + Android Mobile & Tablet",
+    connectivity: "Standalone Electron desktop POS plus Flutter Mobile & Android Capacitor Tablet apps",
+    runtime: "Zero external runtime dependencies, bundled Electron 45 + SQLite WAL",
   },
 ];
 

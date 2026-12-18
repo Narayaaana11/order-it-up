@@ -10,6 +10,9 @@ import {
   ShieldCheck,
   CheckCircle2,
   Sparkles,
+  QrCode,
+  MessageSquare,
+  Bike,
 } from "lucide-react";
 import { CORE_FEATURES } from "@/lib/constants";
 import SpotlightCard from "@/components/reactbits/SpotlightCard";
@@ -31,6 +34,14 @@ export default function FeaturesGrid() {
         return <Sliders className="w-6 h-6 text-orange-600" />;
       case "ShieldCheck":
         return <ShieldCheck className="w-6 h-6 text-orange-600" />;
+      case "QrCode":
+        return <QrCode className="w-6 h-6 text-orange-600" />;
+      case "MessageSquare":
+        return <MessageSquare className="w-6 h-6 text-orange-600" />;
+      case "Bike":
+        return <Bike className="w-6 h-6 text-orange-600" />;
+      case "Sparkles":
+        return <Sparkles className="w-6 h-6 text-orange-600" />;
       default:
         return <ShoppingCart className="w-6 h-6 text-orange-600" />;
     }
@@ -43,6 +54,9 @@ export default function FeaturesGrid() {
     "rgba(168, 85, 247, 0.16)",
     "rgba(245, 158, 11, 0.16)",
     "rgba(239, 68, 68, 0.16)",
+    "rgba(34, 197, 94, 0.16)",
+    "rgba(249, 115, 22, 0.16)",
+    "rgba(99, 102, 241, 0.16)",
   ];
 
   return (

@@ -9,27 +9,47 @@ export const FAQ_ITEMS = [
   {
     question: "What is Order It Up?",
     answer:
-      "Order It Up is an offline-first restaurant operations platform combining POS billing, a kitchen display system, thermal receipt printing, table management, and optional cloud sync. It is designed for restaurants, cafes, and quick-service counters and is currently an early-access pilot.",
+      "Order It Up is an offline-first restaurant operations platform combining Electron desktop POS billing (:3001), a standalone Kitchen Display System (:3002), Waiter/Server App (:3003), ESC/POS thermal printing, table & QR ordering, inventory, and optional Cloudflare D1 cloud sync. It is currently in early-access pilot testing.",
   },
   {
     question: "Does Order It Up work without internet?",
     answer:
-      "Order It Up is designed around local-first counter workflows with local SQLite storage and local-network kitchen and waiter screens. Optional cloud features need connectivity and configuration.",
+      "Yes for core local workflows. The desktop POS stores orders, bills, menu, and staff data in a local SQLite WAL database (oiu.db), while KDS (:3002) and Waiter (:3003) screens communicate over your restaurant's local Wi-Fi. Optional cloud sync, WhatsApp receipts, AI Copilot, and online aggregators require internet connectivity.",
   },
   {
-    question: "Which printers does Order It Up support?",
+    question: "How much does Order It Up cost, and can I add individual features?",
     answer:
-      "Order It Up targets ESC/POS 58mm and 80mm thermal printers over supported connections. Compatibility varies by model, firmware, and setup, so confirm each device during pilot onboarding.",
+      "Plans start with Starter at ₹499/month (₹4,990/year), Professional at ₹1,499/month (₹14,990/year), and Enterprise at ₹3,999/month (₹39,990/year) with 2 months free on annual billing and a 14-day free trial. You can also add individual modules from the 16-feature catalog (such as extra terminals at ₹199/mo, AI Copilot, or Swiggy/Zomato aggregators) via custom bundles.",
   },
   {
-    question: "How much does Order It Up cost?",
+    question: "What is the difference between Free Bill UPI QR and Merchant Gateway UPI?",
     answer:
-      "The site lists Starter at ₹499/month or ₹4,990/year, Professional at ₹1,499/month or ₹14,990/year, and Enterprise at ₹3,999/month or ₹39,990/year. Confirm taxes, terms, and pilot feature availability.",
+      "Every plan (including Starter) includes Free Bill UPI QR, which renders a static/VPA QR code on the bill or customer display for manual cashier verification at zero gateway fee. Merchant / Gateway UPI is an optional add-on (included in Enterprise) for automated Razorpay/gateway webhooks and soundbox reconciliation.",
+  },
+  {
+    question: "Does Order It Up support Customer QR Ordering and mobile companion apps?",
+    answer:
+      "Yes. Professional and Enterprise plans include self-service table QR ordering (with live POS order import) and a Customer-Facing Display. We also provide Flutter Mobile and Android Capacitor Tablet companion apps alongside the LAN Waiter App (:3003).",
+  },
+  {
+    question: "How does offline commercial licensing work for air-gapped restaurants?",
+    answer:
+      "Order It Up supports cryptographic Ed25519 offline license tokens (OIU2.*) so high-security or air-gapped outlets can activate terminals and entitlements locally without connecting to external license servers.",
+  },
+  {
+    question: "How are my restaurant data and backups handled?",
+    answer:
+      "Your operational data lives locally in SQLite WAL with automatic pre-migration backups. When configured, you can also enable real-time Cloudflare D1 sync and automated backups to Amazon S3, Google Drive, or MongoDB.",
+  },
+  {
+    question: "Which thermal printers and OS platforms are supported?",
+    answer:
+      "Order It Up targets ESC/POS 58mm and 80mm thermal printers over USB, Ethernet LAN, Bluetooth, and Windows Spooler, plus 24V cash drawers, barcode scanners, and weighing scales. Desktop builds target Windows, macOS, and Linux, with Android mobile and tablet companions. Confirm exact hardware compatibility during pilot onboarding.",
   },
   {
     question: "Is Order It Up GST compliant?",
     answer:
-      "The pilot includes configurable tax and reporting tools. These do not certify statutory compliance. Restaurants should validate configuration and sample outputs with their accountant.",
+      "The platform includes configurable tax packs for India GST and 14+ other countries, along with Z-reports, Tally XML, and SAF-T exports. These tools do not certify statutory compliance—always validate tax rules and sample outputs with your accountant.",
   },
 ] as const;
 
@@ -96,7 +116,7 @@ export function getSoftwareApplicationSchema() {
       "Early-access restaurant POS pilot with local-first billing, KDS, ESC/POS thermal printing, and optional cloud operations.",
     applicationCategory: "BusinessApplication",
     applicationSubCategory: "Restaurant Point of Sale Software",
-    operatingSystem: "Windows, Android",
+    operatingSystem: "Windows, macOS, Linux, Android",
     softwareVersion: "1.0.0",
     url: `${siteUrl}/`,
     image: `${siteUrl}/og-image.png`,
