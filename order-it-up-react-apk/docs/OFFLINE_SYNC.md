@@ -2,9 +2,8 @@
 
 ## Connectivity Priority
 
-1. **Cloud API (`CLOUD_API_BASE`)**: Primary backend when `GET /health` succeeds.
-2. **Paired Desktop LAN Gateway**: When Cloud is unreachable, checks the Keystore-configured Desktop POS gateway (`GET <gatewayUrl>/api/health`, port `3001`).
-3. **Android Standalone SQLite**: When both Cloud and LAN gateway are unreachable, mutations are persisted atomically to `order_it_up_android.db` and queued in `sync_outbox`.
+1. **Cloud API (`CLOUD_API_BASE`)**: Primary backend when `GET /health` succeeds (works over Wi-Fi, broadband, or mobile data/hotspot).
+2. **Android Standalone SQLite**: When internet / Cloud API is unreachable, the app automatically switches to offline mode, persists mutations atomically to `order_it_up_android.db` + `sync_outbox`, and auto-syncs to Cloud once connectivity returns.
 
 ## Transactional Outbox & Retention
 

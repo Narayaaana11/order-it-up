@@ -9,12 +9,12 @@ export const FAQ_ITEMS = [
   {
     question: "What is Order It Up?",
     answer:
-      "Order It Up is an offline-first restaurant operations platform combining Electron desktop POS billing (:3001), a standalone Kitchen Display System (:3002), Waiter/Server App (:3003), ESC/POS thermal printing, table & QR ordering, inventory, and optional Cloudflare D1 cloud sync. It is currently in early-access pilot testing.",
+      "Order It Up is a Cloud-connected restaurant operations platform across Web, Desktop POS (Windows/macOS/Linux), Android POS, and iOS/Android—combining POS billing, Kitchen Display System, Waiter App, thermal receipt printing, table & QR ordering, inventory, and Cloudflare D1 sync with zero LAN or WAN setup.",
   },
   {
-    question: "Does Order It Up work without internet?",
+    question: "Does it need internet, and what happens if internet goes down?",
     answer:
-      "Yes for core local workflows. The desktop POS stores orders, bills, menu, and staff data in a local SQLite WAL database (oiu.db), while KDS (:3002) and Waiter (:3003) screens communicate over your restaurant's local Wi-Fi. Optional cloud sync, WhatsApp receipts, AI Copilot, and online aggregators require internet connectivity.",
+      "Initial sign-in uses Cloud authentication (works over broadband or mobile hotspot) with a maximum 28-day session before auto-logout. Once signed in, if internet drops on Desktop POS or Android POS, the app automatically switches to offline mode, saves all orders, bills, payments, and inventory locally in SQLite end-to-end, and auto-syncs to Cloud as soon as internet reconnects.",
   },
   {
     question: "How much does Order It Up cost, and can I add individual features?",
@@ -27,9 +27,9 @@ export const FAQ_ITEMS = [
       "Every plan (including Starter) includes Free Bill UPI QR, which renders a static/VPA QR code on the bill or customer display for manual cashier verification at zero gateway fee. Merchant / Gateway UPI is an optional add-on (included in Enterprise) for automated Razorpay/gateway webhooks and soundbox reconciliation.",
   },
   {
-    question: "Does Order It Up support Customer QR Ordering and mobile companion apps?",
+    question: "Does Order It Up support Customer QR Ordering and Android POS?",
     answer:
-      "Yes. Professional and Enterprise plans include self-service table QR ordering (with live POS order import) and a Customer-Facing Display. We also provide Flutter Mobile and Android Capacitor Tablet companion apps alongside the LAN Waiter App (:3003).",
+      "Yes. Professional and Enterprise plans include self-service table QR ordering (with live Cloud order import) and a Customer-Facing Display, alongside our dedicated Android POS app with automatic offline SQLite outbox sync.",
   },
   {
     question: "How does offline commercial licensing work for air-gapped restaurants?",

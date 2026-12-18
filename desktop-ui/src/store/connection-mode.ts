@@ -47,17 +47,10 @@ function readStoredString(key: string): string | null {
 }
 
 function resolveInitialConnectionMode(): DesktopConnectionMode {
-  if (typeof window === 'undefined') return 'local';
+  if (typeof window === 'undefined') return 'cloud';
   const savedAuthMode = localStorage.getItem('oiu_auth_mode');
   if (savedAuthMode === 'local' || savedAuthMode === 'offline_stall') return 'local';
-  if (savedAuthMode === 'cloud') return 'cloud';
-  const { hostname, protocol } = window.location;
-  const isLocalHost =
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname.endsWith('.local') ||
-    protocol === 'http:';
-  return isLocalHost ? 'local' : 'cloud';
+  return 'cloud';
 }
 
 export const useConnectionModeStore = create<ConnectionModeState>((set) => ({

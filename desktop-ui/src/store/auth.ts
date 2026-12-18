@@ -59,13 +59,39 @@ export class StorageUnavailableError extends Error {
   }
 }
 
+export const SESSION_MAX_AGE_MS = 28 * 24 * 60 * 60 * 1000;
+const SESSION_EXPIRES_AT_KEY = 'oiu_session_expires_at';
+
+function computeSessionExpiresAt(expiresAt?: string | null, expiresInSeconds?: number): number {
+  if (expiresAt) {
+    const parsed = Date.parse(expiresAt);
+    if (Number.isFinite(parsed)) {
+      return Math.min(parsed, Date.now() + SESSION_MAX_AGE_MS);
+    }
+  }
+  if (typeof expiresInSeconds === 'number' && Number.isFinite(expiresInSeconds) && expiresInSeconds > 0) {
+    return Date.now() + Math.min(expiresInSeconds * 1000, SESSION_MAX_AGE_MS);
+  }
+  return Date.now() + SESSION_MAX_AGE_MS;
+}
+
 /** Persists session token and optional tenant in localStorage;
  * throws StorageUnavailableError if storage is disabled or unavailable. */
-function persistSession(token: string, tenant: Tenant | null, mode: AuthMode = 'local'): void {
+function persistSession(
+  token: string,
+  tenant: Tenant | null,
+  mode: AuthMode = 'local',
+  expiresAt?: string | null,
+  expiresInSeconds?: number,
+): void {
   try {
     localStorage.setItem('token', token);
     localStorage.setItem('cloud_token', token);
     localStorage.setItem('oiu_auth_mode', mode);
+    localStorage.setItem(
+      SESSION_EXPIRES_AT_KEY,
+      String(computeSessionExpiresAt(expiresAt, expiresInSeconds)),
+    );
     if (tenant) localStorage.setItem('tenant', JSON.stringify(tenant));
   } catch {
     throw new StorageUnavailableError();
@@ -222,7 +248,7 @@ export const useAuthStore = create<AuthState>((set) => {
     const token = data.access_token || data.token;
     const tenants = buildTenantsFromResponse(data);
     const currentTenant = data.tenant || (tenants.length === 1 ? tenants[0] : null);
-    persistSession(token, currentTenant, resolvedMode);
+    persistSession(token, currentTenant, resolvedMode, data?.expires_at, data?.expires_in);
     if (data.user) {
       try { localStorage.setItem('user', JSON.stringify(data.user)); } catch {}
     }
@@ -343,6 +369,7 @@ export const useAuthStore = create<AuthState>((set) => {
     localStorage.removeItem('token');
     localStorage.removeItem('cloud_token');
     localStorage.removeItem('oiu_auth_mode');
+    localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
     localStorage.removeItem('tenant');
     localStorage.removeItem('user');
     set({ user: null, token: null, tenants: [], currentTenant: null, authMode: 'local', printLanguageLoadErrors: [] });
@@ -363,6 +390,20 @@ export const useAuthStore = create<AuthState>((set) => {
     if (typeof window === 'undefined') {
       set({ loading: false, printLanguageLoadErrors: [] });
       return;
+    }
+    const rawExpiresAt = localStorage.getItem(SESSION_EXPIRES_AT_KEY);
+    if (rawExpiresAt) {
+      const expiresAtMs = Number(rawExpiresAt);
+      if (Number.isFinite(expiresAtMs) && Date.now() >= expiresAtMs) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('cloud_token');
+        localStorage.removeItem('oiu_auth_mode');
+        localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
+        localStorage.removeItem('tenant');
+        localStorage.removeItem('user');
+        set({ user: null, token: null, tenants: [], currentTenant: null, authMode: 'cloud', loading: false, printLanguageLoadErrors: [] });
+        return;
+      }
     }
     const savedMode = localStorage.getItem('oiu_auth_mode');
     const localCapable = isLocalServerCapable();
@@ -471,6 +512,7 @@ export const useAuthStore = create<AuthState>((set) => {
             localStorage.removeItem('token');
             localStorage.removeItem('cloud_token');
             localStorage.removeItem('oiu_auth_mode');
+            localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
             localStorage.removeItem('tenant');
             localStorage.removeItem('user');
             set({ user: null, token: null, tenants: [], currentTenant: null, authMode: 'local' });

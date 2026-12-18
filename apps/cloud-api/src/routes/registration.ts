@@ -406,8 +406,10 @@ export async function handleRegisterTenant(
     }
   }
 
-  // 6. Generate 7-day JWT Token
-  const exp = Math.floor(Date.now() / 1000) + (7 * 86400);
+  // 6. Generate 28-day max JWT Token
+  const expiresIn = 28 * 86400;
+  const exp = Math.floor(Date.now() / 1000) + expiresIn;
+  const expiresAt = new Date(exp * 1000).toISOString();
   const token = await createJWT({
     sub: userId,
     org: orgId,
@@ -438,6 +440,8 @@ export async function handleRegisterTenant(
     message: 'Restaurant organization registered successfully',
     token,
     access_token: token,
+    expires_in: expiresIn,
+    expires_at: expiresAt,
     user: {
       id: userId,
       email,

@@ -44,17 +44,17 @@ export default function OfflineArchitecture() {
         <div className="text-center max-w-3xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold uppercase tracking-widest mb-4">
             <Zap className="w-3.5 h-3.5 text-emerald-600" />
-            <ShinyText text="Offline-First Topology" speed={3.5} />
+            <ShinyText text="Cloud-First + Auto-Offline Topology" speed={3.5} />
           </div>
           <h2 className="text-3xl sm:text-5xl font-extrabold text-slate-900 tracking-tight">
             <BlurText
-              text="How the Offline-First Architecture Is Designed"
+              text="Cloud-Connected by Default. Resilient When Offline."
               delay={40}
               className="justify-center"
             />
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed font-normal">
-            The desktop architecture is designed to keep supported counter workflows on the local device. Optional connected features may require internet access, and availability depends on the installed build, hardware and network configuration.
+            Everything connects directly through Cloud (no LAN or WAN setup required) with 28-day authenticated sessions. When internet drops on Desktop POS or Android POS, it automatically switches to local SQLite and auto-syncs end-to-end when connectivity returns.
           </p>
           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-6 text-amber-900">
             Interactive simulation only: this panel changes local demo state. It does not disconnect a real network, query an installed POS, read a live database or report live service health.

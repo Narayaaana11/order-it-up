@@ -238,9 +238,9 @@ export default {
         }));
       }
       if (url.pathname === '/api/pilot-requests' ||
-          url.pathname.startsWith('/api/platform-admin/') ||
-          url.pathname.startsWith('/api/auth/') ||
-          url.pathname === '/api/pilot-invitations/redeem') {
+        url.pathname.startsWith('/api/platform-admin/') ||
+        url.pathname.startsWith('/api/auth/') ||
+        url.pathname === '/api/pilot-invitations/redeem') {
         headers.set('Cache-Control', 'no-store');
       }
       if (url.pathname === '/api/webhooks/razorpay') headers.set('Cache-Control', 'no-store');
@@ -269,7 +269,7 @@ export default {
     const pingCron = async (suffix = '') => {
       const base = env.HEALTHCHECKS_CRON_URL?.trim().replace(/\/+$/, '');
       if (!base) return;
-      await fetch(`${base}${suffix}`, { method: 'GET' }).catch(() => {});
+      await fetch(`${base}${suffix}`, { method: 'GET' }).catch(() => { });
     };
     context.waitUntil(
       Promise.all([
@@ -306,9 +306,9 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
         r2: Boolean(env.MEDIA_BUCKET),
         archive_s3: Boolean(
           env.ARCHIVE_S3_BUCKET &&
-            env.ARCHIVE_S3_REGION &&
-            env.ARCHIVE_S3_ACCESS_KEY_ID &&
-            env.ARCHIVE_S3_SECRET_ACCESS_KEY,
+          env.ARCHIVE_S3_REGION &&
+          env.ARCHIVE_S3_ACCESS_KEY_ID &&
+          env.ARCHIVE_S3_SECRET_ACCESS_KEY,
         ),
       },
     });
@@ -443,13 +443,13 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     const nowIso = new Date().toISOString();
     const postLoginWork = Promise.all([
       env.DB.prepare('UPDATE cloud_users SET last_login_at = ? WHERE id = ?')
-        .bind(nowIso, user.id).run().catch(() => {}),
+        .bind(nowIso, user.id).run().catch(() => { }),
       getUserMemberships(env.DB, user.organization_id, user.id)
         .then((m) => putCachedJson(env, userMembershipsCacheKey(user.organization_id, user.id), m, AUTH_CACHE_TTL_SECONDS))
-        .catch(() => {}),
+        .catch(() => { }),
       resolveOrganizationAccess(env.DB, user.organization_id)
         .then((a) => putCachedJson(env, orgAccessCacheKey(user.organization_id), a, AUTH_CACHE_TTL_SECONDS))
-        .catch(() => {}),
+        .catch(() => { }),
     ]);
     if (ctx?.waitUntil) {
       ctx.waitUntil(postLoginWork);
@@ -457,8 +457,10 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
       await postLoginWork;
     }
 
-    // Generate JWT (7 days expiration)
-    const exp = Math.floor(Date.now() / 1000) + (7 * 86400);
+    // Generate JWT (28 days max expiration)
+    const expiresIn = 28 * 86400;
+    const exp = Math.floor(Date.now() / 1000) + expiresIn;
+    const expiresAt = new Date(exp * 1000).toISOString();
     const token = await createJWT({
       sub: user.id,
       org: user.organization_id,
@@ -488,6 +490,8 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     return Response.json({
       token,
       access_token: token,
+      expires_in: expiresIn,
+      expires_at: expiresAt,
       user: {
         id: user.id,
         email: user.email,

@@ -189,8 +189,9 @@ export async function handleRefreshSession(env: Env, claims: Claims): Promise<Re
     return Response.json({ error: 'This organization is currently unavailable' }, { status: 403 });
   }
 
-  const expiresIn = 7 * 86400;
+  const expiresIn = 28 * 86400;
   const exp = Math.floor(Date.now() / 1000) + expiresIn;
+  const expiresAt = new Date(exp * 1000).toISOString();
   const accessToken = await createJWT({
     sub: user.id,
     org: claims.org,
@@ -203,6 +204,8 @@ export async function handleRefreshSession(env: Env, claims: Claims): Promise<Re
   return Response.json({
     access_token: accessToken,
     token: accessToken,
+    expires_in: expiresIn,
+    expires_at: expiresAt,
     expires_in: expiresIn,
     user: {
       id: user.id,

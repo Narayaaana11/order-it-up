@@ -28,11 +28,11 @@ import { triggerOpenBillModal } from "@/lib/modalEvents";
 
 export default function Hero() {
   const rotatingHighlights = [
-    "Offline-first POS",
-    "LAN KDS & Waiter App",
-    "Free Bill UPI QR",
-    "Customer QR Ordering",
-    "Thermal & Drawer Control",
+    "Cloud-connected POS",
+    "Auto-offline SQLite fallback",
+    "Auto-sync on reconnect",
+    "Web, Desktop & Android POS",
+    "Free Bill UPI QR & Thermal Print",
   ];
 
   return (

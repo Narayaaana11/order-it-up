@@ -80,7 +80,7 @@ async function run() {
   assert.equal(refresh.status, 200);
   const refreshed = await refresh.json() as any;
   assert.ok(refreshed.access_token && refreshed.access_token !== tokens.get('user-mobile-cashier'));
-  assert.equal(refreshed.expires_in, 604800);
+  assert.equal(refreshed.expires_in, 28 * 86400);
 
   const meWithNewToken = await call('user-mobile-cashier', '/api/auth/me', {}, refreshed.access_token);
   assert.equal(meWithNewToken.status, 200, 'the refreshed token authenticates');

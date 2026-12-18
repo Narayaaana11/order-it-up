@@ -88,12 +88,6 @@ export async function resolveAndroidTransport(): Promise<{
     return { transport: 'cloud', baseUrl: getCloudApiUrl().replace(/\/$/, '') };
   }
 
-  const gatewayUrl = await checkLanGatewayReachable();
-  if (gatewayUrl) {
-    lastResolvedTransport = 'lan_gateway';
-    return { transport: 'lan_gateway', baseUrl: `${gatewayUrl}/api` };
-  }
-
   lastResolvedTransport = 'offline_sqlite';
   return { transport: 'offline_sqlite', baseUrl: null };
 }
@@ -121,7 +115,7 @@ export async function synchronizeAndroidOutbox(): Promise<SyncResult> {
         transport: 'offline_sqlite',
         processedCount: 0,
         failedCount: 0,
-        error: 'Cloud API and paired Desktop LAN gateway are unreachable',
+        error: 'Cloud API is unreachable; operating in offline SQLite mode',
       };
     }
 
