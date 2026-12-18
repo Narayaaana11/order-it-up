@@ -32,7 +32,16 @@ const PLACEHOLDER_VALUE = /(?:\[INSERT|\[OPTIONAL|replace[- ]with|your[- ](name|
 export function isLegalConfigComplete(): boolean {
   const requiredValues = legalPlaceholderFields.map((key) => legalConfig[key]);
   const allPresent = requiredValues.every(
-    (value) => typeof value === "string" && value.trim().length >= 3 && !PLACEHOLDER_VALUE.test(value)
+    (value, index) => {
+      const minimumLength = legalPlaceholderFields[index] === "correspondenceAddress"
+        ? 12
+        : legalPlaceholderFields[index] === "operatorDescription"
+          ? 10
+          : 3;
+      return typeof value === "string" &&
+        value.trim().length >= minimumLength &&
+        !PLACEHOLDER_VALUE.test(value);
+    }
   );
   const validEmails =
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(legalConfig.legalEmail) &&

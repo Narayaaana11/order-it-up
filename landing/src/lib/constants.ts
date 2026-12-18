@@ -209,12 +209,12 @@ export const CORE_FEATURES = [
   },
   {
     id: "ai-cloud-backups",
-    badge: "AI & Multi-Cloud",
+    badge: "AI & Optional Cloud",
     title: "AI Copilot & Automated Backups",
     description:
-      "Natural-language AI Copilot for sales insights and menu engineering, paired with real-time Cloudflare D1 sync and automated S3, Google Drive, or MongoDB backups.",
+      "AI insights, optional Cloud HQ synchronisation and configured backup destinations are capability-catalogue items. Provider availability depends on enabled modules, deployment configuration and the current pilot build.",
     icon: "Sparkles",
-    highlights: ["AI sales & menu insights", "Cloudflare D1 multi-outlet HQ", "S3, Google Drive & MongoDB backups"],
+    highlights: ["AI insights where enabled", "Optional Cloud HQ synchronisation", "Backups to configured destinations where enabled"],
   },
 ];
 

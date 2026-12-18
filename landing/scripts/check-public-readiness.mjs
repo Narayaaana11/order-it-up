@@ -18,9 +18,10 @@ function loadEnvFile(fileName) {
   }
 }
 
+// Load least-specific files first; real process environment wins over all files.
 loadEnvFile(".env");
-loadEnvFile(".env.local");
 loadEnvFile(".env.production");
+loadEnvFile(".env.local");
 loadEnvFile(".env.production.local");
 
 const required = {
@@ -36,7 +37,10 @@ const missing = [];
 
 for (const [key, description] of Object.entries(required)) {
   const value = (process.env[key] || "").trim();
-  if (!value || value.length < 3 || placeholder.test(value)) {
+  const minimumLength =
+    key === "NEXT_PUBLIC_OIU_CORRESPONDENCE_ADDRESS" ? 12 :
+    key === "NEXT_PUBLIC_OIU_OPERATOR_DESC" ? 10 : 3;
+  if (!value || value.length < minimumLength || placeholder.test(value)) {
     missing.push(`${key}: ${description}`);
   }
 }
