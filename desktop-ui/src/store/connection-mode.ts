@@ -46,8 +46,22 @@ function readStoredString(key: string): string | null {
   return localStorage.getItem(key);
 }
 
+function resolveInitialConnectionMode(): DesktopConnectionMode {
+  if (typeof window === 'undefined') return 'local';
+  const savedAuthMode = localStorage.getItem('oiu_auth_mode');
+  if (savedAuthMode === 'local' || savedAuthMode === 'offline_stall') return 'local';
+  if (savedAuthMode === 'cloud') return 'cloud';
+  const { hostname, protocol } = window.location;
+  const isLocalHost =
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname.endsWith('.local') ||
+    protocol === 'http:';
+  return isLocalHost ? 'local' : 'cloud';
+}
+
 export const useConnectionModeStore = create<ConnectionModeState>((set) => ({
-  mode: typeof window !== 'undefined' && localStorage.getItem('oiu_auth_mode') === 'local' ? 'local' : 'cloud',
+  mode: resolveInitialConnectionMode(),
   manualOffline: false,
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   syncing: false,
@@ -100,8 +114,9 @@ export async function checkCloudReachable(): Promise<boolean> {
   try {
     const isLocalDevProxy =
       typeof window !== 'undefined' &&
-      window.location.port === '3000' &&
-      process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true';
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+      (window.location.port === '3001' ||
+        (window.location.port === '3000' && process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true'));
     const cloudBase = (isLocalDevProxy ? `${window.location.origin}/cloud-proxy` : getCloudApiUrl()).replace(/\/$/, '');
     const res = await fetch(`${cloudBase}/health`, {
       method: 'GET',

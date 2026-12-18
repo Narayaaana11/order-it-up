@@ -49,13 +49,6 @@ function LoginContent() {
   useEffect(() => {
     if (!isElectronEnvironment()) return;
 
-    fetch('/api/auth/setup/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.needsSetup) router.replace('/setup');
-      })
-      .catch(() => {});
-
     fetch('/api/health')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -73,7 +66,7 @@ function LoginContent() {
         }
       })
       .catch(() => {});
-  }, [router, t]);
+  }, [t]);
 
   useEffect(() => {
     loadFromStorage();

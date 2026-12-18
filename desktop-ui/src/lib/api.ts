@@ -12,10 +12,10 @@ let authRedirectInProgress = false;
 function resolveCloudApiBase(): string {
   if (
     typeof window !== 'undefined' &&
-    !isElectronEnvironment() &&
     !isCapacitorEnvironment() &&
-    window.location.port === '3000' &&
-    process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true'
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+    (window.location.port === '3001' ||
+      (window.location.port === '3000' && process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true'))
   ) {
     return `${window.location.origin}/cloud-proxy`;
   }
@@ -93,7 +93,7 @@ export function isCloudApiActive(): boolean {
     return false;
   }
   if (isElectronEnvironment() || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-    return conn.mode === 'cloud' && localStorage.getItem('oiu_auth_mode') !== 'local';
+    return conn.mode === 'cloud' && localStorage.getItem('oiu_auth_mode') === 'cloud';
   }
   return !(
     window.location.hostname.endsWith('.local') ||
@@ -142,8 +142,8 @@ function attachAuthToken(instance: typeof api, forceCloud = false) {
       const useCloud = forceCloud || isCloudApiActive();
       if (!forceCloud) {
         const reqUrl = String(config.url || '');
-        // System outbox & sync status endpoints always live on local Express (:3001)
-        const isLocalSystem = reqUrl.startsWith('/system/');
+        // System outbox, sync status, and local setup endpoints always live on local Express (:3001)
+        const isLocalSystem = reqUrl.startsWith('/system/') || reqUrl.startsWith('/auth/setup/');
         const resolvedBase = isLocalSystem || !useCloud ? getLocalApiBaseUrl() : CLOUD_API_BASE;
         config.baseURL = resolvedBase;
         // Local Express baseURL already ends with '/api'; strip duplicate '/api' prefix on caller URLs.

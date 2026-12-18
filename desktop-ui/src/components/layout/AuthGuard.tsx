@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useTranslations } from 'use-intl';
 import { useAuthStore } from '@/store/auth';
-import api, { isCapacitorEnvironment, isElectronEnvironment } from '@/lib/api';
+import { isCapacitorEnvironment, isElectronEnvironment } from '@/lib/api';
 import { showPrintLanguageLoadErrorsToast } from '@/lib/printer/warnings-toast';
 import { getRoleDefaultRoute, type UserRoleInfo } from '@/lib/role-routing';
 
@@ -44,13 +44,6 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const printLanguageLoadErrors = useAuthStore((s) => s.printLanguageLoadErrors);
   const router = useRouter();
   const pathname = usePathname();
-  const [needsSetup, setNeedsSetup] = useState<boolean | null>(() => {
-    // In web / Cloudflare deployment, there is no desktop SQLite setup wizard
-    if (typeof window !== 'undefined' && !isElectronEnvironment()) {
-      return false;
-    }
-    return null;
-  });
 
   const isRootPath = pathname === '/';
   const isPublicPath = isRootPath || PUBLIC_PATHS.some(p => p !== '/' && (pathname === p || pathname?.startsWith(p + '/')));
@@ -68,50 +61,25 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     showPrintLanguageLoadErrorsToast(printLanguageLoadErrors);
   }, [printLanguageLoadErrors]);
 
-  // Single effect: determine where to redirect after auth state + setup status are known
+  // Single effect: determine where to redirect after auth state is known
   useEffect(() => {
     if (loading) return; // wait for auth state to load
 
-    // If we don't know setup status yet, fetch it (desktop only)
-    if (!isStandalonePath && needsSetup === null && isElectronEnvironment()) {
-      const controller = new AbortController();
-      let active = true;
-      api.get('/auth/setup/status', { signal: controller.signal })
-        .then(({ data }) => {
-          if (active) setNeedsSetup(Boolean(data?.needsSetup));
-        })
-        .catch((err) => {
-          if (!active || (err instanceof Error && (err.name === 'CanceledError' || err.name === 'AbortError'))) return;
-          console.error('[AuthGuard] Failed to check setup status:', err);
-          // Fail closed: do not allow normal app routes when setup state is unknown.
-          setNeedsSetup(true);
-        });
-      return () => {
-        active = false;
-        controller.abort();
-      };
-    }
-
-    if (needsSetup && !isSetupPath && isElectronEnvironment()) {
-      router.push('/setup');
-      return;
-    }
-
     if (isPublicPath) return; // don't redirect from public paths
 
-    // Auth loaded + setup status known + not on public path
+    // Auth loaded + not on public path
     if (!user) {
       router.push('/auth/login');
     } else if (!currentTenant && isElectronEnvironment()) {
       router.push('/auth/login?select_tenant=true');
     }
-  }, [loading, user, currentTenant, isPublicPath, isSetupPath, isStandalonePath, needsSetup, router]);
+  }, [loading, user, currentTenant, isPublicPath, router]);
 
   if (isStandalonePath || isSetupPath || isPublicPath) {
     return <>{children}</>;
   }
 
-  if (loading || (isElectronEnvironment() && (needsSetup === null || needsSetup === true))) {
+  if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted">
         <div className="flex flex-col items-center gap-3">

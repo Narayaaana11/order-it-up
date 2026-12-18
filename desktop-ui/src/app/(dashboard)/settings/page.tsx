@@ -5479,7 +5479,7 @@ export default function SettingsPage() {
         onConfirm={handleInitializeDatabase}
         onSuccess={() => {
           toast.success(t('dbInitializedRedirecting'));
-          setTimeout(() => window.location.replace('/setup'), 1200);
+          setTimeout(() => window.location.replace('/auth/login'), 1200);
         }}
       />
       {isAdmin && isDirty && (

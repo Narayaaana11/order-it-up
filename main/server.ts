@@ -17,6 +17,7 @@ import { initFromDb as initWhatsAppFromDb } from './services/whatsapp';
 import { API_JSON_BODY_LIMIT } from './http-limits';
 import { buildCspHeader } from './csp';
 import { resolveContainedPath } from './lib/path-containment';
+import { DEFAULT_CLOUD_SERVER_URL } from './services/cloud-sync';
 
 let server: http.Server | null = null;
 let app: Express;
@@ -218,6 +219,44 @@ export function startServer(): Promise<void> {
       next();
     });
 
+    // ── Local Cloud API proxy (avoids browser CORS from http://localhost:3001) ──
+    app.use('/cloud-proxy', async (req: Request, res: Response) => {
+      const clientIp = req.ip || req.socket.remoteAddress || '';
+      if (!LOOPBACK_IPS.has(clientIp) && !isAllowedPrivateIp(clientIp)) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const targetBase = (process.env.OIU_CLOUD_SERVER_URL || DEFAULT_CLOUD_SERVER_URL).replace(/\/+$/, '');
+      const targetUrl = `${targetBase}${req.url.startsWith('/') ? req.url : `/${req.url}`}`;
+      const forwardHeaders: Record<string, string> = {};
+      for (const name of ['authorization', 'content-type', 'accept', 'x-org-id', 'idempotency-key', 'x-requested-with']) {
+        const val = req.headers[name];
+        if (typeof val === 'string' && val.length > 0) {
+          forwardHeaders[name] = val;
+        }
+      }
+      const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+      const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+      const body = hasBody
+        ? (rawBody && rawBody.length > 0 ? new Uint8Array(rawBody) : (req.body && Object.keys(req.body).length > 0 ? JSON.stringify(req.body) : undefined))
+        : undefined;
+      try {
+        const upstream = await fetch(targetUrl, {
+          method: req.method,
+          headers: forwardHeaders,
+          body,
+          signal: AbortSignal.timeout(15_000),
+        });
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.status(upstream.status).send(buf);
+      } catch (err: any) {
+        const status = err?.name === 'TimeoutError' ? 504 : 502;
+        res.status(status).json({ error: 'Cloud API unreachable' });
+      }
+    });
+
     // ── Auth middleware (skips /api/health and /api/auth) ─────────────
     app.use(requireAuth);
 
@@ -275,7 +314,7 @@ export function startServer(): Promise<void> {
       app.use(express.static(frontendDir, { dotfiles: 'allow', index: false }));
 
       // Redirect root to /auth/login/ and serve each Next.js static route index directly.
-      app.get(/^(?!\/api|\/admin).*$/, staticRouteRateLimit(), (req: Request, res: Response) => {
+      app.get(/^(?!\/api|\/admin|\/cloud-proxy).*$/, staticRouteRateLimit(), (req: Request, res: Response) => {
         if (req.path === '/' || req.path === '') {
           res.redirect(302, '/auth/login/');
           return;
