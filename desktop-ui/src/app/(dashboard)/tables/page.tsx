@@ -12,6 +12,7 @@ import type { Table, Customer, Order, OrderItem } from '@/lib/types';
 import FloorplanEditor from '@/components/tables/FloorplanEditor';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth';
+import { useBranchStore } from '@/store/branch';
 import { countryName } from '@/lib/countries';
 import { parsePhone, dialCodeFor } from '@/lib/phone';
 import { useTranslations, type AppConfig } from 'use-intl';
@@ -236,10 +237,23 @@ export default function TablesPage() {
     localStorage.setItem('tables_showDetails', String(next));
   };
 
+  const {
+    branches,
+    selectedBranchId,
+    resolved: branchResolved,
+    canSelectAll,
+    setSelectedBranchId,
+  } = useBranchStore();
+
+  const tablesQueryParams = isCloudApiActive() && selectedBranchId && selectedBranchId !== 'all'
+    ? `&branch_id=${encodeURIComponent(selectedBranchId)}`
+    : '';
+
   const fetchTables = async () => {
+    if (isCloudApiActive() && !branchResolved) return;
     try {
       // The management screen must see inactive tables so they can be reactivated.
-      const { data } = await api.get('/tables?include_inactive=1');
+      const { data } = await api.get(`/tables?include_inactive=1${tablesQueryParams}`);
       setTables(data.tables || []);
     } catch {
       toast.error(tTables('loadFailed'));
@@ -249,12 +263,18 @@ export default function TablesPage() {
   };
 
   const { connected: cloudWsConnected } = useCloudRealtime({
-    enabled: isCloudApiActive(),
+    enabled: isCloudApiActive() && branchResolved,
     types: ['table.updated', 'order.created', 'order.updated'],
     onEvent: () => {
       void fetchTables();
       if (view === 'plan' || showDetails) {
-        api.get('/orders', { params: { status: isElectronEnvironment() ? 'pending,preparing,ready,served' : 'active', per_page: 500 } })
+        api.get('/orders', {
+          params: {
+            status: isElectronEnvironment() ? 'pending,preparing,ready,served' : 'active',
+            per_page: 500,
+            ...(isCloudApiActive() && selectedBranchId && selectedBranchId !== 'all' ? { branch_id: selectedBranchId } : {}),
+          },
+        })
           .then(({ data }) => setOrders((data.orders || []).map((order: Order & { kitchen_status?: string }) => ({
             ...order,
             status: (order.kitchen_status || order.status) as Order['status'],
@@ -265,8 +285,9 @@ export default function TablesPage() {
   });
 
   useEffect(() => {
+    if (isCloudApiActive() && !branchResolved) return;
     const cached = usePosDataCacheStore.getState().getSnapshot(getPosCacheKey());
-    if (cached && cached.tables.length > 0) {
+    if (cached && cached.tables.length > 0 && (!selectedBranchId || selectedBranchId === 'all')) {
       setTables(cached.tables.map((t: Table & { table_number?: string; number?: string }) => ({
         ...t,
         name: t.name || t.table_number || t.number || '',
@@ -274,7 +295,7 @@ export default function TablesPage() {
       setLoading(false);
     }
     const load = () => {
-      api.get('/tables?include_inactive=1')
+      api.get(`/tables?include_inactive=1${tablesQueryParams}`)
         .then(({ data }) => setTables((data.tables || []).map((t: Table & { table_number?: string; number?: string }) => ({
           ...t,
           name: t.name || t.table_number || t.number || '',
@@ -286,7 +307,7 @@ export default function TablesPage() {
     const interval = setInterval(load, cloudWsConnected ? 30000 : 10000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutMode, cloudWsConnected]);
+  }, [layoutMode, cloudWsConnected, selectedBranchId, branchResolved]);
 
   // Clear stale order list immediately when details panel is hidden.
   const [syncedShowDetails, setSyncedShowDetails] = useState(showDetails);
@@ -440,10 +461,11 @@ export default function TablesPage() {
   const visibleTables = activeFloor === 'all' ? tables : tables.filter((table) => table.floor?.trim() === activeFloor);
 
   const locationBadge = (table: Table) => {
-    if (!table.floor && !table.section) return null;
+    const branchName = branches.find((b) => b.id === (table as Table & { branch_id?: string }).branch_id)?.name;
+    if (!table.floor && !table.section && !branchName) return null;
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-        <MapPin size={11} /> {[table.floor, table.section].filter(Boolean).join(' · ')}
+        <MapPin size={11} /> {[branchName, table.floor, table.section].filter(Boolean).join(' · ')}
       </span>
     );
   };
@@ -452,7 +474,21 @@ export default function TablesPage() {
     <div>
       <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <h1 className="text-2xl font-bold text-foreground">{tTables('title')}</h1>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {isCloudApiActive() && branches.length > 1 && (
+            <select
+              aria-label="Filter tables by outlet"
+              data-testid="tables-branch-filter"
+              value={selectedBranchId}
+              onChange={(e) => setSelectedBranchId(e.target.value)}
+              className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground"
+            >
+              {canSelectAll && <option value="all">All Outlets ({branches.length})</option>}
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          )}
           <div className="flex items-center gap-1 rounded-xl bg-muted p-1">
             <button
               onClick={() => { setView('list'); setLayoutMode(false); }}

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { cloudApi, getCloudWsUrl, isCloudApiActive } from '@/lib/api';
+import { useBranchStore } from '@/store/branch';
 
 export type CloudRealtimeEventType =
   | 'order.created'
@@ -44,9 +45,7 @@ let sharedConnected = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectAttempt = 0;
-let activeBranchId: string | null = null;
 let activeConnectionKey: string | null = null;
-let branchResolvePromise: Promise<string | null> | null = null;
 const branchSeqCursors = new Map<string, number>();
 const branchConnectedOnce = new Set<string>();
 const seenEventIds = new Set<string>();
@@ -183,22 +182,19 @@ function notifyEvent(event: CloudRealtimeEvent) {
 
 function readStoredBranchId(): string | null {
   if (typeof window === 'undefined') return null;
+  const branchState = useBranchStore.getState();
+  const orgId = readStoredOrgId();
+  if (branchState.resolved && (!orgId || branchState.orgId === orgId)) {
+    const effective = branchState.getEffectiveBranchId();
+    if (effective) return effective;
+  }
   try {
-    const selectedBranch = localStorage.getItem('selected_branch_id');
-    if (selectedBranch && selectedBranch.trim()) return selectedBranch.trim();
     const rawUser = localStorage.getItem('user');
     if (rawUser) {
       const parsedUser = JSON.parse(rawUser) as { assigned_branch_id?: string | null; branch_id?: string | null };
       if (parsedUser?.assigned_branch_id) return String(parsedUser.assigned_branch_id);
       if (parsedUser?.branch_id) return String(parsedUser.branch_id);
     }
-    const rawTenant = localStorage.getItem('tenant');
-    if (rawTenant) {
-      const parsedTenant = JSON.parse(rawTenant) as { branch_id?: string | null };
-      if (parsedTenant?.branch_id) return String(parsedTenant.branch_id);
-    }
-    const cachedBranch = sessionStorage.getItem('oiu_active_branch_id');
-    if (cachedBranch) return cachedBranch;
   } catch {
     // Ignore storage parse failures
   }
@@ -206,36 +202,31 @@ function readStoredBranchId(): string | null {
 }
 
 async function resolveBranchId(preferredBranchId?: string | null): Promise<string | null> {
-  if (preferredBranchId && preferredBranchId.trim()) {
-    return preferredBranchId.trim();
+  const orgId = readStoredOrgId();
+  const branchState = useBranchStore.getState();
+  if (orgId && (!branchState.resolved || branchState.orgId !== orgId)) {
+    let role: string | null = null;
+    let assignedBranchId: string | null = null;
+    try {
+      const rawUser = localStorage.getItem('user');
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser) as { role?: string; assigned_branch_id?: string | null };
+        role = parsed.role || null;
+        assignedBranchId = parsed.assigned_branch_id || null;
+      }
+    } catch {}
+    await branchState.loadBranches(orgId, role, assignedBranchId);
   }
-  const stored = readStoredBranchId();
-  if (stored) {
-    return stored;
+  const latest = useBranchStore.getState();
+  if (preferredBranchId && preferredBranchId.trim() && preferredBranchId.trim() !== 'all') {
+    const trimmed = preferredBranchId.trim();
+    if (!latest.resolved || latest.branches.some((b) => b.id === trimmed)) {
+      return trimmed;
+    }
   }
-  if (activeBranchId) return activeBranchId;
-  if (!branchResolvePromise) {
-    branchResolvePromise = cloudApi
-      .get('/api/branches')
-      .then((res) => {
-        const branches = (res.data?.branches || []) as Array<{ id?: string }>;
-        const firstId = branches[0]?.id ? String(branches[0].id) : null;
-        if (firstId) {
-          activeBranchId = firstId;
-          try {
-            sessionStorage.setItem('oiu_active_branch_id', firstId);
-          } catch {
-            // Ignore sessionStorage failures
-          }
-        }
-        return firstId;
-      })
-      .catch(() => null)
-      .finally(() => {
-        branchResolvePromise = null;
-      });
-  }
-  return branchResolvePromise;
+  const effective = latest.getEffectiveBranchId();
+  if (effective) return effective;
+  return readStoredBranchId();
 }
 
 function clearTimers() {
@@ -249,19 +240,32 @@ function clearTimers() {
   }
 }
 
+let disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null;
+
 function disconnectSharedSocket() {
   clearTimers();
   if (sharedWs) {
-    sharedWs.onopen = null;
-    sharedWs.onmessage = null;
-    sharedWs.onclose = null;
-    sharedWs.onerror = null;
-    try {
-      sharedWs.close();
-    } catch {
-      // Ignore close errors
-    }
+    const wsToClose = sharedWs;
     sharedWs = null;
+    wsToClose.onmessage = null;
+    wsToClose.onclose = null;
+    wsToClose.onerror = null;
+    if (wsToClose.readyState === WebSocket.CONNECTING) {
+      wsToClose.onopen = () => {
+        try {
+          wsToClose.close();
+        } catch {
+          // Ignore close errors
+        }
+      };
+    } else {
+      wsToClose.onopen = null;
+      try {
+        wsToClose.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
   }
   if (sharedConnected) {
     notifyStatus(false);
@@ -288,7 +292,6 @@ async function ensureSharedConnection(preferredBranchId?: string | null) {
     notifyResync();
   }
 
-  activeBranchId = branchId;
   activeConnectionKey = connectionKey;
 
   if (sharedWs && (sharedWs.readyState === WebSocket.OPEN || sharedWs.readyState === WebSocket.CONNECTING)) {
@@ -439,6 +442,10 @@ export function useCloudRealtime({
       }
     };
 
+    if (disconnectGraceTimer) {
+      clearTimeout(disconnectGraceTimer);
+      disconnectGraceTimer = null;
+    }
     eventListeners.add(handleEvent);
     statusListeners.add(handleStatus);
     resyncListeners.add(handleResync);
@@ -465,7 +472,12 @@ export function useCloudRealtime({
       statusListeners.delete(handleStatus);
       resyncListeners.delete(handleResync);
       if (eventListeners.size === 0) {
-        disconnectSharedSocket();
+        disconnectGraceTimer = setTimeout(() => {
+          disconnectGraceTimer = null;
+          if (eventListeners.size === 0) {
+            disconnectSharedSocket();
+          }
+        }, 150);
       }
     };
   }, [enabled, branchId]);

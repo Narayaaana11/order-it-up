@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import api, { createPollingController, isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useAuthStore } from '@/store/auth';
+import { useBranchStore } from '@/store/branch';
 import { Button } from '@/components/ui/button';
 import { AppSelect } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -222,42 +223,15 @@ export default function OrdersPage() {
   const [printHistory, setPrintHistory] = useState<Record<number, { id: number; print_type: string; user_name: string; printed_at: string }[]>>({});
   const fetchedBillIdsRef = useRef<Set<number>>(new Set());
 
-  // Multi-outlet branch context for cloud/web sessions
-  const [activeBranchId, setActiveBranchId] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('selected_branch_id') || '';
-    }
-    return '';
-  });
-  const [availableBranches, setAvailableBranches] = useState<Array<{ id: string; name: string }>>([]);
-
-  // Load available branches for cloud web users
-  useEffect(() => {
-    if (!isCloudApiActive()) return;
-    let cancelled = false;
-    async function loadBranches() {
-      try {
-        const { data } = await api.get('/branches');
-        const branches = Array.isArray(data?.branches) ? data.branches : (Array.isArray(data) ? data : []);
-        if (!cancelled && branches.length > 0) {
-          setAvailableBranches(branches);
-          setActiveBranchId((curr) => {
-            if (curr && branches.some((b: any) => b.id === curr)) return curr;
-            const chosen = branches[0].id;
-            if (typeof window !== 'undefined') {
-              localStorage.setItem('selected_branch_id', chosen);
-              window.dispatchEvent(new Event('selected_branch_changed'));
-            }
-            return chosen;
-          });
-        }
-      } catch {
-        // Fall back gracefully
-      }
-    }
-    loadBranches();
-    return () => { cancelled = true; };
-  }, []);
+  // Multi-outlet branch context for cloud/web sessions (org-scoped & validated)
+  const {
+    branches: availableBranches,
+    selectedBranchId: activeBranchId,
+    resolved: branchResolved,
+    canSelectAll,
+    setSelectedBranchId: setGlobalBranchId,
+    getEffectiveBranchId,
+  } = useBranchStore();
 
   // Add Item modal states
   const [products, setProducts] = useState<Product[]>([]);
@@ -329,7 +303,7 @@ export default function OrdersPage() {
 
   const fetchOrders = async (branchIdOverride?: string) => {
     const branchToUse = branchIdOverride !== undefined ? branchIdOverride : activeBranchId;
-    if (isCloudApiActive() && !branchToUse) {
+    if (isCloudApiActive() && (!branchResolved || !branchToUse)) {
       setLoading(false);
       return;
     }
@@ -337,8 +311,10 @@ export default function OrdersPage() {
     try {
       setLoading(true);
       const params: Record<string, any> = { per_page: 50 };
-      if (isCloudApiActive() && branchToUse) {
-        params.branch_id = branchToUse;
+      if (isCloudApiActive()) {
+        if (branchToUse && branchToUse !== 'all') {
+          params.branch_id = branchToUse;
+        }
         params.limit = 50;
       }
       const { data } = await api.get('/orders', { params });
@@ -360,19 +336,16 @@ export default function OrdersPage() {
   };
 
   const handleBranchChange = (newBranchId: string) => {
-    setActiveBranchId(newBranchId);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('selected_branch_id', newBranchId);
-      window.dispatchEvent(new Event('selected_branch_changed'));
-    }
+    setGlobalBranchId(newBranchId);
     setOrders([]);
     fetchedBillIdsRef.current.clear();
     fetchOrders(newBranchId);
   };
 
+  const realtimeBranchId = getEffectiveBranchId();
   const { connected: cloudWsConnected } = useCloudRealtime({
-    enabled: isCloudApiActive(),
-    branchId: activeBranchId || undefined,
+    enabled: isCloudApiActive() && branchResolved && Boolean(realtimeBranchId),
+    branchId: realtimeBranchId || undefined,
     types: ['order.created', 'order.updated', 'kds.updated'],
     onEvent: () => {
       void fetchOrders(activeBranchId);
@@ -381,13 +354,15 @@ export default function OrdersPage() {
 
   // Visibility-aware live cross-device order polling with exponential backoff
   useEffect(() => {
-    if (!isElectronEnvironment() && !activeBranchId) return;
+    if (!isElectronEnvironment() && (!branchResolved || !activeBranchId)) return;
 
     const controller = createPollingController(async () => {
       try {
         const params: Record<string, any> = { per_page: 50 };
         if (!isElectronEnvironment()) {
-          params.branch_id = activeBranchId;
+          if (activeBranchId && activeBranchId !== 'all') {
+            params.branch_id = activeBranchId;
+          }
           params.limit = 50;
         }
         const { data } = await api.get('/orders', { params });
@@ -1228,7 +1203,10 @@ export default function OrdersPage() {
             onValueChange={handleBranchChange}
             aria-label="Active Store Branch"
             className="border-brand/50 bg-brand/5 text-brand font-semibold"
-            options={availableBranches.map((b) => ({ value: b.id, label: b.name }))}
+            options={[
+              ...(canSelectAll ? [{ value: 'all', label: `All Outlets (${availableBranches.length})` }] : []),
+              ...availableBranches.map((b) => ({ value: b.id, label: b.name })),
+            ]}
           />
         )}
 

@@ -597,16 +597,70 @@ export function extractPurchaseInvoiceDraft(
   vendorId?: string | null
 ): InvoiceOcrDraft {
   const text = String(rawText || '');
-  const invMatch = text.match(/(?:invoice\s*(?:no|#|number)?[:\s-]*)([A-Z0-9\-\/]{3,32})/i);
+  const invMatch = text.match(/(?:invoice\s*(?:no|#|number)?[:\s-]+)([A-Z0-9\-\/]{3,32})/i);
   const dateMatch = text.match(/(\d{4}-\d{2}-\d{2}|\d{2}[\/\-]\d{2}[\/\-]\d{4})/);
-  const totalMatch = text.match(/(?:grand\s*total|total\s*amount|net\s*payable|total)[:\s₹INR]*([\d,]+(?:\.\d{1,2})?)/i);
-  const taxMatch = text.match(/(?:gst|tax|cgst\+sgst)[:\s₹INR]*([\d,]+(?:\.\d{1,2})?)/i);
+
+  const parseNum = (m: RegExpMatchArray | null): number | null => {
+    if (!m?.[1]) return null;
+    const val = Number(m[1].replace(/,/g, ''));
+    return Number.isFinite(val) ? val : null;
+  };
+
+  // Match Grand Total / Net Payable / Total Amount first, avoiding "Subtotal"
+  const grandTotalMatch = text.match(/(?:grand\s*total|net\s*payable|invoice\s*total|total\s*amount)\s*[:\-]?\s*(?:₹|INR|Rs\.?)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const standaloneTotalMatch = text.match(/(?:^|\n)\s*total\s*[:\-]\s*(?:₹|INR|Rs\.?)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const totalAmount = parseNum(grandTotalMatch) ?? parseNum(standaloneTotalMatch);
+
+  const subtotalMatch = text.match(/sub[\s\-]*total\s*[:\-]?\s*(?:₹|INR|Rs\.?)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const explicitSubtotal = parseNum(subtotalMatch);
+
+  // Extract tax: sum CGST + SGST if both present, else IGST, else GST/Tax (skipping percentage numbers like "GST 5%:")
+  const cgstMatch = text.match(/\bcgst(?:\s*\d+(?:\.\d+)?%)?\s*[:\-]\s*(?:₹|INR|Rs\.?)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const sgstMatch = text.match(/\bsgst(?:\s*\d+(?:\.\d+)?%)?\s*[:\-]\s*(?:₹|INR|Rs\.?)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const igstMatch = text.match(/\bigst(?:\s*\d+(?:\.\d+)?%)?\s*[:\-]\s*(?:₹|INR|Rs\.?)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const gstMatch = text.match(/\b(?:gst|tax|cgst\+sgst)(?:\s*@?\s*\d+(?:\.\d+)?%)?\s*[:\-]\s*(?:₹|INR|Rs\.?)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+
+  let taxAmount: number | null = null;
+  const cgstVal = parseNum(cgstMatch);
+  const sgstVal = parseNum(sgstMatch);
+  if (cgstVal !== null || sgstVal !== null) {
+    taxAmount = Number(((cgstVal ?? 0) + (sgstVal ?? 0)).toFixed(2));
+  } else {
+    taxAmount = parseNum(igstMatch) ?? parseNum(gstMatch);
+  }
+
+  const subtotal = explicitSubtotal !== null
+    ? explicitSubtotal
+    : (totalAmount !== null && taxAmount !== null ? Number((totalAmount - taxAmount).toFixed(2)) : null);
+
+  // Parse structured line items (e.g. "Basmati Rice | 10 | 90 | 900" or "2x Basmati Rice @ 90 = 180")
+  const extractedLines: Array<{ description: string; quantity: number; unit_price: number; total: number }> = [];
+  for (const line of text.split(/\r?\n/)) {
+    const pipeMatch = line.match(/^\s*([A-Za-z][A-Za-z0-9\s\-]{2,40}?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(\d+(?:\.\d+)?)\s*$/);
+    if (pipeMatch) {
+      extractedLines.push({
+        description: pipeMatch[1].trim(),
+        quantity: Number(pipeMatch[2]),
+        unit_price: Number(pipeMatch[3]),
+        total: Number(pipeMatch[4]),
+      });
+      continue;
+    }
+    const multMatch = line.match(/^\s*(\d+(?:\.\d+)?)\s*[x×]\s*([A-Za-z][A-Za-z0-9\s\-]{2,40}?)\s*@\s*(?:₹|INR|Rs\.?)?\s*(\d+(?:\.\d+)?)(?:\s*=\s*(?:₹|INR|Rs\.?)?\s*(\d+(?:\.\d+)?))?\s*$/i);
+    if (multMatch) {
+      const qty = Number(multMatch[1]);
+      const unitPrice = Number(multMatch[3]);
+      extractedLines.push({
+        description: multMatch[2].trim(),
+        quantity: qty,
+        unit_price: unitPrice,
+        total: multMatch[4] ? Number(multMatch[4]) : Number((qty * unitPrice).toFixed(2)),
+      });
+    }
+  }
 
   const invoiceNumber = invMatch ? invMatch[1].trim() : null;
   const invoiceDate = dateMatch ? dateMatch[1] : null;
-  const totalAmount = totalMatch ? Number(totalMatch[1].replace(/,/g, '')) : null;
-  const taxAmount = taxMatch ? Number(taxMatch[1].replace(/,/g, '')) : null;
-  const subtotal = totalAmount !== null && taxAmount !== null ? Number((totalAmount - taxAmount).toFixed(2)) : null;
 
   let duplicateDetected = false;
   let duplicatePoNumber: string | null = null;
@@ -634,7 +688,7 @@ export function extractPurchaseInvoiceDraft(
     total_amount: totalAmount,
     duplicate_detected: duplicateDetected,
     duplicate_po_number: duplicatePoNumber,
-    extracted_lines: [],
+    extracted_lines: extractedLines,
     warnings,
   };
 }
@@ -719,12 +773,14 @@ export interface MarketingCampaignDraft {
 export function generateMarketingCampaignDraft(
   db: Database.Database,
   params: {
-    segment: string;
+    segment?: string;
+    target_segment?: string;
     channel: 'whatsapp' | 'email' | 'social';
     occasion?: string;
     offerCode?: string;
   }
 ): MarketingCampaignDraft {
+  const targetSegment = (params.segment || params.target_segment || 'all').trim() || 'all';
   const topProduct = db.prepare(`
     SELECT name, price FROM products WHERE is_active = 1 AND deleted_at IS NULL ORDER BY sort_order ASC, name ASC LIMIT 1
   `).get() as { name: string; price: number } | undefined;
@@ -735,7 +791,7 @@ export function generateMarketingCampaignDraft(
   const dishHighlight = topProduct ? `${topProduct.name} (₹${topProduct.price})` : 'our chef specials';
   const occasionLabel = params.occasion?.trim() || 'Weekend Special';
   const offerCode = params.offerCode?.trim() || 'OIU15';
-  const title = `${occasionLabel} — ${params.segment}`;
+  const title = `${occasionLabel} — ${targetSegment}`;
 
   const messageBody = params.channel === 'whatsapp'
     ? `Namaste! Celebrate ${occasionLabel} with ${dishHighlight}. Use code ${offerCode} on your next order for 15% off. Reply STOP to opt out.`
@@ -748,13 +804,13 @@ export function generateMarketingCampaignDraft(
   db.prepare(`
     INSERT INTO marketing_campaigns (id, title, channel, target_segment, message_body, offer_code, status, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)
-  `).run(id, title, params.channel, params.segment, messageBody, offerCode, ts, ts);
+  `).run(id, title, params.channel, targetSegment, messageBody, offerCode, ts, ts);
 
   return {
     id,
     title,
     channel: params.channel,
-    target_segment: params.segment,
+    target_segment: targetSegment,
     message_body: messageBody,
     offer_code: offerCode,
     status: 'draft',

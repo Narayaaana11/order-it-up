@@ -239,5 +239,15 @@ export function requiredPlanFeature(path: string, method: string): PlanFeature |
     return 'advancedReports';
   }
   if (path === '/api/transfers' || path === '/api/cloud/transfers') return 'inventoryTracking';
+  if (
+    path.startsWith('/api/ai/') &&
+    path !== '/api/ai/config' &&
+    path !== '/api/ai/test-connection' &&
+    path !== '/api/ai/kds-eta' &&
+    path !== '/api/ai/dish-sommelier' &&
+    path !== '/api/ai/waiter-chat'
+  ) {
+    return 'aiCopilot';
+  }
   return null;
 }

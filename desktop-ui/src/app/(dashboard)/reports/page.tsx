@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useTransition } from 'react';
 import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
+import { useBranchStore } from '@/store/branch';
 import { AppSelect } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
@@ -77,8 +78,9 @@ export default function ReportsPage() {
   const [preset, setPreset] = useState<'today' | 'yesterday' | '7days' | '30days' | 'custom'>('today');
   const [startDate, setStartDate] = useState(() => toLocalDateStr(new Date()));
   const [endDate, setEndDate] = useState(() => toLocalDateStr(new Date()));
-  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
-  const [selectedBranchId, setSelectedBranchId] = useState('');
+  const { branches, selectedBranchId: globalBranchId, resolved: branchResolved, setSelectedBranchId: setGlobalBranchId } = useBranchStore();
+  const selectedBranchId = globalBranchId === 'all' ? '' : globalBranchId;
+  const setSelectedBranchId = (val: string) => setGlobalBranchId(val || 'all');
 
   // Data states
   const [financial, setFinancial] = useState<FinancialStats | null>(null);
@@ -88,15 +90,7 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
   const fetchSeqRef = useRef(0);
 
-  useEffect(() => {
-    if (!isCloudApiActive()) return;
-    api.get('/branches')
-      .then((res) => {
-        const list = res.data?.branches || [];
-        setBranches(Array.isArray(list) ? list : []);
-      })
-      .catch(() => {});
-  }, []);
+  // Branch list is managed by useBranchStore
 
   // Quick preset dates
   const handlePreset = (newPreset: 'today' | 'yesterday' | '7days' | '30days') => {
@@ -204,11 +198,12 @@ export default function ReportsPage() {
   };
 
   useEffect(() => {
+    if (isCloudApiActive() && !branchResolved) return;
     startTransition(() => {
       void fetchReports();
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startDate, endDate, selectedBranchId]);
+  }, [startDate, endDate, selectedBranchId, branchResolved]);
 
   // Export CSV generator
   const exportToCSV = () => {

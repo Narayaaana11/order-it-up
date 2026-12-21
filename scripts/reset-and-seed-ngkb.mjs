@@ -73,9 +73,9 @@ const CUSTOMERS = [
 ];
 
 function scryptHash(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
+  const salt = crypto.randomBytes(16);
   const derived = crypto.scryptSync(password, salt, 32, { N: 16384, r: 8, p: 1 }).toString('hex');
-  return `scrypt$N=16384,r=8,p=1$${salt}$${derived}`;
+  return `scrypt$N=16384,r=8,p=1$${salt.toString('hex')}$${derived}`;
 }
 
 function sqlVal(v) {

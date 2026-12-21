@@ -7,6 +7,7 @@ import { THEME_REHYDRATION_EVENT } from './theme';
 import { isLanguage, type Language } from '../lib/i18n/languages';
 import { syncPrintPoliciesAtBootstrap } from '../lib/print-policy-bootstrap';
 import { useConnectionModeStore } from '../store/connection-mode';
+import { useBranchStore } from '../store/branch';
 
 let authOperation = 0;
 
@@ -202,6 +203,7 @@ export const useAuthStore = create<AuthState>((set) => {
   login: async (email: string, password: string, rememberMe = false, mode: LoginTargetMode = 'auto') => {
     const operation = ++authOperation;
     clearBillTemplateProvenance();
+    useBranchStore.getState().reset();
     const localCapable = isLocalServerCapable();
     const connState = useConnectionModeStore.getState();
     let resolvedMode: AuthMode =
@@ -339,9 +341,18 @@ export const useAuthStore = create<AuthState>((set) => {
     const matched = currentTenants.find((t) => String(t.id) === String(tenantId)) || null;
 
     if ((authMode === 'cloud' || !isElectronEnvironment()) && matched) {
+      useBranchStore.getState().reset();
       persistSession(useAuthStore.getState().token || '', matched, authMode);
       syncTenantLanguage(matched);
       set({ currentTenant: matched });
+      if (authMode === 'cloud' && matched?.id) {
+        const currentUser = useAuthStore.getState().user as { role?: string; assigned_branch_id?: string | null } | null;
+        void useBranchStore.getState().loadBranches(
+          String(matched.id),
+          matched.role || currentUser?.role,
+          currentUser?.assigned_branch_id,
+        );
+      }
       return;
     }
 
@@ -362,6 +373,7 @@ export const useAuthStore = create<AuthState>((set) => {
   logout: () => {
     ++authOperation;
     clearBillTemplateProvenance();
+    useBranchStore.getState().reset();
     const savedMode = typeof window !== 'undefined' ? localStorage.getItem('oiu_auth_mode') : null;
     if (savedMode !== 'cloud') {
       api.post('/auth/logout').catch(() => {});
@@ -497,6 +509,13 @@ export const useAuthStore = create<AuthState>((set) => {
             authMode: resolvedMode,
           });
           syncTenantLanguage(resolved);
+          if (resolvedMode === 'cloud' && resolved?.id && data.user?.role !== 'platform_admin') {
+            void useBranchStore.getState().loadBranches(
+              String(resolved.id),
+              resolved.role || data.user?.role,
+              data.user?.assigned_branch_id,
+            );
+          }
           return resolved && resolvedMode === 'local'
             ? syncPrintPoliciesAtBootstrap(resolved, usePosSettingsStore, () => operation === authOperation)
             : [];

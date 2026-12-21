@@ -248,11 +248,11 @@ async function runTests() {
     assert(resInsights.body.bcg_matrix !== undefined, 'BCG matrix returned');
     assert(resInsights.body.kitchen_metrics && typeof resInsights.body.kitchen_metrics.avg_turnaround_mins === 'number', 'Kitchen metrics returned with numeric turnaround');
 
-    // Verify guest menu & mobile client wiring
+    // Verify guest menu & desktop AI insights client wiring
     const menuPageSrc = fs.readFileSync(path.join(process.cwd(), 'desktop-ui/src/app/menu/page.tsx'), 'utf8');
     assert(menuPageSrc.includes('x-table-token'), 'Menu page sends x-table-token header for guest AI calls');
-    const mobileApiSrc = fs.readFileSync(path.join(process.cwd(), 'mobile/lib/services/api_service.dart'), 'utf8');
-    assert(mobileApiSrc.includes("insights['bcg_matrix']") && mobileApiSrc.includes("insights['prep_forecast']"), 'Flutter ApiService maps snake_case AI insights keys');
+    const aiInsightsSrc = fs.readFileSync(path.join(process.cwd(), 'desktop-ui/src/app/(dashboard)/ai-insights/page.tsx'), 'utf8');
+    assert(aiInsightsSrc.includes('bcg_matrix') && aiInsightsSrc.includes('prep_forecast'), 'Desktop AI Insights page maps snake_case AI insights keys');
 
     console.log(`\n========================================`);
     console.log(`OpenRouter AI Test Summary: ${passed}/${total} passed (${failed} failed)`);

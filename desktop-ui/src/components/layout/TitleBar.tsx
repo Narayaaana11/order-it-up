@@ -1,9 +1,11 @@
 'use client';
 
-import { UserCircle } from 'lucide-react';
+import { Store, UserCircle } from 'lucide-react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useTranslations } from 'use-intl';
 import { useAuthStore } from '@/store/auth';
+import { useBranchStore } from '@/store/branch';
+import { isCloudApiActive } from '@/lib/api';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Ltr } from './Ltr';
 import SyncIndicator from './SyncIndicator';
@@ -14,7 +16,8 @@ const getElectronCapability = () => typeof window !== 'undefined' && Boolean(win
 const getServerElectronCapability = () => false;
 
 export default function TitleBar() {
-  const { currentTenant, user } = useAuthStore();
+  const { currentTenant, user, authMode } = useAuthStore();
+  const { branches, selectedBranchId, resolved: branchResolved, canSelectAll, loadBranches, setSelectedBranchId } = useBranchStore();
   const tCommon = useTranslations('common');
   const tNav = useTranslations('nav');
   const tStaff = useTranslations('staff');
@@ -23,6 +26,16 @@ export default function TitleBar() {
     getElectronCapability,
     getServerElectronCapability,
   );
+
+  useEffect(() => {
+    if (!isCloudApiActive() && authMode !== 'cloud') return;
+    if (!currentTenant?.id || user?.role === 'platform_admin') return;
+    void loadBranches(
+      String(currentTenant.id),
+      currentTenant.role || user?.role,
+      (user as { assigned_branch_id?: string | null } | null)?.assigned_branch_id,
+    );
+  }, [authMode, currentTenant?.id, currentTenant?.role, user, loadBranches]);
 
   useEffect(() => {
     document.documentElement.dataset.oiuDesktopTitlebar = 'true';
@@ -83,6 +96,10 @@ export default function TitleBar() {
       : roleKey.charAt(0).toUpperCase() + roleKey.slice(1))
     : null;
 
+  const activeBranchLabel = selectedBranchId === 'all'
+    ? `All Outlets (${branches.length})`
+    : (branches.find((b) => b.id === selectedBranchId)?.name || '');
+
   return (
     <header
       data-testid="desktop-title-bar"
@@ -98,8 +115,36 @@ export default function TitleBar() {
           />
         </div>
 
-        {/* Trailing edge: Sync Indicator & Update badge */}
+        {/* Trailing edge: Global Outlet Selector, Sync Indicator & Update badge */}
         <div className="oiu-title-bar__interactive flo-title-bar__interactive pointer-events-auto ms-auto flex items-center gap-2">
+          {branchResolved && branches.length > 0 && (
+            branches.length > 1 ? (
+              <div className="flex items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 text-xs">
+                <Store className="size-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                <select
+                  aria-label="Active Outlet"
+                  data-testid="global-branch-selector"
+                  value={selectedBranchId}
+                  onChange={(e) => setSelectedBranchId(e.target.value)}
+                  className="bg-transparent text-xs font-medium text-foreground focus:outline-none max-w-[11rem] sm:max-w-[15rem] truncate cursor-pointer"
+                >
+                  {canSelectAll && <option value="all">All Outlets ({branches.length})</option>}
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <span
+                data-testid="global-branch-badge"
+                className="hidden sm:inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground max-w-[12rem] truncate"
+                title={activeBranchLabel}
+              >
+                <Store className="size-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{activeBranchLabel}</span>
+              </span>
+            )
+          )}
           <SyncIndicator />
           <UpdateBadge />
         </div>

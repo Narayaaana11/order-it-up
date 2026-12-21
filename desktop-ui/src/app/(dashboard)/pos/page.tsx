@@ -5,6 +5,7 @@ import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { getPosCacheKey, usePosDataCacheStore } from '@/store/pos-data-cache';
 import { useAuthStore } from '@/store/auth';
+import { useBranchStore } from '@/store/branch';
 import { useCartStore } from '@/store/cart';
 import { useHeldOrdersStore } from '@/store/held-orders';
 import { usePosSettingsStore } from '@/store/pos-settings';
@@ -715,7 +716,7 @@ export default function POSPage() {
         addItemsAttemptRef.current = null;
         setPendingOrder(null);
       } else {
-        const selectedBranchId = (typeof window !== 'undefined' ? localStorage.getItem('selected_branch_id') : null)
+        const selectedBranchId = useBranchStore.getState().getEffectiveBranchId()
           || (currentTenant as { branch_id?: string } | null)?.branch_id
           || undefined;
         const orderPayload = {

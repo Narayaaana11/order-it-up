@@ -180,25 +180,71 @@ export class AiToolsService {
     const [startUtc] = dayBoundsInTimezone(startDate, tz);
     const [, endUtc] = dayBoundsInTimezone(endDate, tz);
 
-    const rows = db.prepare(`
-      SELECT 
-        COALESCE(payment_method, 'cash') as method,
-        COUNT(*) as transaction_count,
-        SUM(amount) as total_amount
-      FROM payments
-      WHERE created_at >= ? AND created_at < ? AND status = 'completed'
-      GROUP BY method
-      ORDER BY total_amount DESC
-    `).all(startUtc, endUtc) as any[];
+    const bills = db.prepare(`
+      SELECT b.paid_amount, b.payment_details
+      FROM bills b
+      JOIN orders o ON o.id = b.order_id
+      WHERE COALESCE(b.paid_at, b.updated_at, b.created_at) >= ?
+        AND COALESCE(b.paid_at, b.updated_at, b.created_at) < ?
+        AND o.status != 'cancelled'
+        AND b.payment_status IN ('paid', 'partial')
+        AND COALESCE(b.paid_amount, 0) > 0
+    `).all(startUtc, endUtc) as Array<{ paid_amount: number; payment_details: string | null }>;
+
+    const methodMap = new Map<string, { transactions: number; amount: number }>();
+    const addMethod = (methodRaw: unknown, amountRaw: unknown) => {
+      const amount = Number(amountRaw || 0);
+      if (!Number.isFinite(amount) || amount <= 0) return;
+      const method = String(methodRaw || 'other').trim().toLowerCase() || 'other';
+      const cur = methodMap.get(method) || { transactions: 0, amount: 0 };
+      cur.transactions += 1;
+      cur.amount = Number((cur.amount + amount).toFixed(2));
+      methodMap.set(method, cur);
+    };
+
+    for (const bill of bills) {
+      const paid = Number(bill.paid_amount || 0);
+      let parsedList: any[] = [];
+      if (bill.payment_details) {
+        try {
+          const parsed = JSON.parse(bill.payment_details);
+          parsedList = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === 'object' ? [parsed] : []);
+        } catch {
+          parsedList = [];
+        }
+      }
+
+      if (parsedList.length > 0) {
+        let recordedSum = 0;
+        for (const entry of parsedList) {
+          if (!entry || typeof entry !== 'object') continue;
+          const m = entry.custom_method_name || entry.method || entry.payment_method || 'other';
+          const amt = Number(entry.amount ?? (parsedList.length === 1 ? paid : 0));
+          if (Number.isFinite(amt) && amt > 0) {
+            addMethod(m, amt);
+            recordedSum += amt;
+          }
+        }
+        if (recordedSum === 0 && paid > 0) {
+          addMethod('other', paid);
+        }
+      } else {
+        addMethod('other', paid);
+      }
+    }
+
+    const data = Array.from(methodMap.entries())
+      .map(([method, stats]) => ({
+        method,
+        transactions: stats.transactions,
+        amount: stats.amount,
+      }))
+      .sort((a, b) => b.amount - a.amount);
 
     return {
       tool: 'payment_split',
       params: { startDate, endDate, timezone: tz },
-      data: rows.map((r) => ({
-        method: r.method,
-        transactions: Number(r.transaction_count || 0),
-        amount: Number(r.total_amount || 0),
-      })),
+      data,
     };
   }
 
@@ -444,23 +490,28 @@ export class AiToolsService {
     if (!isToolAllowedForRole(role, toolName)) {
       throw Object.assign(new Error(`Role "${role}" is not permitted to access "${toolName}"`), { statusCode: 403 });
     }
+    const normalizedParams: Record<string, any> = {
+      ...params,
+      startDate: params.startDate ?? params.start_date,
+      endDate: params.endDate ?? params.end_date,
+    };
     switch (toolName) {
       case 'sales_summary':
-        return this.getSalesSummary(params);
+        return this.getSalesSummary(normalizedParams);
       case 'top_items':
-        return this.getTopItems(params);
+        return this.getTopItems(normalizedParams);
       case 'hourly_sales':
-        return this.getHourlySales(params);
+        return this.getHourlySales(normalizedParams);
       case 'payment_split':
-        return this.getPaymentSplit(params);
+        return this.getPaymentSplit(normalizedParams);
       case 'low_stock':
         return this.getLowStock();
       case 'food_cost_by_item':
-        return this.getFoodCostByItem(params);
+        return this.getFoodCostByItem(normalizedParams);
       case 'pnl_summary':
-        return this.getPnlSummary(params);
+        return this.getPnlSummary(normalizedParams);
       case 'audit_anomalies':
-        return this.getAuditAnomalies(params);
+        return this.getAuditAnomalies(normalizedParams);
       case 'customer_cohorts':
         return this.getCustomerCohortSummary();
       default:

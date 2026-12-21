@@ -194,8 +194,13 @@ function installGetDeduplication(instance: typeof api) {
       ? (localStorage.getItem('cloud_token') || localStorage.getItem('token') || '')
       : (localStorage.getItem('token') || localStorage.getItem('cloud_token') || '');
     const branch = localStorage.getItem('selected_branch_id') || '';
+    let tenantScope = '';
+    try {
+      const rawTenant = localStorage.getItem('tenant');
+      if (rawTenant) tenantScope = String(JSON.parse(rawTenant)?.id || '');
+    } catch {}
     const paramsKey = config?.params ? JSON.stringify(config.params) : '';
-    const key = `${useCloud ? 'cloud' : 'local'}:${branch}:${token.slice(-12)}:${url}:${paramsKey}`;
+    const key = `${useCloud ? 'cloud' : 'local'}:${tenantScope}:${branch}:${token.slice(-12)}:${url}:${paramsKey}`;
 
     const isBootstrapMetadata = url === '/auth/me' || url === '/branches' || url === '/settings/kds_enabled' || url === '/settings/kds';
     if (isBootstrapMetadata) {

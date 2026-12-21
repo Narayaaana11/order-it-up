@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getLandingUrl } from '@/lib/urls';
 import { useAuthStore } from '@/store/auth';
+import { useBranchStore } from '@/store/branch';
 import api, { isCloudApiActive } from '@/lib/api';
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { Banknote, ChefHat, Clock, LayoutGrid, TrendingUp, ClipboardList, ArrowRight, Timer, Trophy, Tags, BarChart3, Wallet, RotateCcw, ReceiptText, Hourglass, Lock } from 'lucide-react';
@@ -218,9 +219,11 @@ export default function DashboardPage() {
     if (isOwnerOrManager) setLoading(true);
   }
 
+  const { selectedBranchId, resolved: branchResolved } = useBranchStore();
+
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useCloudRealtime({
-    enabled: isOwnerOrManager && isCloudApiActive(),
+    enabled: isOwnerOrManager && isCloudApiActive() && branchResolved,
     types: ['order.created', 'order.updated', 'order.cancelled', 'payment.updated', 'table.updated', 'dashboard.metrics.updated'],
     onEvent: () => {
       if (realtimeRefreshTimerRef.current) clearTimeout(realtimeRefreshTimerRef.current);
@@ -238,10 +241,12 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!isOwnerOrManager) return;
+    if (isCloudApiActive() && !branchResolved) return;
     const controller = new AbortController();
     if (isCloudApiActive()) {
       api.get('/reports/dashboard-bundle', {
         params: {
+          ...(selectedBranchId && selectedBranchId !== 'all' ? { branch_id: selectedBranchId } : {}),
           period_mode: periodMode,
           is_today: String(isToday),
           start_date: range.startDate,
@@ -319,7 +324,7 @@ export default function DashboardPage() {
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOwnerOrManager, periodMode, selectedDate, selectedMonth, reloadReports]);
+  }, [isOwnerOrManager, periodMode, selectedDate, selectedMonth, reloadReports, selectedBranchId, branchResolved]);
 
   // Day-close wizard lives in useCashClose + CashCloseModal; the page
   // only opens it and mounts it.

@@ -138,25 +138,28 @@ export function ingestVisionEvent(
     table_id?: string;
     occupied?: boolean;
     queue_count?: number;
+    payload?: { occupied?: boolean; queue_length?: number; count?: number };
     notes?: string;
   }
 ): { ok: boolean; recorded_event_id: string; action_taken: string } {
   const id = crypto.randomUUID();
   const ts = now();
   let actionTaken = 'logged';
+  const isOccupied = typeof event.occupied === 'boolean' ? event.occupied : event.payload?.occupied;
+  const queueCount = event.queue_count ?? event.payload?.queue_length ?? event.payload?.count;
 
-  if (event.event_type === 'table_occupancy' && event.table_id && typeof event.occupied === 'boolean') {
-    const nextStatus = event.occupied ? 'occupied' : 'available';
+  if (event.event_type === 'table_occupancy' && event.table_id && typeof isOccupied === 'boolean') {
+    const nextStatus = isOccupied ? 'occupied' : 'available';
     db.prepare(`UPDATE tables SET status = ?, updated_at = ? WHERE id = ?`).run(nextStatus, ts, event.table_id);
     actionTaken = `table_${event.table_id}_set_${nextStatus}`;
-  } else if (event.event_type === 'queue_length' && typeof event.queue_count === 'number' && event.queue_count >= 5) {
+  } else if (event.event_type === 'queue_length' && typeof queueCount === 'number' && queueCount >= 5) {
     db.prepare(`
       INSERT INTO ai_action_proposals (id, action_type, title, summary, payload_json, status, proposed_by, created_at, updated_at)
       VALUES (?, 'staff_alert', ?, ?, ?, 'proposed', 'vision_edge', ?, ?)
     `).run(
       id,
-      `Queue Alert: ${event.queue_count} guests waiting`,
-      `Edge camera detected ${event.queue_count} guests in queue. Consider opening an express counter.`,
+      `Queue Alert: ${queueCount} guests waiting`,
+      `Edge camera detected ${queueCount} guests in queue. Consider opening an express counter.`,
       JSON.stringify(event),
       ts,
       ts
