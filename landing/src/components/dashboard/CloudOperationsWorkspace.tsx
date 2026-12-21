@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
 import {
   Activity, CalendarDays, ChefHat, CircleDollarSign, ClipboardList, LoaderCircle,
   Package, Plus, Receipt, RefreshCw, Store, Truck, Utensils, Wallet, X,
@@ -161,6 +162,28 @@ export function CloudOperationsWorkspace({
   const [selectedReceiptOrder, setSelectedReceiptOrder] = useState<ReceiptOrder | null>(null);
   const [selectedQrTable, setSelectedQrTable] = useState<Table | null>(null);
   const [qrPayload, setQrPayload] = useState<{ qr_url: string } | null>(null);
+  const [qrRendered, setQrRendered] = useState<{ qrUrl: string; dataUrl: string } | null>(null);
+  const qrDataUrl = qrPayload?.qr_url && qrRendered?.qrUrl === qrPayload.qr_url ? qrRendered.dataUrl : null;
+
+  useEffect(() => {
+    const targetUrl = qrPayload?.qr_url;
+    if (!targetUrl) return;
+    let cancelled = false;
+    QRCode.toDataURL(targetUrl, {
+      width: 180,
+      margin: 1,
+      errorCorrectionLevel: "M",
+    })
+      .then((url) => {
+        if (!cancelled) setQrRendered({ qrUrl: targetUrl, dataUrl: url });
+      })
+      .catch(() => {
+        if (!cancelled) setQrRendered(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [qrPayload]);
   const [qrLoading, setQrLoading] = useState(false);
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
   const [splitAmounts, setSplitAmounts] = useState<{ cash: string; cardUpi: string }>({ cash: "0", cardUpi: "0" });
@@ -976,12 +999,16 @@ export function CloudOperationsWorkspace({
                 <div className="flex h-40 w-40 items-center justify-center text-xs text-slate-500">
                   <LoaderCircle className="h-5 w-5 animate-spin me-2" /> Issuing capability…
                 </div>
-              ) : qrPayload?.qr_url ? (
+              ) : qrPayload?.qr_url && qrDataUrl ? (
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(qrPayload.qr_url)}`}
+                  src={qrDataUrl}
                   alt={`Table ${selectedQrTable.table_number} QR`}
                   className="w-40 h-40 object-contain rounded-md"
                 />
+              ) : qrPayload?.qr_url ? (
+                <div className="flex h-40 w-40 items-center justify-center text-xs text-slate-500">
+                  <LoaderCircle className="h-5 w-5 animate-spin me-2" /> Rendering QR…
+                </div>
               ) : (
                 <div className="flex h-40 w-40 items-center justify-center text-xs text-red-600">
                   Unable to issue QR token (owner/manager required).

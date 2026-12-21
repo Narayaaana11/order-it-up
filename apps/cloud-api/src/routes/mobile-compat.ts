@@ -206,7 +206,6 @@ export async function handleRefreshSession(env: Env, claims: Claims): Promise<Re
     token: accessToken,
     expires_in: expiresIn,
     expires_at: expiresAt,
-    expires_in: expiresIn,
     user: {
       id: user.id,
       name: user.name,

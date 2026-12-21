@@ -4,6 +4,7 @@
 
 import { Env } from './pairing';
 import { UserMembership, isOrgOwnerOrAdmin } from '../rbac';
+import { checkRateLimit, createRateLimitResponse } from '../rate-limit';
 
 function isOwnerOrManager(memberships: UserMembership[]): boolean {
   return isOrgOwnerOrAdmin(memberships) || memberships.some(
@@ -26,34 +27,127 @@ async function readJson(request: Request): Promise<Record<string, any>> {
   }
 }
 
-async function getAiConfig(env: Env, orgId: string): Promise<{ enabled: boolean; model: string; apiKey: string }> {
-  const row = await env.DB.prepare(
-    `SELECT value_json FROM cloud_settings WHERE organization_id = ? AND branch_id = '' AND key = 'ai_config'`
-  ).bind(orgId).first<{ value_json: string }>().catch(() => null);
-  if (!row?.value_json) return { enabled: false, model: 'openrouter/free', apiKey: '' };
+const ENC_PREFIX = 'enc:v1:';
+const AI_CREDENTIAL_INFO = new TextEncoder().encode('orderitup-ai-credentials-v1');
+const AI_CREDENTIAL_SALT = new TextEncoder().encode('orderitup-d1-ai-config-salt');
+
+export class AiEncryptionKeyMissingError extends Error {
+  readonly code = 'AI_ENCRYPTION_KEY_MISSING';
+  constructor() {
+    super('Server-side AI credential encryption key is not configured.');
+  }
+}
+
+function getAiEncryptionSecret(env: Env): string | null {
+  const raw = env.AI_CREDENTIALS_ENCRYPTION_KEY || env.ENCRYPTION_KEY || '';
+  return raw.trim() ? raw.trim() : null;
+}
+
+async function deriveAesGcmKey(secret: string, usages: ('encrypt' | 'decrypt')[]): Promise<CryptoKey> {
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    'HKDF',
+    false,
+    ['deriveKey'],
+  );
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: AI_CREDENTIAL_SALT, info: AI_CREDENTIAL_INFO },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    usages,
+  );
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function fromBase64(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export function maskApiKey(key: string): string {
+  if (!key) return '';
+  if (key.length > 8) return `${key.slice(0, 4)}...${key.slice(-4)}`;
+  return '••••••••';
+}
+
+async function encryptAiSecret(env: Env, plaintext: string): Promise<string> {
+  if (!plaintext) return '';
+  const secret = getAiEncryptionSecret(env);
+  if (!secret) throw new AiEncryptionKeyMissingError();
+  const key = await deriveAesGcmKey(secret, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipherBuf = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(plaintext),
+  );
+  return `${ENC_PREFIX}${toBase64(iv)}:${toBase64(new Uint8Array(cipherBuf))}`;
+}
+
+async function decryptAiSecret(env: Env, stored: string): Promise<string> {
+  if (!stored || !stored.startsWith(ENC_PREFIX)) return '';
+  const secret = getAiEncryptionSecret(env);
+  if (!secret) return '';
+  const parts = stored.slice(ENC_PREFIX.length).split(':');
+  if (parts.length !== 2) return '';
   try {
-    const parsed = JSON.parse(row.value_json);
-    return {
-      enabled: Boolean(parsed.enabled),
-      model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : 'openrouter/free',
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
-    };
+    const iv = fromBase64(parts[0]);
+    const ciphertext = fromBase64(parts[1]);
+    const key = await deriveAesGcmKey(secret, ['decrypt']);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
+    return new TextDecoder().decode(plainBuf);
   } catch {
-    return { enabled: false, model: 'openrouter/free', apiKey: '' };
+    return '';
+  }
+}
+
+async function getAiConfig(env: Env, orgId: string): Promise<{ enabled: boolean; model: string; apiKey: string; hasStoredKey: boolean }> {
+  const row = await env.DB.prepare(
+    `SELECT value FROM cloud_settings WHERE organization_id = ? AND branch_id = '' AND key = 'ai_config'`
+  ).bind(orgId).first<{ value: string }>().catch(() => null);
+  if (!row?.value) return { enabled: false, model: 'openrouter/free', apiKey: '', hasStoredKey: false };
+  try {
+    const parsed = JSON.parse(row.value);
+    const model = typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : 'openrouter/free';
+    const enabled = Boolean(parsed.enabled);
+    if (typeof parsed.encryptedApiKey === 'string' && parsed.encryptedApiKey.startsWith(ENC_PREFIX)) {
+      const apiKey = await decryptAiSecret(env, parsed.encryptedApiKey);
+      return { enabled, model, apiKey, hasStoredKey: true };
+    }
+    const legacyKey = typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '';
+    return { enabled, model, apiKey: legacyKey, hasStoredKey: Boolean(legacyKey) };
+  } catch {
+    return { enabled: false, model: 'openrouter/free', apiKey: '', hasStoredKey: false };
   }
 }
 
 async function setAiConfig(env: Env, orgId: string, next: { enabled: boolean; model: string; apiKey: string }): Promise<void> {
   const now = new Date().toISOString();
+  const encryptedApiKey = next.apiKey ? await encryptAiSecret(env, next.apiKey) : '';
+  const payload = {
+    enabled: next.enabled,
+    model: next.model,
+    ...(encryptedApiKey ? { encryptedApiKey } : {}),
+  };
   await env.DB.prepare(`
-    INSERT INTO cloud_settings (id, organization_id, branch_id, key, value_json, updated_at)
-    VALUES (?, ?, '', 'ai_config', ?, ?)
-    ON CONFLICT(organization_id, branch_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
-  `).bind(`ai_config:${orgId}`, orgId, JSON.stringify(next), now).run();
+    INSERT INTO cloud_settings (organization_id, branch_id, key, value, updated_at)
+    VALUES (?, '', 'ai_config', ?, ?)
+    ON CONFLICT(organization_id, branch_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `).bind(orgId, JSON.stringify(payload), now).run();
 }
 
 export interface BudgetCheckResult {
   allowed: boolean;
+  budgetConfigured?: boolean;
   status?: number;
   error?: string;
   code?: string;
@@ -90,28 +184,56 @@ export async function enforceCloudAiBudget(env: Env, orgId: string): Promise<Bud
     const tokensUsed = Number(usage?.total_tokens || 0);
     const costMicros = Number(usage?.total_cost || 0);
 
-    if (budget && Number(budget.hard_cap_enabled) === 1) {
-      const tokenLimit = Number(budget.monthly_token_limit || 0);
-      const budgetMicros = Number(budget.monthly_budget_usd_micros || 0);
-      if ((tokenLimit > 0 && tokensUsed >= tokenLimit) || (budgetMicros > 0 && costMicros >= budgetMicros)) {
-        return {
-          allowed: false,
-          status: 429,
-          code: 'AI_BUDGET_EXCEEDED',
-          error: 'Monthly AI token or monetary budget limit exceeded for this organization.',
-          tokensUsed,
-          tokenLimit,
-          costMicros,
-          budgetMicros,
-        };
-      }
+    if (!budget || Number(budget.hard_cap_enabled) !== 1) {
+      return { allowed: true, budgetConfigured: false, tokensUsed, costMicros };
     }
 
-    return { allowed: true, tokensUsed, costMicros };
+    const tokenLimit = Number(budget.monthly_token_limit || 0);
+    const budgetMicros = Number(budget.monthly_budget_usd_micros || 0);
+    if ((tokenLimit > 0 && tokensUsed >= tokenLimit) || (budgetMicros > 0 && costMicros >= budgetMicros)) {
+      return {
+        allowed: false,
+        budgetConfigured: true,
+        status: 429,
+        code: 'AI_BUDGET_EXCEEDED',
+        error: 'Monthly AI token or monetary budget limit exceeded for this organization.',
+        tokensUsed,
+        tokenLimit,
+        costMicros,
+        budgetMicros,
+      };
+    }
+
+    return { allowed: true, budgetConfigured: true, tokensUsed, tokenLimit, costMicros, budgetMicros };
   } catch {
-    // Allow fallback when HQ tables are not yet present on an un-migrated DB
-    return { allowed: true };
+    // Fail closed: never allow unlimited AI usage when budget/provider limits cannot be verified
+    return {
+      allowed: false,
+      status: 503,
+      code: 'AI_BUDGET_UNAVAILABLE',
+      error: 'Unable to verify AI spending limits because the budget service is unavailable.',
+    };
   }
+}
+
+export async function enforceCloudAiAccess(env: Env, orgId: string): Promise<Response | null> {
+  const rate = await checkRateLimit(env.DB, {
+    keyPrefix: 'ai_org_minute',
+    identifier: orgId,
+    limit: 30,
+    windowSeconds: 60,
+  });
+  if (!rate.allowed) {
+    return createRateLimitResponse(rate);
+  }
+  const budgetCheck = await enforceCloudAiBudget(env, orgId);
+  if (!budgetCheck.allowed) {
+    return Response.json(
+      { ok: false, error: budgetCheck.error, code: budgetCheck.code },
+      { status: budgetCheck.status || 429 },
+    );
+  }
+  return null;
 }
 
 export async function recordCloudAiUsage(
@@ -193,40 +315,56 @@ export async function handleCloudAiRequest(
   const userId = claims.sub;
 
   if (path === '/api/ai/config') {
-    if (!isOwnerManagerCashier(memberships)) return Response.json({ error: 'Forbidden' }, { status: 403 });
+    if (!isOwnerOrManager(memberships)) return Response.json({ error: 'Forbidden' }, { status: 403 });
     const stored = await getAiConfig(env, orgId);
     if (method === 'GET') {
       return Response.json({
         ok: true,
         enabled: stored.enabled,
         model: stored.model,
-        hasApiKey: Boolean(stored.apiKey),
+        hasApiKey: stored.hasStoredKey || Boolean(stored.apiKey),
+        api_key_masked: maskApiKey(stored.apiKey),
       });
     }
     if (method === 'POST' || method === 'PUT') {
       const body = await readJson(request);
+      const rawModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim().slice(0, 128) : stored.model;
+      const incomingKey = typeof body.api_key === 'string' ? body.api_key.trim() : '';
+      const clearKey = body.clear_api_key === true;
+      const nextApiKey = clearKey ? '' : (incomingKey || stored.apiKey);
       const next = {
         enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
-        model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : stored.model,
-        apiKey: typeof body.api_key === 'string' && body.api_key.trim() ? body.api_key.trim() : stored.apiKey,
+        model: rawModel,
+        apiKey: nextApiKey,
       };
-      await setAiConfig(env, orgId, next);
-      return Response.json({ ok: true, enabled: next.enabled, model: next.model, hasApiKey: Boolean(next.apiKey) });
+      try {
+        await setAiConfig(env, orgId, next);
+      } catch (err: any) {
+        if (err instanceof AiEncryptionKeyMissingError) {
+          return Response.json({ ok: false, error: err.message, code: err.code }, { status: 503 });
+        }
+        return Response.json({ ok: false, error: 'Failed to save AI configuration.' }, { status: 500 });
+      }
+      return Response.json({
+        ok: true,
+        enabled: next.enabled,
+        model: next.model,
+        hasApiKey: Boolean(next.apiKey),
+        api_key_masked: maskApiKey(next.apiKey),
+      });
     }
   }
 
   if (path === '/api/ai/test-connection' && method === 'POST') {
-    if (!isOwnerManagerCashier(memberships)) return Response.json({ error: 'Forbidden' }, { status: 403 });
+    if (!isOwnerOrManager(memberships)) return Response.json({ error: 'Forbidden' }, { status: 403 });
     const body = await readJson(request);
     const stored = await getAiConfig(env, orgId);
     const apiKey = (typeof body.api_key === 'string' && body.api_key.trim()) || stored.apiKey;
     const model = (typeof body.model === 'string' && body.model.trim()) || stored.model;
     if (!apiKey) return Response.json({ ok: false, message: 'Please enter an OpenRouter API key first.' });
 
-    const budgetCheck = await enforceCloudAiBudget(env, orgId);
-    if (!budgetCheck.allowed) {
-      return Response.json({ ok: false, error: budgetCheck.error, code: budgetCheck.code }, { status: budgetCheck.status || 429 });
-    }
+    const accessErr = await enforceCloudAiAccess(env, orgId);
+    if (accessErr) return accessErr;
     try {
       const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
@@ -350,10 +488,8 @@ export async function handleCloudAiRequest(
     const question = String(body.question || '').trim().slice(0, 1500);
     if (!question) return Response.json({ error: 'question is required' }, { status: 400 });
 
-    const budgetCheck = await enforceCloudAiBudget(env, orgId);
-    if (!budgetCheck.allowed) {
-      return Response.json({ ok: false, error: budgetCheck.error, code: budgetCheck.code }, { status: budgetCheck.status || 429 });
-    }
+    const accessErr = await enforceCloudAiAccess(env, orgId);
+    if (accessErr) return accessErr;
 
     const stored = await getAiConfig(env, orgId);
     const stats = await env.DB.prepare(
@@ -435,7 +571,15 @@ export async function handleCloudAiRequest(
       }
     }
 
-    return Response.json({ ok: true, answer, powered_by: poweredBy, conversation_id: conversationId, configured: Boolean(stored.apiKey) });
+    return Response.json({
+      ok: true,
+      answer,
+      powered_by: poweredBy,
+      conversation_id: conversationId,
+      configured: Boolean(stored.apiKey),
+      copilot_tools_supported: false,
+      tools_dispatched: [],
+    });
   }
 
   if (path === '/api/ai/procurement-recommendations' && method === 'GET') {
@@ -622,8 +766,11 @@ export async function handleCloudAiRequest(
   }
 
   if (path === '/api/ai/dish-sommelier' && method === 'POST') {
+    const accessErr = await enforceCloudAiAccess(env, orgId);
+    if (accessErr) return accessErr;
     const body = await readJson(request);
-    const dishName = String(body.name || 'Chef Special').trim();
+    const dishName = String(body.name || body.dish_name || 'Chef Special').trim().slice(0, 120);
+    await recordCloudAiUsage(env, { orgId, featureKey: 'dishSommelier', modelId: 'local_culinary_engine', tokensIn: 0, tokensOut: 0, latencyMs: 1, status: 'ok' });
     return Response.json({
       ok: true,
       dish_name: dishName,
@@ -638,13 +785,16 @@ export async function handleCloudAiRequest(
   }
 
   if (path === '/api/ai/waiter-chat' && method === 'POST') {
+    const accessErr = await enforceCloudAiAccess(env, orgId);
+    if (accessErr) return accessErr;
     const body = await readJson(request);
     const messages = Array.isArray(body.messages) ? body.messages : [];
-    const lastUser = String(messages[messages.length - 1]?.content || '').trim();
+    const lastUser = String(messages[messages.length - 1]?.content || '').trim().slice(0, 500);
     const products = await env.DB.prepare(
       `SELECT id, name, base_price FROM master_products WHERE organization_id = ? AND is_active = 1 LIMIT 5`
     ).bind(orgId).all<any>();
     const recs = (products.results || []).slice(0, 2);
+    await recordCloudAiUsage(env, { orgId, featureKey: 'waiterChat', modelId: 'local_culinary_engine', tokensIn: 0, tokensOut: 0, latencyMs: 1, status: 'ok' });
     return Response.json({
       ok: true,
       reply: lastUser
@@ -653,6 +803,68 @@ export async function handleCloudAiRequest(
       recommended_dishes: recs.map((r: any) => ({ id: r.id, name: r.name, price: Number(r.base_price) })),
       powered_by: 'local_culinary_engine',
     });
+  }
+
+  if (path === '/api/ai/voice-order' && method === 'POST') {
+    const accessErr = await enforceCloudAiAccess(env, orgId);
+    if (accessErr) return accessErr;
+    const body = await readJson(request);
+    const transcript = String(body.transcript || '').trim().slice(0, 1000);
+    if (!transcript) return Response.json({ ok: false, error: 'transcript is required' }, { status: 400 });
+    const products = await env.DB.prepare(
+      `SELECT id, name, base_price FROM master_products WHERE organization_id = ? AND is_active = 1 LIMIT 100`
+    ).bind(orgId).all<any>().catch(() => ({ results: [] }));
+    const lower = transcript.toLowerCase();
+    const matched = (products.results || [])
+      .filter((p: any) => p.name && lower.includes(String(p.name).toLowerCase()))
+      .slice(0, 10)
+      .map((p: any) => ({ product_id: p.id, name: p.name, quantity: 1, unit_price: Number(p.base_price || 0) }));
+    const active = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM synced_orders WHERE organization_id = ? AND status IN ('pending', 'preparing', 'active')`
+    ).bind(orgId).first<{ cnt: number }>().catch(() => ({ cnt: 0 }));
+    await recordCloudAiUsage(env, { orgId, featureKey: 'voiceOrder', modelId: 'local_order_parser', tokensIn: 0, tokensOut: 0, latencyMs: 1, status: 'ok' });
+    return Response.json({
+      ok: true,
+      items: matched,
+      estimated_wait_mins: Math.min(45, 8 + Number(active?.cnt || 0) * 3),
+      powered_by: 'local_order_parser',
+      capabilities: { speech_to_text: false, transcript_parsing: true },
+    });
+  }
+
+  if (path === '/api/ai/menu/generate-copy' && method === 'POST') {
+    if (!isOwnerOrManager(memberships)) return Response.json({ error: 'Forbidden' }, { status: 403 });
+    const accessErr = await enforceCloudAiAccess(env, orgId);
+    if (accessErr) return accessErr;
+    const body = await readJson(request);
+    const dishName = String(body.dish_name || '').trim().slice(0, 120);
+    if (!dishName) return Response.json({ ok: false, error: 'dish_name is required' }, { status: 400 });
+    const category = typeof body.category === 'string' && body.category.trim() ? body.category.trim() : 'House Special';
+    await recordCloudAiUsage(env, { orgId, featureKey: 'menuCopy', modelId: 'local_culinary_engine', tokensIn: 0, tokensOut: 0, latencyMs: 1, status: 'ok' });
+    return Response.json({
+      ok: true,
+      dish_name: dishName,
+      descriptions: {
+        en: `${dishName} — freshly prepared ${category.toLowerCase()} crafted with signature spices.`,
+      },
+      powered_by: 'local_culinary_engine',
+    });
+  }
+
+  if (path === '/api/ai/reviews/draft-reply' && method === 'POST') {
+    if (!isOwnerOrManager(memberships)) return Response.json({ error: 'Forbidden' }, { status: 403 });
+    const accessErr = await enforceCloudAiAccess(env, orgId);
+    if (accessErr) return accessErr;
+    const body = await readJson(request);
+    const reviewText = String(body.review_text || '').trim().slice(0, 1500);
+    if (!reviewText) return Response.json({ ok: false, error: 'review_text is required' }, { status: 400 });
+    const rating = Math.min(5, Math.max(1, Number(body.rating || 5)));
+    const reviewer = typeof body.reviewer_name === 'string' && body.reviewer_name.trim() ? body.reviewer_name.trim() : 'Guest';
+    const reply = rating >= 4
+      ? `Thank you so much, ${reviewer}! We're thrilled you enjoyed your experience and look forward to welcoming you back soon.`
+      : `Thank you for your feedback, ${reviewer}. We take your experience seriously and would love the opportunity to make this right on your next visit.`;
+    await recordCloudAiUsage(env, { orgId, featureKey: 'reviewReply', modelId: 'local_culinary_engine', tokensIn: 0, tokensOut: 0, latencyMs: 1, status: 'ok' });
+    return Response.json({ ok: true, reply, tone: rating >= 4 ? 'appreciative' : 'empathetic', powered_by: 'local_culinary_engine' });
   }
 
   if (path === '/api/ai/invoice-ocr' && method === 'POST') {
@@ -681,7 +893,8 @@ export async function handleCloudAiRequest(
       total_amount: grandTotal,
       duplicate_detected: false,
       extracted_lines: [],
-      warnings: ['Verify all extracted quantities, GST, and totals before posting to stock.'],
+      capabilities: { ocr_image_vision: false, text_parsing: true },
+      warnings: ['Text-only parser (image OCR is not enabled). Verify all extracted quantities, GST, and totals before posting to stock.'],
     });
   }
 

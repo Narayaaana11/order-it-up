@@ -2430,6 +2430,27 @@ router.get('/:id/print-history', requireRole(...ROLE_ACCESS.ownerManagerCashier)
 
 const qrSlipIntents = new Map<string, { amount: number; status: 'pending' | 'paid' | 'failed'; createdAt: number; paidAt?: string }>();
 
+function resolveConfiguredMerchantVpa():
+  | { ok: true; vpa: string }
+  | { ok: false; code: 'UPI_VPA_NOT_CONFIGURED' | 'UPI_VPA_INVALID'; error: string } {
+  const rawVpa = (getSettingValue('upi_id') || getSettingValue('upi_vpa') || '').trim();
+  if (!rawVpa) {
+    return {
+      ok: false,
+      code: 'UPI_VPA_NOT_CONFIGURED',
+      error: 'Merchant UPI VPA is not configured. Configure your restaurant UPI ID in Settings before generating payment QR codes.',
+    };
+  }
+  if (!isValidVpa(rawVpa)) {
+    return {
+      ok: false,
+      code: 'UPI_VPA_INVALID',
+      error: 'Configured merchant UPI VPA is invalid. Update it in Settings using a valid VPA (e.g., merchant@bank).',
+    };
+  }
+  return { ok: true, vpa: rawVpa };
+}
+
 // POST /api/bills/qr-slip - Create a pay-first QR slip intent for Pre-Order flow
 router.post('/qr-slip', requireRole(...ROLE_ACCESS.ownerManagerCashier), asyncHandler(async (req: Request, res: Response) => {
   const amount = Number(req.body?.amount || 0);
@@ -2437,9 +2458,20 @@ router.post('/qr-slip', requireRole(...ROLE_ACCESS.ownerManagerCashier), asyncHa
     return res.status(400).json({ error: 'Valid positive amount is required' });
   }
 
+  const vpaCheck = resolveConfiguredMerchantVpa();
+  if (!vpaCheck.ok) {
+    return res.status(400).json({
+      ok: false,
+      code: vpaCheck.code,
+      error: vpaCheck.error,
+      vpa_configured: vpaCheck.code === 'UPI_VPA_INVALID',
+      vpa_valid: false,
+    });
+  }
+  const vpa = vpaCheck.vpa;
+
   const intentId = `QR-${randomUUID().slice(0, 8).toUpperCase()}`;
   const businessName = getSettingValue('business_name') || 'Order It Up';
-  const vpa = (getSettingValue('upi_id') || getSettingValue('upi_vpa') || 'orderitup@icici').trim();
   const cleanMerchantName = businessName.replace(/[^a-zA-Z0-9 ]/g, '').trim() || 'Restaurant';
   const upiUri = generateUpiUri({
     vpa,
@@ -2516,10 +2548,21 @@ router.get('/:id/upi-qr', requireRole(...ROLE_ACCESS.ownerManagerCashier), async
     return res.status(404).json({ error: 'Bill not found' });
   }
 
+  const vpaCheck = resolveConfiguredMerchantVpa();
+  if (!vpaCheck.ok) {
+    return res.status(400).json({
+      ok: false,
+      code: vpaCheck.code,
+      error: vpaCheck.error,
+      bill_id: bill.id,
+      vpa_configured: vpaCheck.code === 'UPI_VPA_INVALID',
+      vpa_valid: false,
+    });
+  }
+
   const businessName = getSettingValue('business_name') || 'Order It Up';
-  const rawVpa = getSettingValue('upi_id') || getSettingValue('upi_vpa') || 'orderitup@icici';
-  const vpa = rawVpa.trim();
-  const isVpaValid = isValidVpa(vpa);
+  const vpa = vpaCheck.vpa;
+  const isVpaValid = true;
   const amount = Number(bill.total || 0).toFixed(2);
   const billNumber = bill.bill_number || `INV-${bill.id}`;
   const cleanMerchantName = businessName.replace(/[^a-zA-Z0-9 ]/g, '').trim() || 'Restaurant';

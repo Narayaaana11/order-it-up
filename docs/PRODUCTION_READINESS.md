@@ -17,7 +17,7 @@
 | `npm run verify:platform` | PASS | Release inputs (47/47), D1 rehearsal (8/8), Cloud (10/10), release gates, mobile parity (49 endpoints), Worker bundle |
 | `npm run check:backend-parity` | PASS | Single canonical Cloudflare backend (`apps/cloud-api/`) verified |
 | `npm run i18n:check` | PASS | 8 languages, 2,414 leaf keys, print labels, `desktop-ui` `tsc --noEmit` |
-| `npm run audit:db` | PASS | `order-it-up.db` (v99) and `oiu.db` (v89) clean |
+| `npm run audit:db` | PASS | `order-it-up.db` (v101) and `oiu.db` (v89) clean |
 | `npm run verify:electron` | PASS | Electron runtime verified |
 | `npm run pretest` (`test:payment-methods-split` + 10 `test:release-regressions` suites) | **PASS** (fixed) | Fixed `test:browser-receipts` (56/56), `test:payment-modal-currency-adapter`, and `test:auth-print-bootstrap-race` |
 | `npm test` (`pretest` + 142 suites in `scripts/run-all-tests.cjs`) | **PASS (142/142)** | Fixed `test:titlebar-window-options`, `test:first-run`, `test:auth-ui-deterministic`, `test:print-parity` (494/494), and `test:ui-regressions-621-623-626` |

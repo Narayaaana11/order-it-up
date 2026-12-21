@@ -192,6 +192,87 @@ async function runTests() {
       check(r?.status === 200, `Cloud GET ${ep} returns 200`);
     }
 
+    // ── 3. Fail-Closed Budget Enforcement on DB Failure / Missing Tables ────
+    const emptySqlite = new Database(path.join(testDir, 'empty-d1.db'));
+    const emptyEnv = { DB: createD1Mock(emptySqlite) } as any;
+    const missingTableBudget = await enforceCloudAiBudget(emptyEnv, 'org-a');
+    check(
+      !missingTableBudget.allowed && missingTableBudget.status === 503 && missingTableBudget.code === 'AI_BUDGET_UNAVAILABLE',
+      'enforceCloudAiBudget fails closed (503 AI_BUDGET_UNAVAILABLE) when HQ tables are missing'
+    );
+    emptySqlite.close();
+
+    const brokenEnv = {
+      DB: {
+        prepare() {
+          throw new Error('D1 connection lost');
+        },
+      },
+    } as any;
+    const brokenBudget = await enforceCloudAiBudget(brokenEnv, 'org-a');
+    check(
+      !brokenBudget.allowed && brokenBudget.status === 503 && brokenBudget.code === 'AI_BUDGET_UNAVAILABLE',
+      'enforceCloudAiBudget fails closed (503 AI_BUDGET_UNAVAILABLE) on database error'
+    );
+
+    const unconfiguredBudget = await enforceCloudAiBudget(env, 'org-b');
+    check(
+      unconfiguredBudget.allowed && unconfiguredBudget.budgetConfigured === false,
+      'enforceCloudAiBudget reports unconfigured state explicitly when DB is healthy and no budget row exists'
+    );
+
+    // ── 4. Encrypted Cloud AI Credentials & RBAC ────────────────────────────
+    const cashierMem = [{ role: 'cashier', status: 'active', restaurant_id: null, branch_id: null }];
+    const cashierCfgRes = await handleCloudAiRequest(
+      new Request('https://local/api/ai/config', { method: 'POST', body: JSON.stringify({ api_key: 'sk-or-test-1234567890' }) }),
+      env, '/api/ai/config', 'POST', orgBClaims, cashierMem
+    );
+    check(cashierCfgRes?.status === 403, 'POST /api/ai/config rejects cashier role with 403');
+
+    const noKeyEnvRes = await handleCloudAiRequest(
+      new Request('https://local/api/ai/config', { method: 'POST', body: JSON.stringify({ api_key: 'sk-or-test-1234567890' }) }),
+      env, '/api/ai/config', 'POST', orgBClaims, ownerMem
+    );
+    check(noKeyEnvRes?.status === 503, 'POST /api/ai/config fails closed (503) when encryption key is not configured');
+
+    const encEnv = { ...env, AI_CREDENTIALS_ENCRYPTION_KEY: 'test-super-secret-32-byte-encryption-key!' };
+    const rawSecret = 'sk-or-v1-supersecretkey9876';
+    const saveCfgRes = await handleCloudAiRequest(
+      new Request('https://local/api/ai/config', { method: 'POST', body: JSON.stringify({ enabled: true, model: 'openrouter/free', api_key: rawSecret }) }),
+      encEnv, '/api/ai/config', 'POST', orgBClaims, ownerMem
+    );
+    const saveCfgJson: any = await saveCfgRes?.json();
+    check(saveCfgRes?.status === 200 && saveCfgJson.hasApiKey === true, 'POST /api/ai/config saves encrypted key when encryption key is set');
+    check(!JSON.stringify(saveCfgJson).includes(rawSecret) && saveCfgJson.api_key_masked === 'sk-o...9876', 'POST /api/ai/config masks API key and never exposes raw key');
+
+    const storedRow = d1Sqlite.prepare(`SELECT value FROM cloud_settings WHERE organization_id = 'org-b' AND key = 'ai_config'`).get() as { value: string };
+    check(
+      Boolean(storedRow?.value) && !storedRow.value.includes(rawSecret) && storedRow.value.includes('enc:v1:'),
+      'D1 cloud_settings stores AES-GCM encryptedApiKey (never raw apiKey)'
+    );
+
+    const getCfgRes = await handleCloudAiRequest(
+      new Request('https://local/api/ai/config', { method: 'GET' }),
+      encEnv, '/api/ai/config', 'GET', orgBClaims, ownerMem
+    );
+    const getCfgJson: any = await getCfgRes?.json();
+    check(getCfgRes?.status === 200 && !JSON.stringify(getCfgJson).includes(rawSecret) && getCfgJson.api_key_masked === 'sk-o...9876', 'GET /api/ai/config returns masked key only');
+
+    // ── 5. Centralized Quota Enforcement Across All Cloud AI Endpoints ───────
+    for (const [ep, payload] of [
+      ['/api/ai/dish-sommelier', { name: 'Biryani' }],
+      ['/api/ai/waiter-chat', { messages: [{ role: 'user', content: 'Recommend spicy' }] }],
+      ['/api/ai/voice-order', { transcript: 'two biryani' }],
+      ['/api/ai/menu/generate-copy', { dish_name: 'Paneer Tikka' }],
+      ['/api/ai/reviews/draft-reply', { rating: 5, review_text: 'Great food!' }],
+    ] as const) {
+      const blocked = await handleCloudAiRequest(
+        new Request(`https://local${ep}`, { method: 'POST', body: JSON.stringify(payload) }),
+        encEnv, ep, 'POST', orgAClaims, ownerMem
+      );
+      check(blocked?.status === 429, `Cloud POST ${ep} enforces centralized budget cap (429 for exhausted org-a)`);
+    }
+
     d1Sqlite.close();
 
     console.log(`\n========================================`);

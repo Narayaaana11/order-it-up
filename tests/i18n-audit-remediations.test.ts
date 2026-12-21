@@ -161,160 +161,91 @@ async function run() {
     );
   }
 
-  // 1.4 printWebBill opens popup synchronously within user gesture turn
+  // 1.4 printWebBill prints via hidden iframe and throws cleanly outside browser or when frame init fails
   const originalWindow = (global as any).window;
-  let windowOpenedSync = false;
-  const openedWindowDoc = {
-    open: () => {},
-    write: (_html: string) => {},
-    close: () => {},
-    readyState: 'complete',
-  };
-  (global as any).window = {
-    open: () => {
-      windowOpenedSync = true;
-      return {
-        document: openedWindowDoc,
-        closed: false,
-        print: () => {},
-      };
-    },
-  };
-  windowOpenedSync = false;
-  await printWebBill(
-    sampleBill,
-    { business_name: 'FloCafe Audit Test', currency: 'USD', country: 'US', timezone: 'UTC' } as any,
-    { language: 'fa' as any }
-  );
-  assert('printWebBill opens popup window synchronously to preserve user activation', windowOpenedSync === true);
-
-  // 1.5 printWebBill throws when popup is blocked or closed
-  (global as any).window = {
-    open: () => null,
-  };
-  let blockedErrorThrown = false;
+  const originalDocument = (global as any).document;
   try {
+    delete (global as any).window;
+    delete (global as any).document;
+    let nonBrowserThrown = false;
+    try {
+      await printWebBill(
+        sampleBill,
+        { business_name: 'FloCafe Audit Test', currency: 'USD', country: 'US', timezone: 'UTC' } as any,
+        { language: 'fa' as any }
+      );
+    } catch (err: any) {
+      nonBrowserThrown = err.message.includes('Browser print is unavailable outside a browser window');
+    }
+    assert('printWebBill throws outside a browser window', nonBrowserThrown === true);
+
+    let writtenHtml = '';
+    let frameFocused = false;
+    let framePrinted = false;
+    let frameRemoved = false;
+    const mockFrameDoc = {
+      open: () => {},
+      write: (html: string) => {
+        writtenHtml = html;
+      },
+      close: () => {},
+      images: [],
+    };
+    const mockFrameWindow = {
+      document: mockFrameDoc,
+      addEventListener: () => {},
+      focus: () => {
+        frameFocused = true;
+      },
+      print: () => {
+        framePrinted = true;
+      },
+    };
+    const mockIframe: any = {
+      style: {},
+      setAttribute: () => {},
+      contentWindow: mockFrameWindow,
+      contentDocument: mockFrameDoc,
+      parentNode: { nodeName: 'BODY' },
+      remove: () => {
+        frameRemoved = true;
+        mockIframe.parentNode = null;
+      },
+    };
+    (global as any).window = {};
+    (global as any).document = {
+      createElement: (tag: string) => (tag === 'iframe' ? mockIframe : {}),
+      body: {
+        appendChild: () => {},
+      },
+    };
+
     await printWebBill(
       sampleBill,
       { business_name: 'FloCafe Audit Test', currency: 'USD', country: 'US', timezone: 'UTC' } as any,
-      { language: 'en' as any }
+      { language: 'fa' as any }
     );
-  } catch (err: any) {
-    blockedErrorThrown = err.message.includes('Popup window was blocked');
+    assert('printWebBill writes localized RTL HTML to hidden iframe and triggers print', frameFocused && framePrinted && writtenHtml.includes('<html lang="fa-IR" dir="rtl">'));
+
+    // 1.5 printWebBill throws and removes iframe if contentWindow/contentDocument cannot be initialized
+    frameRemoved = false;
+    mockIframe.contentWindow = null;
+    mockIframe.contentDocument = null;
+    let frameInitErrorThrown = false;
+    try {
+      await printWebBill(
+        sampleBill,
+        { business_name: 'FloCafe Audit Test', currency: 'USD', country: 'US', timezone: 'UTC' } as any,
+        { language: 'en' as any }
+      );
+    } catch (err: any) {
+      frameInitErrorThrown = err.message.includes('Unable to initialize browser print frame');
+    }
+    assert('printWebBill throws and cleans up when print frame cannot be initialized', frameInitErrorThrown && frameRemoved);
+  } finally {
+    (global as any).window = originalWindow;
+    (global as any).document = originalDocument;
   }
-  assert('printWebBill throws error when popup is blocked', blockedErrorThrown === true);
-
-  (global as any).window = {
-    open: () => ({
-      document: openedWindowDoc,
-      closed: true,
-      print: () => {},
-    }),
-  };
-  let closedErrorThrown = false;
-  try {
-    await printWebBill(
-      sampleBill,
-      { business_name: 'FloCafe Audit Test', currency: 'USD', country: 'US', timezone: 'UTC' } as any,
-      { language: 'en' as any }
-    );
-  } catch (err: any) {
-    closedErrorThrown = err.message.includes('Print window was closed');
-  }
-  assert('printWebBill throws error when window is closed before print', closedErrorThrown === true);
-
-  // 1.6 printWebBill awaits deferred onload and rejects if window is closed during loading
-  let deferredPrintTriggered = false;
-  let mockOnloadCallback: (() => void) | null = null;
-  const deferredMockWindow: any = {
-    document: {
-      open: () => {},
-      write: (_html: string) => {},
-      close: () => {},
-      readyState: 'loading',
-    },
-    closed: false,
-    print: () => {
-      deferredPrintTriggered = true;
-    },
-    set onload(cb: () => void) {
-      mockOnloadCallback = cb;
-    },
-    get onload() {
-      return mockOnloadCallback;
-    },
-  };
-
-  (global as any).window = {
-    open: () => deferredMockWindow,
-  };
-
-  const printPromise = printWebBill(
-    sampleBill,
-    { business_name: 'FloCafe Audit Test', currency: 'USD', country: 'US', timezone: 'UTC' } as any,
-    { language: 'en' as any }
-  );
-
-  // Trigger onload callback
-  if (mockOnloadCallback) (mockOnloadCallback as any)();
-  await printPromise;
-  assert('printWebBill resolves after deferred onload triggers print', deferredPrintTriggered === true);
-
-  // Test deferred window close rejection
-  let deferredClosedErrorThrown = false;
-  deferredMockWindow.closed = true;
-  mockOnloadCallback = null;
-  const printClosedPromise = printWebBill(
-    sampleBill,
-    { business_name: 'FloCafe Audit Test', currency: 'USD', country: 'US', timezone: 'UTC' } as any,
-    { language: 'en' as any }
-  );
-  // Window closed before onload
-  try {
-    if (mockOnloadCallback) (mockOnloadCallback as any)();
-    await printClosedPromise;
-  } catch (err: any) {
-    deferredClosedErrorThrown = err.message.includes('Print window was closed');
-  }
-  assert('printWebBill rejects when deferred window is closed before onload', deferredClosedErrorThrown === true);
-
-  // 1.7 printWebBill rejects via poll timer when onload NEVER fires and window is closed
-  let pollClosedErrorThrown = false;
-  const pollMockWindow: any = {
-    document: {
-      open: () => {},
-      write: (_html: string) => {},
-      close: () => {},
-      readyState: 'loading',
-    },
-    closed: false,
-    print: () => {},
-    onload: null,
-  };
-
-  (global as any).window = {
-    open: () => pollMockWindow,
-  };
-
-  const pollPrintPromise = printWebBill(
-    sampleBill,
-    { business_name: 'FloCafe Audit Test', currency: 'USD', country: 'US', timezone: 'UTC' } as any,
-    { language: 'en' as any }
-  );
-
-  // Close window after 60ms without triggering onload
-  setTimeout(() => {
-    pollMockWindow.closed = true;
-  }, 60);
-
-  try {
-    await pollPrintPromise;
-  } catch (err: any) {
-    pollClosedErrorThrown = err.message.includes('Print window was closed');
-  }
-  assert('printWebBill rejects via polling watcher when window closes during loading', pollClosedErrorThrown === true);
-
-  (global as any).window = originalWindow;
 
   // ----------------------------------------------------------------
   // Section 2: Void adjustment status typing, translations, & Tables UI

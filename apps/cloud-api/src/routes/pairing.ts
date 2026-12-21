@@ -35,6 +35,8 @@ export interface Env {
   ARCHIVE_S3_SECRET_ACCESS_KEY?: string;
   ARCHIVE_S3_SESSION_TOKEN?: string;
   ARCHIVE_S3_ENDPOINT?: string;
+  AI_CREDENTIALS_ENCRYPTION_KEY?: string;
+  ENCRYPTION_KEY?: string;
 }
 
 export const MAX_PAIRING_CODE_ATTEMPTS = 5;

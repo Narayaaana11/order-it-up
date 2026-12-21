@@ -8,7 +8,7 @@
 |---|---|---|
 | **Static & Type Safety** | `npm run lint`, `npm run build`, `npm --prefix landing run lint`, `npx tsc -p apps/cloud-api/tsconfig.json --noEmit` | ESLint (`main/`, `shared/`, `desktop-ui/`, `landing/`) and TypeScript compilation |
 | **i18n & Print Kernel** | `npm run i18n:check`, `npm run test:print-kernel`, `npm run test:print-labels` | 8-language parity (2,414 leaf keys), ICU syntax, pure kernel boundary, `desktop-ui` typecheck |
-| **Database Integrity** | `npm run audit:db`, `npm run test:schema-health`, `npm run test:upgrade-path` | SQLite `integrity_check`, `foreign_key_check`, v1→v99 migrations, D1 rehearsal (`npm run check:d1-rehearsal`) |
+| **Database Integrity** | `npm run audit:db`, `npm run test:schema-health`, `npm run test:upgrade-path` | SQLite `integrity_check`, `foreign_key_check`, v1→v101 migrations, D1 rehearsal (`npm run check:d1-rehearsal`) |
 | **Core POS & Compliance** | `npm run test:india-gst`, `npm run test:money-property`, `npm run test:integration-happy`, `npm run test:refunds` | Billing math, fast-check property tests (3,000+ runs), CGST/SGST/IGST, refunds |
 | **Security & Authz** | `npm run test:security`, `npm run test:staff-authz`, `npm run test:orders-authz`, `npm run test:phase2` | JWT revocation, PIN rate limiting, IDOR, RBAC matrix |
 | **Cloud & Multi-Tenant** | `npm run verify:cloud`, `npm run verify:platform` | 10 Cloud suites, D1 rehearsal, Worker bundle (`check:cloud-worker`), mobile/cloud parity |

@@ -28,6 +28,9 @@ xcode/
 *.mobileprovision
 *.jks
 *.keystore
+key.properties
+android-signing.env
+*.signing.env
 order-it-up-react-apk/android/local.properties
 hs_err_pid*.log
 replay_pid*.log

@@ -1231,6 +1231,9 @@ export async function handlePosParityRequest(
     }
     const now = new Date().toISOString();
     if (method === 'PUT') {
+      if (!body) {
+        return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
+      }
       const name = typeof body.name === 'string' ? body.name.trim() : String(ctxRes.stations[idx].name || '');
       if (!name) {
         return Response.json({ error: 'Station name is required' }, { status: 400 });

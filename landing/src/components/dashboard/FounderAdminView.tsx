@@ -10,6 +10,7 @@ import {
   LogOut,
   Package,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   Users,
 } from "lucide-react";

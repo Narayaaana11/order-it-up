@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * Static parity check between the Flutter API client and the Cloud Worker.
+ * Static parity check between the maintained React/Capacitor Android client
+ * (`desktop-ui/src` + `order-it-up-react-apk`) and the Cloud Worker (`apps/cloud-api`).
  *
- * Every `/api/...` path used by the mobile client must be either:
+ * Every `/api/...` path used by the mobile/tablet web bundle must be either:
  *  - supported by a Cloud route prefix,
  *  - an explicit mobile compatibility adapter,
  *  - intentionally local/LAN-only, or
  *  - blocked on a partner integration.
  *
- * New mobile endpoints that fit none of these fail this check, so a screen
+ * New client endpoints that fit none of these fail this check, so a screen
  * cannot silently start calling a route that only exists on the desktop LAN API.
  */
 
@@ -16,36 +17,44 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-const mobileLibDir = path.join(root, 'mobile', 'lib');
+const sourceDirs = [
+  path.join(root, 'desktop-ui', 'src'),
+  path.join(root, 'order-it-up-react-apk', 'config'),
+  path.join(root, 'order-it-up-react-apk', 'scripts'),
+];
 
-function collectDartFiles(dir) {
+function collectSourceFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
   const results = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectDartFiles(full));
-    } else if (entry.isFile() && entry.name.endsWith('.dart')) {
+      results.push(...collectSourceFiles(full));
+    } else if (entry.isFile() && /\.(ts|tsx|js|jsx|cjs|mjs)$/.test(entry.name)) {
       results.push(full);
     }
   }
   return results;
 }
 
-const dartFiles = collectDartFiles(mobileLibDir);
-const endpoints = [];
-const callRegex = /\.(get|post|put|patch|delete)\(\s*(?:'((?:\\.|[^'\\]|\$\{[^}]*\})*)'|"((?:\\.|[^"\\]|\$\{[^}]*\})*)")/g;
+const sourceFiles = sourceDirs.flatMap(collectSourceFiles);
+if (sourceFiles.length === 0) {
+  console.error('No React/Capacitor Android source files found in desktop-ui/src or order-it-up-react-apk.');
+  process.exit(1);
+}
 
-for (const file of dartFiles) {
+const endpoints = [];
+const callRegex = /['"`](\/api\/[^'"`\s]+)['"`]/g;
+
+for (const file of sourceFiles) {
   const source = fs.readFileSync(file, 'utf8');
   for (const match of source.matchAll(callRegex)) {
-    let raw = (match[2] ?? match[3] ?? '').trim();
-    if (!raw.startsWith('/')) continue;
-    raw = raw.split('?')[0].replace(/\$\{[^}]+\}|\$[A-Za-z0-9_]+/g, ':id');
+    let raw = (match[1] ?? '').trim();
+    raw = raw.split('?')[0].replace(/\$\{[^}]+\}/g, ':id');
     raw = raw.replace(/\/+$/, '');
-    if (!raw.startsWith('/api/')) {
-      raw = `/api${raw}`;
+    if (raw.length > '/api/'.length) {
+      endpoints.push(raw);
     }
-    endpoints.push(raw);
   }
 }
 
@@ -89,7 +98,10 @@ const SUPPORTED = [
   '/api/catalog',
   '/api/cloud',
   '/api/addon-groups',
+  '/api/ai',
+  '/api/audit-log',
   '/api/audit-logs',
+  '/api/realtime/events',
   '/api/transfers',
   '/api/pairing',
   '/api/pos',

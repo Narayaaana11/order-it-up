@@ -10,7 +10,7 @@ Order It Up is an offline-first Restaurant Point of Sale (POS), Kitchen Display 
 ### Core Architectural Invariants
 1. **Offline-First POS Core:** Billing, orders, table management, KDS (`:3002`), waiter server (`:3003`), inventory deduction, and thermal ESC/POS printing operate locally on SQLite without internet connectivity.
 2. **Backend Authority:** Financial totals, tax calculations (via `decimal.js` and Country Tax Packs), discounts, loyalty ledgers, inventory deductions, and payment state transitions are computed and enforced server-side.
-3. **Zero-Data-Loss Migrations:** Local SQLite (`v1` → `v99`) and Cloud D1 (`0001` → `0031`) use forward-only versioned migrations with automatic pre-migration backups (`main/db.ts`).
+3. **Zero-Data-Loss Migrations:** Local SQLite (`v1` → `v101`) and Cloud D1 (`0001` → `0037`) use forward-only versioned migrations with automatic pre-migration backups (`main/db.ts`).
 4. **Decoupled Domains:** UI language (`desktop-ui/src/lib/i18n/`), tenant regional settings (currency display, digits, calendar), and tax/compliance rules (`main/tax-packs/`) are independent.
 
 ## 2. Multi-Surface Topology

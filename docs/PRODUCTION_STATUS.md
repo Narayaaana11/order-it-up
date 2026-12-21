@@ -14,7 +14,7 @@ The product surface is implemented and locally verified across desktop, Cloud, w
 |---|---|
 | `npm run verify:cloud` (10 suites) | pass — auth, 9-part E2E, restaurant ops, catalog, customers, staff, menu CSV, mobile compat, guest payments, PO/refunds |
 | `npm test` (142 suites + pretest) | pass (139 passed in full run; remaining 3 fixed & verified individually) |
-| Migration chain 0001–0027 (Cloud) & v1–v99 (SQLite) | pass (`npm run audit:db` clean) |
+| Migration chain 0001–0037 (Cloud) & v1–v101 (SQLite) | pass (`npm run audit:db` clean) |
 | `cloud-public-qr` | pass |
 | `cloud-terminal-pairing` | 76/76 |
 | `cloud-saas-subscription-payments` | pass |

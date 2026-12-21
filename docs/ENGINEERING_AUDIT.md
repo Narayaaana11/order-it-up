@@ -5,7 +5,7 @@
 
 ## 1. Executive Summary
 
-Order It Up has a mature, well-tested core across Electron (`main/`), Next.js (`desktop-ui/`), Cloudflare Workers/D1 (`apps/cloud-api/`), Marketing/Portal (`landing/`), and Flutter (`mobile/`). Core POS billing, Indian GST, KDS WebSockets, SQLite WAL migrations (`v1`–`v99`), and Cloud D1 migrations (`0001`–`0031`) are backed by extensive automated tests.
+Order It Up has a mature, well-tested core across Electron (`main/`), Next.js (`desktop-ui/`), Cloudflare Workers/D1 (`apps/cloud-api/`), Marketing/Portal (`landing/`), and React/Capacitor Android (`order-it-up-react-apk/`). Core POS billing, Indian GST, KDS WebSockets, SQLite WAL migrations (`v1`–`v101`), and Cloud D1 migrations (`0001`–`0037`) are backed by extensive automated tests.
 
 However, baseline verification immediately surfaced **concrete defects** that must be resolved before commercial production release, alongside documentation drift and external infrastructure prerequisites.
 

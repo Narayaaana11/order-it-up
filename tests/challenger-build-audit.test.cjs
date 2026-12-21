@@ -9,7 +9,7 @@ const assert = require('assert').strict;
 
 const ROOT = path.resolve(__dirname, '..');
 const LANDING_OUT = path.join(ROOT, 'landing', 'out');
-const FRONTEND_OUT = path.join(ROOT, 'frontend', 'out');
+const FRONTEND_OUT = path.join(ROOT, 'desktop-ui', 'out');
 
 console.log('=== STARTING CHALLENGER BUILD AUDIT ===\n');
 
@@ -44,10 +44,9 @@ const expectedFrontendRoutes = [
   '/_not-found',
   '/addon-groups',
   '/ai-insights',
+  '/audit-logs',
   '/auth/login',
   '/auth/recover',
-  '/auth/register',
-  '/cloud-portal',
   '/customer-display',
   '/customers',
   '/dashboard',
@@ -71,6 +70,8 @@ const expectedFrontendRoutes = [
   '/staff',
   '/support',
   '/tables',
+  '/tablet-pos',
+  '/tablet-waiter',
   '/whatsapp'
 ];
 
@@ -348,8 +349,8 @@ function checkSourceImports(srcDir, label) {
 }
 
 checkSourceImports(path.join(ROOT, 'landing', 'src'), 'Landing');
-checkSourceImports(path.join(ROOT, 'frontend', 'src', 'app', '(dashboard)'), 'Dashboard');
-checkSourceImports(path.join(ROOT, 'frontend', 'src', 'app', 'cloud-portal'), 'CloudPortal');
+checkSourceImports(path.join(ROOT, 'desktop-ui', 'src', 'app', '(dashboard)'), 'Dashboard');
+checkSourceImports(path.join(ROOT, 'landing', 'src', 'app', 'dashboard'), 'CloudPortal');
 
 console.log('\n=== AUDIT SUMMARY ===');
 console.log(`Total Issues Found: ${auditResults.issues.length}`);

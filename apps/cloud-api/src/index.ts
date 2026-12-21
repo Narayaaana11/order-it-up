@@ -1001,7 +1001,7 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
           plan: 'legacy',
           status: 'active',
           current_period_end: null,
-          entitlements: subscriptionAccess.entitlements,
+          entitlements: subscriptionAccess?.entitlements ?? {},
           legacy_access: true,
         },
         access: subscriptionAccess,
@@ -1023,7 +1023,7 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
         cancel_at_period_end: Boolean(subscription.cancel_at_period_end),
         is_custom_bundle: Boolean(subscription.entitlements_override_json),
         quote_notes: subscription.quote_notes || null,
-        entitlements: subscriptionAccess.entitlements,
+        entitlements: subscriptionAccess?.entitlements ?? {},
       },
       access: subscriptionAccess,
     });

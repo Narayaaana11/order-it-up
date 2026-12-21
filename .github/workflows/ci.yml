@@ -203,8 +203,8 @@ jobs:
       - name: Transaction Integrity, Catalog Pricing & Customer Payment Ledger Verification
         run: npx ts-node --transpile-only -P tests/tsconfig.json tests/transaction-integrity-and-client-integration.test.ts
 
-  flutter-verify:
-    name: Flutter Static Analysis & Mobile Tests
+  android-react-apk-verify:
+    name: Android Capacitor Verification & Debug APK Build
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
@@ -214,47 +214,31 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Configure Android SDK Permissions & Licenses
-        run: |
-          sudo chown -R $USER:$USER "$ANDROID_HOME"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
 
       - name: Set up Java JDK
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Flutter SDK
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.22.x'
-          channel: 'stable'
-          cache: true
+      - name: Install Frontend Dependencies
+        working-directory: desktop-ui
+        run: npm ci
 
-      - name: Verify Flutter Installation
-        run: flutter doctor -v
+      - name: Install Android Capacitor Dependencies
+        working-directory: order-it-up-react-apk
+        run: npm ci
 
-      - name: Accept Android Licenses
-        run: yes | flutter doctor --android-licenses || true
-
-      - name: Get Dependencies
-        working-directory: mobile
-        run: flutter pub get
-
-      - name: Verify Formatting
-        working-directory: mobile
-        run: |
-          dart format . --set-exit-if-changed || (echo "Formatting drift detected in mobile" && dart format .)
-
-      - name: Static Analysis
-        working-directory: mobile
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Run Mobile Test Suite
-        working-directory: mobile
-        run: flutter test
+      - name: Sync Web Assets to Capacitor Android
+        run: npm run sync:android:react-apk
 
       - name: Build Android Debug APK
-        working-directory: mobile
-        run: flutter build apk --debug
+        run: npm run build:android:react-apk
+
+      - name: Verify Android Capacitor Build
+        run: node order-it-up-react-apk/scripts/verify-android-build.cjs --require-apk

@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Flutter Android Release APK
+    name: Build React/Capacitor Android Release APK
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
@@ -21,68 +21,58 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Configure Android SDK Permissions & Licenses
-        run: |
-          sudo chown -R $USER:$USER "$ANDROID_HOME"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
 
       - name: Set up Java JDK
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Flutter SDK
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.22.x'
-          channel: 'stable'
-          cache: true
+      - name: Install Frontend Dependencies
+        working-directory: desktop-ui
+        run: npm ci
 
-      - name: Verify Flutter Installation
-        run: flutter doctor -v
+      - name: Install Android Capacitor Dependencies
+        working-directory: order-it-up-react-apk
+        run: npm ci
 
-      - name: Accept Android Licenses
-        run: yes | flutter doctor --android-licenses || true
+      - name: Sync Web Assets to Capacitor Android
+        run: npm run sync:android:react-apk
 
-      - name: Get Dependencies
-        working-directory: mobile
-        run: flutter pub get
-
-      - name: Configure dedicated Android release signing
+      - name: Build & Sign Release APK
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.MOBILE_ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_STORE_PASSWORD: ${{ secrets.MOBILE_ANDROID_STORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.MOBILE_ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.MOBILE_ANDROID_KEY_PASSWORD }}
+          MOBILE_ANDROID_KEYSTORE_BASE64: ${{ secrets.MOBILE_ANDROID_KEYSTORE_BASE64 }}
+          OIU_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MOBILE_ANDROID_STORE_PASSWORD }}
+          OIU_ANDROID_KEY_ALIAS: ${{ secrets.MOBILE_ANDROID_KEY_ALIAS }}
+          OIU_ANDROID_KEY_PASSWORD: ${{ secrets.MOBILE_ANDROID_KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Missing MOBILE_ANDROID_KEYSTORE_BASE64 secret" >&2; exit 1; }
-          test -n "$ANDROID_STORE_PASSWORD" || { echo "Missing MOBILE_ANDROID_STORE_PASSWORD secret" >&2; exit 1; }
-          test -n "$ANDROID_KEY_ALIAS" || { echo "Missing MOBILE_ANDROID_KEY_ALIAS secret" >&2; exit 1; }
-          test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing MOBILE_ANDROID_KEY_PASSWORD secret" >&2; exit 1; }
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > mobile/android/app/release-keystore.jks
-          cat > mobile/android/key.properties <<EOF
-          storeFile=app/release-keystore.jks
-          storePassword=$ANDROID_STORE_PASSWORD
-          keyAlias=$ANDROID_KEY_ALIAS
-          keyPassword=$ANDROID_KEY_PASSWORD
-          EOF
-          keytool -list -keystore mobile/android/app/release-keystore.jks -storepass "$ANDROID_STORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          test -n "$MOBILE_ANDROID_KEYSTORE_BASE64" || { echo "Missing MOBILE_ANDROID_KEYSTORE_BASE64 secret" >&2; exit 1; }
+          test -n "$OIU_ANDROID_KEYSTORE_PASSWORD" || { echo "Missing MOBILE_ANDROID_STORE_PASSWORD secret" >&2; exit 1; }
+          test -n "$OIU_ANDROID_KEY_ALIAS" || { echo "Missing MOBILE_ANDROID_KEY_ALIAS secret" >&2; exit 1; }
+          test -n "$OIU_ANDROID_KEY_PASSWORD" || { echo "Missing MOBILE_ANDROID_KEY_PASSWORD secret" >&2; exit 1; }
 
-      - name: Run Mobile Test Suite
-        working-directory: mobile
-        run: flutter test
+          export OIU_ANDROID_KEYSTORE_PATH="${{ runner.temp }}/oiu-release-keystore.jks"
+          printf '%s' "$MOBILE_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$OIU_ANDROID_KEYSTORE_PATH"
+          trap 'rm -f "$OIU_ANDROID_KEYSTORE_PATH"' EXIT
 
-      - name: Build Release APK
-        working-directory: mobile
-        run: flutter build apk --release
+          keytool -list -keystore "$OIU_ANDROID_KEYSTORE_PATH" -storepass "$OIU_ANDROID_KEYSTORE_PASSWORD" -alias "$OIU_ANDROID_KEY_ALIAS" >/dev/null
+          node order-it-up-react-apk/scripts/build-android.cjs --release --skip-sync
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER" || { echo "apksigner not found under $ANDROID_HOME/build-tools" >&2; exit 1; }
+          "$APKSIGNER" verify --verbose order-it-up-react-apk/android/app/build/outputs/apk/release/app-release.apk
 
       - name: Copy to Release Directory
         run: |
           mkdir -p release/mobile
-          cp mobile/build/app/outputs/flutter-apk/app-release.apk release/mobile/order-it-up.apk
+          cp order-it-up-react-apk/android/app/build/outputs/apk/release/app-release.apk release/mobile/order-it-up.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

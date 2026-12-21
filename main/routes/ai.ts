@@ -137,7 +137,8 @@ function checkAiRateAndQuota(req: Request, res: Response, next: NextFunction): v
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
     `).run(counterKey, String(currentCount + 1), now());
   } catch {
-    // If DB check fails, do not block request
+    res.status(503).json({ ok: false, error: 'Unable to verify daily AI request quota.' });
+    return;
   }
 
   next();
@@ -198,7 +199,7 @@ router.post('/ai/config', requireRole(...ROLE_ACCESS.ownerManagerCashier), (req:
   }
 });
 
-router.post('/ai/test-connection', requireRole(...ROLE_ACCESS.ownerManagerCashier), async (req: Request, res: Response) => {
+router.post('/ai/test-connection', requireRole(...ROLE_ACCESS.ownerManager), checkAiRateAndQuota, async (req: Request, res: Response) => {
   try {
     const { api_key, model } = req.body;
     const result = await testOpenRouterConnection(api_key, model);
@@ -650,7 +651,7 @@ router.post('/ai/voice-order', requireAiGuestOrStaff, checkAiRateAndQuota, (req:
   }
 });
 
-router.post('/ai/whatsapp-order-assistant', requireRole(...ROLE_ACCESS.ownerManagerCashier), requireEntitlement('aiCopilot'), (req: Request, res: Response) => {
+router.post('/ai/whatsapp-order-assistant', requireRole(...ROLE_ACCESS.ownerManagerCashier), requireEntitlement('aiCopilot'), checkAiRateAndQuota, (req: Request, res: Response) => {
   try {
     const { message, language } = req.body || {};
     if (!message || typeof message !== 'string') {
@@ -676,7 +677,7 @@ router.get('/ai/delivery-intelligence', requireRole(...ROLE_ACCESS.ownerManagerC
 });
 
 // ── 1f. Menu Copy/Translation, Review Replies, Vision Ingest & Speech ─
-router.post('/ai/menu/generate-copy', requireRole(...ROLE_ACCESS.ownerManager), requireEntitlement('aiCopilot'), async (req: Request, res: Response) => {
+router.post('/ai/menu/generate-copy', requireRole(...ROLE_ACCESS.ownerManager), requireEntitlement('aiCopilot'), checkAiRateAndQuota, async (req: Request, res: Response) => {
   try {
     const { dish_name, category, is_veg } = req.body || {};
     if (!dish_name || typeof dish_name !== 'string') {
@@ -693,7 +694,7 @@ router.post('/ai/menu/generate-copy', requireRole(...ROLE_ACCESS.ownerManager), 
   }
 });
 
-router.post('/ai/reviews/draft-reply', requireRole(...ROLE_ACCESS.ownerManager), requireEntitlement('aiCopilot'), async (req: Request, res: Response) => {
+router.post('/ai/reviews/draft-reply', requireRole(...ROLE_ACCESS.ownerManager), requireEntitlement('aiCopilot'), checkAiRateAndQuota, async (req: Request, res: Response) => {
   try {
     const { rating, review_text, reviewer_name } = req.body || {};
     if (!review_text || typeof review_text !== 'string') {
@@ -735,18 +736,10 @@ router.post('/ai/briefing/format', requireRole(...ROLE_ACCESS.ownerManager), req
 });
 
 router.post('/ai/speech/transcribe', requireRole(...ROLE_ACCESS.allStaff), (_req: Request, res: Response) => {
-  const hasSarvam = Boolean(process.env.SARVAM_API_KEY?.trim());
-  const hasOpenAi = Boolean(process.env.OPENAI_API_KEY?.trim());
-  if (!hasSarvam && !hasOpenAi) {
-    return res.status(503).json({
-      ok: false,
-      error: 'External STT provider is not configured. Set SARVAM_API_KEY or OPENAI_API_KEY, or use browser Web Speech input.',
-    });
-  }
-  res.json({
-    ok: true,
-    provider: hasSarvam ? 'sarvam_ai' : 'openai_whisper',
-    message: 'STT provider configured and ready.',
+  res.status(501).json({
+    ok: false,
+    implemented: false,
+    error: 'Server-side audio transcription is not implemented. Use browser Web Speech API or pass a text transcript to POST /api/ai/voice-order.',
   });
 });
 
@@ -782,7 +775,7 @@ router.get('/ai/conversations/:id', requireRole(...ROLE_ACCESS.ownerManagerCashi
   }
 });
 
-router.post('/ai/ask', requireRole(...ROLE_ACCESS.ownerManagerCashier), requireEntitlement('aiCopilot'), async (req: Request, res: Response) => {
+router.post('/ai/ask', requireRole(...ROLE_ACCESS.ownerManagerCashier), requireEntitlement('aiCopilot'), checkAiRateAndQuota, async (req: Request, res: Response) => {
   try {
     const { question, tool, params, conversation_id, language } = req.body;
     if (!question || typeof question !== 'string') {

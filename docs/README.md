@@ -6,7 +6,7 @@ Welcome to the internal engineering documentation for **Order It Up**. This dire
 
 ## 🧭 Core Documentation
 
-- **[Architecture & Team Developer Guide](ARCHITECTURE_AND_TEAM_GUIDE.md)**: **START HERE.** The comprehensive guide for engineering teammates covering system architecture, multi-port topology (`:3001`, `:3002`, `:3003`), database migration invariants (`v1` → `v89`), multi-agent restaurant workflows, offline-first sync engine, local development, and testing conventions.
+- **[Architecture & Team Developer Guide](ARCHITECTURE_AND_TEAM_GUIDE.md)**: **START HERE.** The comprehensive guide for engineering teammates covering system architecture, multi-port topology (`:3001`, `:3002`, `:3003`), database migration invariants (`v1` → `v101`), multi-agent restaurant workflows, offline-first sync engine, local development, and testing conventions.
 - **[Production Status](PRODUCTION_STATUS.md)**: Status of production environments, components, and health gates.
 - **[Production Readiness Master Plan](PRODUCTION_READINESS_MASTER_PLAN.md)**: Master roadmap covering testing, security, performance, and scaling milestones.
 - **[Production Release Runbook](PRODUCTION_RELEASE_RUNBOOK.md)**: Deployment steps, pre-flight checklists, release commands, and rollback procedures.

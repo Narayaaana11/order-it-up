@@ -739,8 +739,8 @@ export async function handleCreateOrder(
   let taxTotal = 0;
   let discountTotal = 0;
 
-  const uniqueProductIds = Array.from(
-    new Set(
+  const uniqueProductIds: string[] = Array.from(
+    new Set<string>(
       rawItems
         .map((it: any) => (typeof it?.product_id === 'string' && it.product_id.trim() ? it.product_id.trim() : null))
         .filter((id: string | null): id is string => Boolean(id)),

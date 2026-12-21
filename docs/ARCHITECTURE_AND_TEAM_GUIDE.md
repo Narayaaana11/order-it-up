@@ -27,7 +27,7 @@ flowchart TD
     subgraph CounterDesktop["Counter Desktop Terminal (Electron 39 / Node 22)"]
         direction TB
         ElectronMain["Electron Main Process (main/index.ts)"]
-        SQLiteDB[("SQLite Database\nWAL Mode (oiu.db)\nSchema PRAGMA v89")]
+        SQLiteDB[("SQLite Database\nWAL Mode (order-it-up.db)\nSchema PRAGMA v101")]
         ExpressAPI["Express API Server (:3001)\n- Orders, Bills, Tables\n- Inventory & Recipe Deduction\n- Auth, Tokens & RBAC\n- Sync Outbox Engine"]
         KDSServer["KDS WebSocket Server (:3002)\n- Real-Time Ticket Broadcast\n- Multi-Station Routing"]
         ServerApp["LAN Server App (:3003)\n- Tableside Handheld Ordering\n- Device Pairing"]
@@ -157,7 +157,7 @@ Order It Up uses local **SQLite** configured in Write-Ahead Logging (`WAL`) mode
 - **Auto-Backups**: Stored in `backups/oiu-backup-<timestamp>-pre-v<from>-to-v<to>.db`.
 - **Database Module**: Managed entirely in `main/db.ts`.
 
-### Schema Migrations (`v1` to `v89`)
+### Schema Migrations (`v1` to `v101`)
 The database tracks schema state using `PRAGMA user_version`. When the app boots:
 1. `initDatabase()` opens the SQLite database.
 2. It inspects `PRAGMA user_version`.
@@ -168,7 +168,7 @@ The database tracks schema state using `PRAGMA user_version`. When the app boots
    - Built-in SQLite `integrity_check` and `foreign_key_check` verify consistency.
 
 ### Rules for Adding New Migrations (`v90+`)
-1. **Never mutate existing migration functions**: Migrations `v1` through `v89` are historical records. Never edit them.
+1. **Never mutate existing migration functions**: Migrations `v1` through `v101` are historical records. Never edit them.
 2. **Define a new migration function**: Create `applyMigrationV90(db: Database.Database)` in `main/db.ts`.
 3. **Wrap in a transaction**: All DDL and DML operations must execute within a database transaction.
 4. **Never drop tables with user data**: Use column additions, view alterations, or non-destructive tables.

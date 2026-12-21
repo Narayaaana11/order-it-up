@@ -116,8 +116,8 @@ describe('Milestone M3: FounderAdminView (D1-backed platform administration)', (
     assert.doesNotMatch(content, /handleOnboardTenant|handleGenerateLicense|handleRunIsolationAudit/);
     assert.doesNotMatch(content, /Zero Data Commingling Verified|S3 Prefix Isolation Audit Passed/);
     assert.match(content, /D1-backed control plane/);
-    assert.match(content, /supports audited account and plan changes/);
-    assert.match(content, /not available until audited server-side workflows/);
+    assert.match(content, /Audited account and subscription actions/);
+    assert.match(content, /Every change requires a reason and is recorded in the platform audit log/);
   });
 
   it('clears the session when the platform API rejects the administrator token', () => {
