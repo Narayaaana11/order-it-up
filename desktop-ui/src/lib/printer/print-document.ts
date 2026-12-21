@@ -85,7 +85,7 @@ function translatorFor(language: Language | string): ((key: string, values?: Rec
 
 /** Pure label-catalog lookup for PrintContext backed by shared messages. */
 export const printLabelResolver: LabelResolver = (conceptId: string, language: string) => {
-  const values = conceptId === 'pos.tableLabel' ? { name: '' } : undefined;
+  const values = conceptId === 'pos.tableLabel' ? { name: '{name}' } : undefined;
   const primary = translatorFor(language);
   if (primary) {
     try {
