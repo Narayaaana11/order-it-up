@@ -200,13 +200,13 @@ export default function ProductsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0 w-full sm:w-auto">
               <div className="relative flex-1 min-w-[160px] max-w-xs">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={tCommon('search') || 'Search products...'}
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-border rounded-lg bg-background outline-none focus:ring-2 focus:ring-brand"
+                  className="w-full ps-9 pe-3 py-2 text-sm border border-border rounded-lg bg-background outline-none focus:ring-2 focus:ring-brand"
                 />
               </div>
               <AppSelect

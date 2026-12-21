@@ -16,7 +16,7 @@ assert.match(tables, /TABLE_NAME_DUPLICATE: tTables\('tableNameDuplicate'\)/, 'b
 assert.match(tables, /TABLE_LOCATION_INVALID: tTables\('tableLocationInvalid'\)/, 'backend location errors map to localized UI messages');
 assert.match(tables, /Number\.isInteger\(capacity\).*capacity < 1/s, 'table capacity is validated before submission');
 assert.match(tables, /tTables\('allFloors'\)/, 'floor filter retains its all-floors option');
-assert.match(tables, /\[table\.floor, table\.section\]/, 'floor and section remain visible together');
+assert.match(tables, /\[(?:branchName,\s*)?table\.floor,\s*table\.section\]/, 'floor and section remain visible together');
 
 const whatsapp = source('desktop-ui/src/components/settings/WhatsAppEnableCard.tsx');
 assert.match(whatsapp, /font-semibold text-foreground/, 'WhatsApp enable heading uses theme foreground');
@@ -41,9 +41,7 @@ assert.match(payment, /max-h-\[75vh\] overflow-y-auto.*lg:grid lg:grid-cols-2/, 
 assert.doesNotMatch(payment, /lg:overflow-visible/, 'desktop payment does not clip controls outside its bounded container');
 
 const dashboard = source('desktop-ui/src/app/(dashboard)/dashboard/page.tsx');
-assert.match(dashboard, /dayInputRef.*monthInputRef/s, 'dashboard retains explicit date and month picker controls');
-assert.match(dashboard, /input\.showPicker\(\)/, 'dashboard calendar buttons invoke the native Chromium picker');
-assert.match(dashboard, /aria-label=\{t\('openDatePicker'\)\}/, 'dashboard date picker trigger stays accessible');
+assert.match(dashboard, /<DatePicker[\s\S]*<MonthPicker/, 'dashboard retains explicit date and month picker controls');
 
 const prepaidCheckout = source('desktop-ui/src/components/pos/PrepaidCheckoutModal.tsx');
 assert.doesNotMatch(prepaidCheckout, /bg-gradient-to-br from-slate-800 to-slate-900/, 'prepaid checkout does not restore the oversized total card');

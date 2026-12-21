@@ -61,6 +61,9 @@ async function run() {
   Module._load = function (request: string, parent: unknown, isMain: boolean) {
     if (request === '@/lib/api') return serverApi;
     if (request === '@/store/pos-settings') return { usePosSettingsStore: posSettingsMock };
+    if (request.startsWith('@/')) {
+      return originalLoad.call(this, path.join(process.cwd(), 'desktop-ui/src', request.slice(2)), parent, isMain);
+    }
     if (request === 'zustand') return originalLoad.call(this, frontendRequire.resolve('zustand'), parent, isMain);
     return originalLoad.apply(this, arguments as any);
   };
