@@ -29,6 +29,24 @@ export interface ToolResult {
   data: any;
 }
 
+const ROLE_RESTRICTED_TOOLS: Record<string, ReadonlySet<string>> = {
+  cashier: new Set(['pnl_summary', 'audit_anomalies']),
+  server: new Set(['pnl_summary', 'audit_anomalies', 'customer_cohorts']),
+  kitchen: new Set(['pnl_summary', 'audit_anomalies', 'payment_split', 'customer_cohorts']),
+};
+
+/**
+ * Check whether a staff role is permitted to execute a given AI analytical tool.
+ */
+export function isToolAllowedForRole(role: string | undefined, toolName: string): boolean {
+  const normalized = (role || '').toLowerCase();
+  if (!normalized || normalized === 'owner' || normalized === 'admin' || normalized === 'manager') {
+    return true;
+  }
+  const restricted = ROLE_RESTRICTED_TOOLS[normalized];
+  return restricted ? !restricted.has(toolName) : false;
+}
+
 export class AiToolsService {
   /**
    * Summarizes sales, order counts, discounts, and taxes for a local date or date range.
@@ -254,9 +272,178 @@ export class AiToolsService {
   }
 
   /**
+   * Summarizes revenue, estimated recipe COGS, recorded expenses, and net profit for a date range.
+   */
+  static getPnlSummary(params: { startDate?: string; endDate?: string } = {}): ToolResult {
+    const db = getDatabase();
+    const tz = getStoreTimezone();
+    const today = localDateInTimezone(new Date(), tz);
+    const startDate = params.startDate || today;
+    const endDate = params.endDate || startDate;
+    const [startUtc] = dayBoundsInTimezone(startDate, tz);
+    const [, endUtc] = dayBoundsInTimezone(endDate, tz);
+
+    const salesRow = db.prepare(`
+      SELECT
+        COUNT(*) as order_count,
+        COALESCE(SUM(subtotal), 0) as net_sales,
+        COALESCE(SUM(tax_amount), 0) as tax_collected,
+        COALESCE(SUM(discount_amount), 0) as discounts,
+        COALESCE(SUM(total), 0) as gross_revenue
+      FROM orders
+      WHERE created_at >= ? AND created_at < ? AND status != 'cancelled'
+    `).get(startUtc, endUtc) as any;
+
+    const cogsRow = db.prepare(`
+      SELECT COALESCE(SUM(oi.quantity * pr.quantity_required * ri.cost_per_unit), 0) as recipe_cogs
+      FROM order_items oi
+      JOIN orders o ON oi.order_id = o.id
+      JOIN product_recipes pr ON pr.product_id = oi.product_id
+      JOIN raw_ingredients ri ON pr.ingredient_id = ri.id
+      WHERE o.created_at >= ? AND o.created_at < ? AND o.status != 'cancelled'
+    `).get(startUtc, endUtc) as any;
+
+    const expenseRow = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as total_expenses
+      FROM expenses
+      WHERE expense_date >= ? AND expense_date <= ?
+    `).get(startDate, endDate) as any;
+
+    const netSales = new Decimal(salesRow?.net_sales || 0);
+    const cogs = new Decimal(cogsRow?.recipe_cogs || 0);
+    const expenses = new Decimal(expenseRow?.total_expenses || 0);
+    const grossProfit = netSales.minus(cogs);
+    const netProfit = grossProfit.minus(expenses);
+    const grossMarginPct = netSales.gt(0) ? Number(grossProfit.div(netSales).times(100).toFixed(1)) : 0;
+
+    return {
+      tool: 'pnl_summary',
+      params: { startDate, endDate, timezone: tz },
+      data: {
+        order_count: Number(salesRow?.order_count || 0),
+        gross_revenue: Number(salesRow?.gross_revenue || 0),
+        net_sales: netSales.toNumber(),
+        tax_collected: Number(salesRow?.tax_collected || 0),
+        discounts: Number(salesRow?.discounts || 0),
+        estimated_cogs: Number(cogs.toFixed(2)),
+        recorded_expenses: Number(expenses.toFixed(2)),
+        gross_profit: Number(grossProfit.toFixed(2)),
+        net_profit: Number(netProfit.toFixed(2)),
+        gross_margin_percent: grossMarginPct,
+      },
+    };
+  }
+
+  /**
+   * Summarizes refunds, cancelled/voided orders, high-discount orders, and critical audit events without PII.
+   */
+  static getAuditAnomalies(params: { startDate?: string; endDate?: string } = {}): ToolResult {
+    const db = getDatabase();
+    const tz = getStoreTimezone();
+    const today = localDateInTimezone(new Date(), tz);
+    const startDate = params.startDate || today;
+    const endDate = params.endDate || startDate;
+    const [startUtc] = dayBoundsInTimezone(startDate, tz);
+    const [, endUtc] = dayBoundsInTimezone(endDate, tz);
+
+    const refundRow = db.prepare(`
+      SELECT COUNT(*) as count, COALESCE(SUM(amount_cents), 0) / 100.0 as total_amount
+      FROM refunds
+      WHERE created_at >= ? AND created_at < ?
+    `).get(startUtc, endUtc) as any;
+
+    const cancelledRow = db.prepare(`
+      SELECT COUNT(*) as count, COALESCE(SUM(total), 0) as total_amount
+      FROM orders
+      WHERE created_at >= ? AND created_at < ? AND status = 'cancelled'
+    `).get(startUtc, endUtc) as any;
+
+    const highDiscountRow = db.prepare(`
+      SELECT COUNT(*) as count, COALESCE(SUM(discount_amount), 0) as total_discount
+      FROM orders
+      WHERE created_at >= ? AND created_at < ? AND status != 'cancelled'
+        AND subtotal > 0 AND (discount_amount / subtotal) >= 0.25
+    `).get(startUtc, endUtc) as any;
+
+    const auditAlerts = db.prepare(`
+      SELECT action, entity_type, severity, COUNT(*) as occurrences
+      FROM audit_log
+      WHERE ts >= ? AND ts < ? AND severity IN ('warn', 'warning', 'error', 'critical')
+      GROUP BY action, entity_type, severity
+      ORDER BY occurrences DESC
+      LIMIT 10
+    `).all(startUtc, endUtc) as any[];
+
+    return {
+      tool: 'audit_anomalies',
+      params: { startDate, endDate, timezone: tz },
+      data: {
+        refund_count: Number(refundRow?.count || 0),
+        refund_amount: Number(refundRow?.total_amount || 0),
+        cancelled_order_count: Number(cancelledRow?.count || 0),
+        cancelled_order_amount: Number(cancelledRow?.total_amount || 0),
+        high_discount_order_count: Number(highDiscountRow?.count || 0),
+        high_discount_amount: Number(highDiscountRow?.total_discount || 0),
+        flagged_audit_events: auditAlerts.map((a) => ({
+          action: a.action,
+          entity_type: a.entity_type,
+          severity: a.severity,
+          occurrences: Number(a.occurrences || 0),
+        })),
+      },
+    };
+  }
+
+  /**
+   * Aggregated customer cohort metrics (total, repeat, and average spend) with zero PII.
+   */
+  static getCustomerCohortSummary(): ToolResult {
+    const db = getDatabase();
+    const cohortRow = db.prepare(`
+      SELECT
+        COUNT(*) as total_customers,
+        SUM(CASE WHEN visit_count >= 2 THEN 1 ELSE 0 END) as repeat_customers,
+        COALESCE(AVG(total_spent), 0) as avg_lifetime_spend
+      FROM (
+        SELECT
+          c.id,
+          COUNT(o.id) as visit_count,
+          COALESCE(SUM(o.total), 0) as total_spent
+        FROM customers c
+        LEFT JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'
+        WHERE c.is_active = 1
+        GROUP BY c.id
+      )
+    `).get() as any;
+
+    const loyaltyRow = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as total_loyalty_balance
+      FROM loyalty_ledger
+    `).get() as any;
+
+    const total = Number(cohortRow?.total_customers || 0);
+    const repeat = Number(cohortRow?.repeat_customers || 0);
+
+    return {
+      tool: 'customer_cohorts',
+      params: {},
+      data: {
+        total_customers: total,
+        repeat_customers: repeat,
+        repeat_rate_percent: total > 0 ? Number(((repeat / total) * 100).toFixed(1)) : 0,
+        avg_lifetime_spend: Number(Number(cohortRow?.avg_lifetime_spend || 0).toFixed(2)),
+        total_loyalty_balance: Number(Number(loyaltyRow?.total_loyalty_balance || 0).toFixed(2)),
+      },
+    };
+  }
+
+  /**
    * Execute an analytical tool by name safely.
    */
-  static execute(toolName: string, params: Record<string, any> = {}): ToolResult {
+  static execute(toolName: string, params: Record<string, any> = {}, role?: string): ToolResult {
+    if (!isToolAllowedForRole(role, toolName)) {
+      throw Object.assign(new Error(`Role "${role}" is not permitted to access "${toolName}"`), { statusCode: 403 });
+    }
     switch (toolName) {
       case 'sales_summary':
         return this.getSalesSummary(params);
@@ -270,6 +457,12 @@ export class AiToolsService {
         return this.getLowStock();
       case 'food_cost_by_item':
         return this.getFoodCostByItem(params);
+      case 'pnl_summary':
+        return this.getPnlSummary(params);
+      case 'audit_anomalies':
+        return this.getAuditAnomalies(params);
+      case 'customer_cohorts':
+        return this.getCustomerCohortSummary();
       default:
         throw Object.assign(new Error(`Unknown tool "${toolName}"`), { statusCode: 400 });
     }

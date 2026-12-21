@@ -1245,6 +1245,272 @@ async function handleTenantImpersonation(
   });
 }
 
+// ── Super Admin HQ AI Control Centre (HQ01-HQ15, HQ23-HQ24) ───────────────
+
+async function handleListAiProviders(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id, name, base_url, is_enabled, priority, status, updated_at FROM ai_providers ORDER BY priority ASC, name ASC`
+    ).all();
+    return Response.json({ ok: true, providers: rows.results || [] });
+  } catch (err: any) {
+    return Response.json({ ok: false, error: err?.message || 'AI providers table unavailable' }, { status: 500 });
+  }
+}
+
+async function handleUpsertAiProvider(request: Request, env: Env, actorEmail: string): Promise<Response> {
+  const body = await request.json().catch(() => null) as any;
+  const id = typeof body?.id === 'string' ? body.id.trim().toLowerCase() : '';
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
+  const baseUrl = typeof body?.base_url === 'string' ? body.base_url.trim() : '';
+  if (!id || !name || !baseUrl) {
+    return Response.json({ error: 'id, name, and base_url are required' }, { status: 400 });
+  }
+  const isEnabled = body.is_enabled === undefined ? 1 : body.is_enabled ? 1 : 0;
+  const priority = Number.isFinite(Number(body.priority)) ? Number(body.priority) : 100;
+  const status = ['healthy', 'degraded', 'down'].includes(body.status) ? body.status : 'healthy';
+  const nowIso = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO ai_providers (id, name, base_url, is_enabled, priority, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      base_url = excluded.base_url,
+      is_enabled = excluded.is_enabled,
+      priority = excluded.priority,
+      status = excluded.status,
+      updated_at = excluded.updated_at
+  `).bind(id, name, baseUrl, isEnabled, priority, status, nowIso, nowIso).run();
+
+  await env.DB.prepare(`
+    INSERT INTO platform_admin_audit_log (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+    VALUES (?, ?, 'platform_admin.ai_provider_upserted', NULL, ?, NULL, ?, ?)
+  `).bind(crypto.randomUUID(), actorEmail, `Upserted AI provider ${id}`, JSON.stringify({ id, isEnabled, priority, status }), nowIso).run().catch(() => {});
+
+  return Response.json({ ok: true, id, name, is_enabled: Boolean(isEnabled), priority, status });
+}
+
+async function handleListAiModels(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id, provider_id, model_id, display_name, role_tier, fallback_model_id, input_cost_per_1m_usd, output_cost_per_1m_usd, is_enabled, version_tag, updated_at
+       FROM ai_model_configs ORDER BY provider_id ASC, display_name ASC`
+    ).all();
+    return Response.json({ ok: true, models: rows.results || [] });
+  } catch (err: any) {
+    return Response.json({ ok: false, error: err?.message || 'AI models table unavailable' }, { status: 500 });
+  }
+}
+
+async function handleUpsertAiModel(request: Request, env: Env, actorEmail: string): Promise<Response> {
+  const body = await request.json().catch(() => null) as any;
+  const providerId = typeof body?.provider_id === 'string' ? body.provider_id.trim().toLowerCase() : '';
+  const modelId = typeof body?.model_id === 'string' ? body.model_id.trim() : '';
+  const displayName = typeof body?.display_name === 'string' ? body.display_name.trim() : modelId;
+  if (!providerId || !modelId) {
+    return Response.json({ error: 'provider_id and model_id are required' }, { status: 400 });
+  }
+  const id = typeof body?.id === 'string' && body.id.trim() ? body.id.trim() : `${providerId}:${modelId}`;
+  const roleTier = ['general', 'reasoning', 'fast', 'voice', 'vision'].includes(body.role_tier) ? body.role_tier : 'general';
+  const fallbackModelId = typeof body?.fallback_model_id === 'string' && body.fallback_model_id.trim() ? body.fallback_model_id.trim() : null;
+  const isEnabled = body.is_enabled === undefined ? 1 : body.is_enabled ? 1 : 0;
+  const versionTag = typeof body?.version_tag === 'string' && body.version_tag.trim() ? body.version_tag.trim() : 'v1';
+  const nowIso = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO ai_model_configs (id, provider_id, model_id, display_name, role_tier, fallback_model_id, is_enabled, version_tag, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(provider_id, model_id) DO UPDATE SET
+      display_name = excluded.display_name,
+      role_tier = excluded.role_tier,
+      fallback_model_id = excluded.fallback_model_id,
+      is_enabled = excluded.is_enabled,
+      version_tag = excluded.version_tag,
+      updated_at = excluded.updated_at
+  `).bind(id, providerId, modelId, displayName, roleTier, fallbackModelId, isEnabled, versionTag, nowIso, nowIso).run();
+
+  await env.DB.prepare(`
+    INSERT INTO platform_admin_audit_log (id, actor_email, action, organization_id, reason, before_json, after_json, created_at)
+    VALUES (?, ?, 'platform_admin.ai_model_upserted', NULL, ?, NULL, ?, ?)
+  `).bind(crypto.randomUUID(), actorEmail, `Upserted AI model ${modelId}`, JSON.stringify({ providerId, modelId, roleTier, fallbackModelId, isEnabled }), nowIso).run().catch(() => {});
+
+  return Response.json({ ok: true, id, provider_id: providerId, model_id: modelId, is_enabled: Boolean(isEnabled) });
+}
+
+async function handleAiUsageSummary(url: URL, env: Env): Promise<Response> {
+  const days = Math.min(Math.max(Number(url.searchParams.get('days') || 30), 1), 90);
+  const cutoff = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+  try {
+    const byOrg = await env.DB.prepare(`
+      SELECT organization_id,
+             SUM(requests_count) AS requests_count,
+             SUM(tokens_in) AS tokens_in,
+             SUM(tokens_out) AS tokens_out,
+             SUM(cost_usd_micros) AS cost_usd_micros
+      FROM ai_usage_daily
+      WHERE usage_date >= ?
+      GROUP BY organization_id
+      ORDER BY cost_usd_micros DESC, requests_count DESC
+      LIMIT 100
+    `).bind(cutoff).all();
+    return Response.json({ ok: true, days, since: cutoff, organizations: byOrg.results || [] });
+  } catch (err: any) {
+    return Response.json({ ok: false, error: err?.message || 'AI usage table unavailable' }, { status: 500 });
+  }
+}
+
+async function handleAiServiceHealth(env: Env): Promise<Response> {
+  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+  try {
+    const summary = await env.DB.prepare(`
+      SELECT status,
+             COUNT(*) AS count,
+             ROUND(AVG(latency_ms), 1) AS avg_latency_ms
+      FROM ai_request_telemetry
+      WHERE created_at >= ?
+      GROUP BY status
+    `).bind(since).all();
+    const providers = await env.DB.prepare(
+      `SELECT id, name, status, is_enabled, priority FROM ai_providers ORDER BY priority ASC`
+    ).all();
+    return Response.json({
+      ok: true,
+      window: '24h',
+      telemetry: summary.results || [],
+      providers: providers.results || [],
+    });
+  } catch (err: any) {
+    return Response.json({ ok: false, error: err?.message || 'AI telemetry unavailable' }, { status: 500 });
+  }
+}
+
+async function handleAiPlatformBenchmarks(env: Env): Promise<Response> {
+  try {
+    const agg = await env.DB.prepare(`
+      SELECT
+        COUNT(DISTINCT organization_id) AS active_orgs,
+        COUNT(*) AS total_orders,
+        COALESCE(AVG(grand_total), 0) AS platform_avg_order_value
+      FROM synced_orders
+      WHERE status != 'cancelled' AND ordered_at >= datetime('now', '-30 days')
+    `).first<{ active_orgs: number; total_orders: number; platform_avg_order_value: number }>();
+    return Response.json({
+      ok: true,
+      window: '30d',
+      anonymized: true,
+      active_organizations: Number(agg?.active_orgs || 0),
+      total_orders: Number(agg?.total_orders || 0),
+      platform_avg_order_value: Number(Number(agg?.platform_avg_order_value || 0).toFixed(2)),
+    });
+  } catch (err: any) {
+    return Response.json({ ok: false, error: err?.message || 'Benchmarks unavailable' }, { status: 500 });
+  }
+}
+
+async function handleListAiPrompts(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id, feature_key, version_tag, system_instruction, safety_policy, is_active, updated_by, updated_at
+       FROM ai_prompt_templates ORDER BY feature_key ASC, updated_at DESC`
+    ).all();
+    return Response.json({ ok: true, prompts: rows.results || [] });
+  } catch (err: any) {
+    return Response.json({ ok: false, error: err?.message || 'AI prompts table unavailable' }, { status: 500 });
+  }
+}
+
+async function handleUpsertAiPrompt(request: Request, env: Env, actorEmail: string): Promise<Response> {
+  const body = await request.json().catch(() => null) as any;
+  const featureKey = typeof body?.feature_key === 'string' ? body.feature_key.trim() : '';
+  const systemInstruction = typeof body?.system_instruction === 'string' ? body.system_instruction.trim() : '';
+  if (!featureKey || !systemInstruction) {
+    return Response.json({ error: 'feature_key and system_instruction are required' }, { status: 400 });
+  }
+  const versionTag = typeof body?.version_tag === 'string' && body.version_tag.trim() ? body.version_tag.trim() : 'v1';
+  const safetyPolicy = typeof body?.safety_policy === 'string' && body.safety_policy.trim() ? body.safety_policy.trim() : 'strict_no_pii';
+  const isActive = body.is_active === undefined ? 1 : body.is_active ? 1 : 0;
+  const id = `${featureKey}:${versionTag}`;
+  const nowIso = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO ai_prompt_templates (id, feature_key, version_tag, system_instruction, safety_policy, is_active, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(feature_key, version_tag) DO UPDATE SET
+      system_instruction = excluded.system_instruction,
+      safety_policy = excluded.safety_policy,
+      is_active = excluded.is_active,
+      updated_by = excluded.updated_by,
+      updated_at = excluded.updated_at
+  `).bind(id, featureKey, versionTag, systemInstruction, safetyPolicy, isActive, actorEmail, nowIso).run();
+
+  return Response.json({ ok: true, id, feature_key: featureKey, version_tag: versionTag });
+}
+
+async function handleListAiBudgets(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT organization_id, monthly_token_limit, monthly_budget_usd_micros, hard_cap_enabled, updated_by, updated_at
+       FROM ai_tenant_budgets ORDER BY updated_at DESC LIMIT 100`
+    ).all();
+    return Response.json({ ok: true, budgets: rows.results || [] });
+  } catch (err: any) {
+    return Response.json({ ok: false, error: err?.message || 'AI budgets table unavailable' }, { status: 500 });
+  }
+}
+
+async function handleUpsertAiBudget(request: Request, env: Env, actorEmail: string): Promise<Response> {
+  const body = await request.json().catch(() => null) as any;
+  const orgId = typeof body?.organization_id === 'string' ? body.organization_id.trim() : '';
+  if (!orgId) return Response.json({ error: 'organization_id is required' }, { status: 400 });
+  const tokenLimit = Math.max(1000, Math.round(Number(body.monthly_token_limit || 1000000)));
+  const budgetMicros = Math.max(0, Math.round(Number(body.monthly_budget_usd_micros || 10000000)));
+  const hardCap = body.hard_cap_enabled ? 1 : 0;
+  const nowIso = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO ai_tenant_budgets (organization_id, monthly_token_limit, monthly_budget_usd_micros, hard_cap_enabled, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(organization_id) DO UPDATE SET
+      monthly_token_limit = excluded.monthly_token_limit,
+      monthly_budget_usd_micros = excluded.monthly_budget_usd_micros,
+      hard_cap_enabled = excluded.hard_cap_enabled,
+      updated_by = excluded.updated_by,
+      updated_at = excluded.updated_at
+  `).bind(orgId, tokenLimit, budgetMicros, hardCap, actorEmail, nowIso).run();
+
+  return Response.json({ ok: true, organization_id: orgId, monthly_token_limit: tokenLimit, hard_cap_enabled: Boolean(hardCap) });
+}
+
+async function handleListAiAnnouncements(env: Env): Promise<Response> {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id, title, message, severity, is_active, created_by, created_at
+       FROM ai_announcements ORDER BY created_at DESC LIMIT 20`
+    ).all();
+    return Response.json({ ok: true, announcements: rows.results || [] });
+  } catch (err: any) {
+    return Response.json({ ok: false, error: err?.message || 'AI announcements table unavailable' }, { status: 500 });
+  }
+}
+
+async function handleCreateAiAnnouncement(request: Request, env: Env, actorEmail: string): Promise<Response> {
+  const body = await request.json().catch(() => null) as any;
+  const title = typeof body?.title === 'string' ? body.title.trim() : '';
+  const message = typeof body?.message === 'string' ? body.message.trim() : '';
+  if (!title || !message) return Response.json({ error: 'title and message are required' }, { status: 400 });
+  const severity = ['info', 'warning', 'critical'].includes(body.severity) ? body.severity : 'info';
+  const id = crypto.randomUUID();
+  const nowIso = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO ai_announcements (id, title, message, severity, is_active, created_by, created_at)
+    VALUES (?, ?, ?, ?, 1, ?, ?)
+  `).bind(id, title, message, severity, actorEmail, nowIso).run();
+
+  return Response.json({ ok: true, id, title, severity });
+}
+
 /**
  * Dispatch all /api/platform-admin/* paths. Returns 401 rather than falling through
  * to normal restaurant-owner authentication when a platform token is missing/invalid.
@@ -1326,6 +1592,45 @@ export async function handlePlatformAdminRequest(
   }
   if (path === '/api/platform-admin/audit-logs' && method === 'GET') {
     return handleListPlatformAuditLogs(new URL(request.url), env);
+  }
+  if (path === '/api/platform-admin/ai/providers' && method === 'GET') {
+    return handleListAiProviders(env);
+  }
+  if (path === '/api/platform-admin/ai/providers' && method === 'POST') {
+    return handleUpsertAiProvider(request, env, admin.email);
+  }
+  if (path === '/api/platform-admin/ai/models' && method === 'GET') {
+    return handleListAiModels(env);
+  }
+  if (path === '/api/platform-admin/ai/models' && method === 'POST') {
+    return handleUpsertAiModel(request, env, admin.email);
+  }
+  if (path === '/api/platform-admin/ai/usage' && method === 'GET') {
+    return handleAiUsageSummary(new URL(request.url), env);
+  }
+  if (path === '/api/platform-admin/ai/health' && method === 'GET') {
+    return handleAiServiceHealth(env);
+  }
+  if (path === '/api/platform-admin/ai/benchmarks' && method === 'GET') {
+    return handleAiPlatformBenchmarks(env);
+  }
+  if (path === '/api/platform-admin/ai/prompts' && method === 'GET') {
+    return handleListAiPrompts(env);
+  }
+  if (path === '/api/platform-admin/ai/prompts' && method === 'POST') {
+    return handleUpsertAiPrompt(request, env, admin.email);
+  }
+  if (path === '/api/platform-admin/ai/budgets' && method === 'GET') {
+    return handleListAiBudgets(env);
+  }
+  if (path === '/api/platform-admin/ai/budgets' && method === 'POST') {
+    return handleUpsertAiBudget(request, env, admin.email);
+  }
+  if (path === '/api/platform-admin/ai/announcements' && method === 'GET') {
+    return handleListAiAnnouncements(env);
+  }
+  if (path === '/api/platform-admin/ai/announcements' && method === 'POST') {
+    return handleCreateAiAnnouncement(request, env, admin.email);
   }
   const webhookRetryMatch = path.match(/^\/api\/platform-admin\/billing\/webhook-events\/([^/]+)\/retry$/);
   if (webhookRetryMatch && method === 'POST') {

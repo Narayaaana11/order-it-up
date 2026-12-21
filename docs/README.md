@@ -25,3 +25,4 @@ Welcome to the internal engineering documentation for **Order It Up**. This dire
 
 - **[Developer Guide & Safety Invariants](../AGENTS.md)**: Working rules, code conventions, PR practices, and quality standards.
 - **[Multi-Agent Operational Specifications](../agents.md)**: Six operational restaurant personas and device flows.
+- **[Order It Up AI — Repository Mapping & Implementation Spec](AI_REPOSITORY_MAPPING.md)**: Feature-by-feature mapping of Modules A–N and Super Admin HQ (`HQ01`–`HQ24`) to endpoints, SQLite/D1 schemas, UI, and tests.

@@ -100,6 +100,24 @@ export function nameToColor(name: string): string {
   return `hsl(${hue}, 45%, 65%)`;
 }
 
+/** Resolves the best image src for a product across local Express and Cloud API modes. */
+export function getProductImageSrc(
+  product: { id: string; image_url?: string | null; has_image?: boolean; updated_at?: string | null },
+  baseUrl: string | undefined,
+  parseTimestamp: (ts: string) => Date,
+  isCloudMode = false,
+): string | null {
+  if (typeof product.image_url === 'string' && product.image_url.trim()) {
+    const trimmed = product.image_url.trim();
+    if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+  }
+  if (!product.has_image || !baseUrl || isCloudMode) return null;
+  const ts = product.updated_at ? parseTimestamp(product.updated_at).getTime() : 0;
+  return `${baseUrl}/products/${product.id}/image?t=${ts}`;
+}
+
 /** Checks whether Base64 data URI is within character size limit (50K chars). */
 export function validateImageSize(dataUri: string): boolean {
   return typeof dataUri === 'string' && dataUri.length <= MAX_BASE64_LENGTH;

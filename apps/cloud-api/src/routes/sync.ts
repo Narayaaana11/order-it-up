@@ -913,6 +913,74 @@ export async function handleIngestSyncEvents(request: Request, env: Env): Promis
         await executeBatch(env.DB, closureStatements);
         processedIds.push(event.id);
 
+      } else if (event.type === 'ai.usage') {
+        const p = (event.payload || {}) as Record<string, any>;
+        const featureKey = typeof p.feature_key === 'string' ? p.feature_key.slice(0, 64) : 'aiCopilot';
+        const providerId = typeof p.provider === 'string' ? p.provider.slice(0, 64) : 'openrouter';
+        const modelId = typeof p.model === 'string' ? p.model.slice(0, 128) : 'unknown';
+        const tokensIn = Math.max(0, Math.round(Number(p.tokens_in || 0)));
+        const tokensOut = Math.max(0, Math.round(Number(p.tokens_out || 0)));
+        const latencyMs = Math.max(0, Math.round(Number(p.latency_ms || 0)));
+        const status = ['ok', 'fallback', 'error'].includes(p.status) ? p.status : 'ok';
+        const errorCode = typeof p.error_code === 'string' ? p.error_code.slice(0, 64) : null;
+        const usageDate = now.slice(0, 10);
+
+        await env.DB.prepare(`
+          INSERT INTO sync_events (
+            id, organization_id, branch_id, terminal_id, event_type,
+            entity_type, entity_id, payload_hash, status, processed_at
+          ) VALUES (?, ?, ?, ?, ?, 'ai_usage', ?, ?, 'processed', ?)
+        `).bind(
+          event.id,
+          terminal.organization_id,
+          terminal.branch_id,
+          terminal.id,
+          event.type,
+          event.entity_id || event.id,
+          payloadHash,
+          now
+        ).run();
+
+        await env.DB.prepare(`
+          INSERT OR IGNORE INTO ai_request_telemetry
+            (id, organization_id, feature_key, provider_id, model_id, latency_ms, tokens_in, tokens_out, status, error_code, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).bind(
+          event.id,
+          terminal.organization_id,
+          featureKey,
+          providerId,
+          modelId,
+          latencyMs,
+          tokensIn,
+          tokensOut,
+          status,
+          errorCode,
+          now
+        ).run().catch(() => {});
+
+        await env.DB.prepare(`
+          INSERT INTO ai_usage_daily
+            (id, usage_date, organization_id, feature_key, model_id, requests_count, tokens_in, tokens_out, cost_usd_micros, updated_at)
+          VALUES (?, ?, ?, ?, ?, 1, ?, ?, 0, ?)
+          ON CONFLICT(usage_date, organization_id, feature_key, model_id) DO UPDATE SET
+            requests_count = ai_usage_daily.requests_count + 1,
+            tokens_in = ai_usage_daily.tokens_in + excluded.tokens_in,
+            tokens_out = ai_usage_daily.tokens_out + excluded.tokens_out,
+            updated_at = excluded.updated_at
+        `).bind(
+          crypto.randomUUID(),
+          usageDate,
+          terminal.organization_id,
+          featureKey,
+          modelId,
+          tokensIn,
+          tokensOut,
+          now
+        ).run().catch(() => {});
+
+        processedIds.push(event.id);
+
       } else {
         // Other legitimate event types (e.g. inventory.updated): record idempotently
         await env.DB.prepare(`

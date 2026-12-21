@@ -5003,6 +5003,115 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       `);
     },
   },
+  {
+    version: 100,
+    name: 'ai_foundation_tables',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS ai_conversations (
+          id TEXT PRIMARY KEY,
+          user_id TEXT,
+          role TEXT,
+          title TEXT,
+          language TEXT NOT NULL DEFAULT 'en',
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_conv_user ON ai_conversations(user_id, updated_at);
+
+        CREATE TABLE IF NOT EXISTS ai_messages (
+          id TEXT PRIMARY KEY,
+          conversation_id TEXT NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+          sender TEXT NOT NULL CHECK (sender IN ('user', 'ai')),
+          content TEXT NOT NULL,
+          action_item TEXT,
+          tool_used TEXT,
+          tool_data_json TEXT,
+          powered_by TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id, created_at);
+
+        CREATE TABLE IF NOT EXISTS ai_forecasts (
+          id TEXT PRIMARY KEY,
+          forecast_date TEXT NOT NULL,
+          scope TEXT NOT NULL,
+          target_id TEXT NOT NULL DEFAULT 'all',
+          predicted_value REAL NOT NULL,
+          confidence_low REAL,
+          confidence_high REAL,
+          actual_value REAL,
+          model_version TEXT NOT NULL DEFAULT 'ewma-dow-v1',
+          generated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          expires_at TEXT NOT NULL,
+          UNIQUE(forecast_date, scope, target_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_forecasts_date ON ai_forecasts(forecast_date, scope);
+
+        CREATE TABLE IF NOT EXISTS ai_usage_logs (
+          id TEXT PRIMARY KEY,
+          feature_key TEXT NOT NULL,
+          provider TEXT NOT NULL,
+          model TEXT NOT NULL,
+          tokens_in INTEGER NOT NULL DEFAULT 0,
+          tokens_out INTEGER NOT NULL DEFAULT 0,
+          latency_ms INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL CHECK (status IN ('ok', 'fallback', 'error')),
+          error_code TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage_logs(created_at, feature_key);
+
+        CREATE TABLE IF NOT EXISTS business_goals (
+          id TEXT PRIMARY KEY,
+          period_type TEXT NOT NULL CHECK (period_type IN ('daily', 'weekly', 'monthly')),
+          period_key TEXT NOT NULL,
+          metric TEXT NOT NULL CHECK (metric IN ('revenue', 'orders', 'aov', 'food_cost_pct')),
+          target_value REAL NOT NULL,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(period_type, period_key, metric)
+        );
+      `);
+    },
+  },
+  {
+    version: 101,
+    name: 'ai_automation_and_marketing',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS ai_action_proposals (
+          id TEXT PRIMARY KEY,
+          action_type TEXT NOT NULL CHECK (action_type IN ('purchase_draft', 'menu_availability', 'marketing_campaign', 'staff_alert', 'audit_review')),
+          title TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          payload_json TEXT NOT NULL DEFAULT '{}',
+          status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'executed', 'rejected', 'failed')),
+          proposed_by TEXT NOT NULL DEFAULT 'ai_engine',
+          approved_by TEXT,
+          executed_at TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_proposals_status ON ai_action_proposals(status, created_at);
+
+        CREATE TABLE IF NOT EXISTS marketing_campaigns (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'email', 'social')),
+          target_segment TEXT NOT NULL,
+          message_body TEXT NOT NULL,
+          offer_code TEXT,
+          status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'sent', 'cancelled')),
+          approved_by TEXT,
+          scheduled_at TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_status ON marketing_campaigns(status, created_at);
+      `);
+    },
+  },
 ];
 
 function syncBackupBeforeMigration(fromVersion: number, toVersion: number): void {

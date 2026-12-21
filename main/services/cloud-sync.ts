@@ -1182,6 +1182,20 @@ export class CloudSyncService {
     this.enqueueEvent('order.status', 'order', orderflowOrderId, { orderflow_order_id: orderflowOrderId, status, note });
   }
 
+  recordAiUsageTelemetry(usage: {
+    id: string;
+    feature_key: string;
+    provider: string;
+    model: string;
+    tokens_in: number;
+    tokens_out: number;
+    latency_ms: number;
+    status: 'ok' | 'fallback' | 'error';
+    error_code?: string | null;
+  }) {
+    this.enqueueEvent('ai.usage', 'ai_usage', usage.id, usage);
+  }
+
   private buildHeartbeatPayload(cfg: CloudSettings) {
     const db = getDatabase();
     const minorFactor = getCurrencyMinorUnitFactor(getTenantCurrency(db));

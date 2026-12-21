@@ -347,6 +347,32 @@ export async function handlePosParityRequest(
     }
   }
 
+  if (path === '/api/ai/briefing' && method === 'GET') {
+    const stats = await env.DB.prepare(
+      `SELECT COUNT(*) AS orders_count, COALESCE(SUM(grand_total), 0) AS revenue
+       FROM synced_orders
+       WHERE organization_id = ? AND status != 'cancelled' AND ordered_at >= datetime('now', '-7 days')`
+    )
+      .bind(orgId)
+      .first<{ orders_count: number; revenue: number }>();
+    const lowStock = await env.DB.prepare(
+      `SELECT COUNT(*) AS count FROM inventory_ingredients WHERE organization_id = ? AND current_stock <= min_stock`
+    )
+      .bind(orgId)
+      .first<{ count: number }>()
+      .catch(() => ({ count: 0 }));
+
+    const avgDailyRev = Number(((stats?.revenue || 0) / 7).toFixed(2));
+    return Response.json({
+      ok: true,
+      generated_at: new Date().toISOString(),
+      baseline_7d_avg_revenue: avgDailyRev,
+      anomalies: Number(lowStock?.count || 0) > 0
+        ? [{ type: 'low_stock', severity: 'warning', message: `${lowStock?.count} ingredient(s) are at or below minimum stock.` }]
+        : [],
+    });
+  }
+
   if (path === '/api/ai/insights' && method === 'GET') {
     const stats = await env.DB.prepare(
       `SELECT COUNT(*) AS orders_count, COALESCE(SUM(grand_total), 0) AS revenue
@@ -398,6 +424,19 @@ export async function handlePosParityRequest(
     )
       .bind(orgId)
       .first<{ orders_count: number; revenue: number }>();
+    const topItems = await env.DB.prepare(
+      `SELECT item_name, SUM(quantity) AS qty, SUM(total_price) AS rev
+       FROM synced_order_items soi
+       JOIN synced_orders so ON soi.order_id = so.id
+       WHERE so.organization_id = ? AND so.status != 'cancelled' AND so.ordered_at >= datetime('now', '-7 days')
+       GROUP BY item_name
+       ORDER BY qty DESC
+       LIMIT 5`
+    )
+      .bind(orgId)
+      .all<{ item_name: string; qty: number; rev: number }>()
+      .catch(() => ({ results: [] }));
+    const topList = (topItems.results || []).map((i) => `${i.item_name} (${i.qty})`).join(', ');
     try {
       const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
@@ -410,7 +449,7 @@ export async function handlePosParityRequest(
           messages: [
             {
               role: 'system',
-              content: `You are Order It Up POS AI Copilot. Context for the last 7 days: ${Number(stats?.orders_count || 0)} orders, total revenue ${Number(stats?.revenue || 0).toFixed(2)}. Answer concisely.`,
+              content: `You are Order It Up POS AI Copilot. Context for the last 7 days: ${Number(stats?.orders_count || 0)} orders, total revenue ${Number(stats?.revenue || 0).toFixed(2)}${topList ? `, top items: ${topList}` : ''}. Answer concisely.`,
             },
             { role: 'user', content: question },
           ],

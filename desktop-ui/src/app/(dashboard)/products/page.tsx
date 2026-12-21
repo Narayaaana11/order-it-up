@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
 import { AppSelect } from '@/components/ui/select';
@@ -13,7 +13,7 @@ import { parseDbTimestamp } from '@/lib/utils';
 import { getCurrencySymbol, getCountryByCode, getCurrencyUnitAdapter } from '@/lib/countries';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useConfirm } from '@/hooks/use-confirm';
-import { nameToColor } from '@/lib/image-utils';
+import { getProductImageSrc, nameToColor } from '@/lib/image-utils';
 import { useTranslations } from 'use-intl';
 import { ROLE_ACCESS, hasRole } from '@shared/role-permissions';
 import { PriceSchedulesModal } from '@/components/products/PriceSchedulesModal';
@@ -287,14 +287,17 @@ export default function ProductsPage() {
                                 {product.name.substring(0, 2).toUpperCase()}
                               </span>
                             </div>
-                            {product.has_image && (
-                              <img
-                                src={`${api.defaults.baseURL}/products/${product.id}/image?t=${product.updated_at ? parseDbTimestamp(product.updated_at).getTime() : 0}`}
-                                alt=""
-                                className="absolute inset-0 w-full h-full object-cover"
-                                onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                              />
-                            )}
+                            {(() => {
+                              const imageSrc = getProductImageSrc(product, api.defaults.baseURL, parseDbTimestamp, isCloudApiActive());
+                              return imageSrc ? (
+                                <img
+                                  src={imageSrc}
+                                  alt=""
+                                  className="absolute inset-0 w-full h-full object-cover"
+                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                />
+                              ) : null;
+                            })()}
                           </div>
                           <div>
                             <p className="font-medium text-foreground">{product.name}</p>

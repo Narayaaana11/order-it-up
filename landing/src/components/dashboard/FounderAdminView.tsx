@@ -19,6 +19,7 @@ import BillingWebhookEventsPanel from "@/components/dashboard/BillingWebhookEven
 import PlatformAuditLogPanel from "@/components/dashboard/PlatformAuditLogPanel";
 import FeatureCatalogManagerPanel from "@/components/dashboard/FeatureCatalogManagerPanel";
 import IncidentMonitorPanel from "@/components/dashboard/IncidentMonitorPanel";
+import AiControlCenterPanel from "@/components/dashboard/AiControlCenterPanel";
 import {
   CORE_ONLY_ENTITLEMENTS,
   FEATURE_CATALOG,
@@ -106,7 +107,7 @@ export function FounderAdminView() {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
   const [activeSection, setActiveSection] = useState<
-    "overview" | "pilot_requests" | "tenants" | "feature_quotes" | "feature_catalog" | "billing_webhooks" | "incidents" | "audit_log"
+    "overview" | "pilot_requests" | "tenants" | "feature_quotes" | "feature_catalog" | "billing_webhooks" | "incidents" | "ai_control_centre" | "audit_log"
   >("overview");
 
   const request = useCallback(async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
@@ -296,6 +297,7 @@ export function FounderAdminView() {
     { id: "feature_catalog" as const, label: "Global Catalog", icon: Package },
     { id: "billing_webhooks" as const, label: "Payments & Webhooks", icon: CreditCard },
     { id: "incidents" as const, label: "Incident Monitor", icon: Activity },
+    { id: "ai_control_centre" as const, label: "AI Control Centre", icon: ShieldCheck },
     { id: "audit_log" as const, label: "Audit Log", icon: History },
   ];
 
@@ -389,6 +391,8 @@ export function FounderAdminView() {
         <FeatureCatalogManagerPanel apiBase={apiBase} token={token} onSessionExpired={signOut} />
       ) : activeSection === "incidents" ? (
         <IncidentMonitorPanel apiBase={apiBase} token={token} onSessionExpired={signOut} />
+      ) : activeSection === "ai_control_centre" ? (
+        <AiControlCenterPanel apiBase={apiBase} token={token} onSessionExpired={signOut} />
       ) : activeSection === "audit_log" ? (
         <PlatformAuditLogPanel apiBase={apiBase} token={token} onSessionExpired={signOut} />
       ) : activeSection === "tenants" || activeSection === "feature_quotes" ? (

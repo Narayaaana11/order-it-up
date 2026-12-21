@@ -3,7 +3,7 @@ import { getDatabase, now } from '../db';
 import { recordLangfuseTrace } from './free-tier-observability';
 
 export const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
-export const DEFAULT_FREE_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
+export const DEFAULT_FREE_MODEL = 'openrouter/free';
 export const ENCRYPTED_KEY_PREFIX = 'enc:';
 
 export function encryptApiKey(rawKey: string): string {
@@ -99,12 +99,12 @@ export function getActiveMenuItemsFromDb(limit = 30): MenuItemSummary[] {
 }
 
 export const POPULAR_FREE_MODELS = [
-  { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B Instruct (Free)', provider: 'Meta' },
-  { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash (Free)', provider: 'Google' },
-  { id: 'meta-llama/llama-3.1-8b-instruct:free', name: 'Llama 3.1 8B Instruct (Free)', provider: 'Meta' },
-  { id: 'mistralai/mistral-7b-instruct:free', name: 'Mistral 7B Instruct (Free)', provider: 'Mistral' },
-  { id: 'deepseek/deepseek-r1:free', name: 'DeepSeek R1 Reasoning (Free)', provider: 'DeepSeek' },
-  { id: 'qwen/qwen-2.5-coder-32b-instruct:free', name: 'Qwen 2.5 Coder 32B (Free)', provider: 'Qwen' },
+  { id: 'openrouter/free', name: 'OpenRouter Free Auto-Router (Recommended)', provider: 'OpenRouter' },
+  { id: 'google/gemma-4-31b-it:free', name: 'Google Gemma 4 31B (Free)', provider: 'Google' },
+  { id: 'google/gemma-4-26b-a4b-it:free', name: 'Google Gemma 4 26B A4B (Free)', provider: 'Google' },
+  { id: 'nvidia/nemotron-3.5-lightning:free', name: 'NVIDIA Nemotron 3.5 Lightning (Free)', provider: 'NVIDIA' },
+  { id: 'z-ai/glm-5.3:free', name: 'Z.ai GLM 5.3 (Free)', provider: 'Z.ai' },
+  { id: 'meta-llama/llama-3.3-70b-instruct', name: 'Llama 3.3 70B Instruct (Paid)', provider: 'Meta' },
 ];
 
 export interface OpenRouterConfig {
@@ -234,7 +234,7 @@ export async function callOpenRouter(
     timeoutMs?: number;
     apiKey?: string;
   } = {}
-): Promise<{ text: string; model: string; latencyMs: number }> {
+): Promise<{ text: string; model: string; latencyMs: number; usage?: { prompt_tokens: number; completion_tokens: number } }> {
   const config = getOpenRouterConfig();
   const key = options.apiKey || config.apiKey;
   const model = options.model || config.model || DEFAULT_FREE_MODEL;
@@ -271,11 +271,17 @@ export async function callOpenRouter(
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
+      if ((res.status === 404 || res.status === 429) && model !== DEFAULT_FREE_MODEL) {
+        return callOpenRouter(messages, { ...options, model: DEFAULT_FREE_MODEL });
+      }
       throw new Error(`OpenRouter API error (HTTP ${res.status}): ${errBody || res.statusText}`);
     }
 
     const data: any = await res.json();
-    const text = data?.choices?.[0]?.message?.content || '';
+    const text = typeof data?.choices?.[0]?.message?.content === 'string' ? data.choices[0].message.content : '';
+    if (!text.trim()) {
+      throw new Error('OpenRouter returned an empty response');
+    }
     void recordLangfuseTrace({
       name: 'openrouter_chat_completion',
       model: data?.model || model,
@@ -287,6 +293,10 @@ export async function callOpenRouter(
       text,
       model: data?.model || model,
       latencyMs,
+      usage: data?.usage ? {
+        prompt_tokens: Number(data.usage.prompt_tokens || 0),
+        completion_tokens: Number(data.usage.completion_tokens || 0),
+      } : undefined,
     };
   } catch (err: any) {
     clearTimeout(timer);
@@ -381,7 +391,8 @@ Provide the culinary sommelier profile as JSON:`;
 
       // Clean JSON if model wrapped it in markdown codeblocks
       const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
-      const parsed = JSON.parse(cleaned);
+      const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
 
       return {
         ok: true,
@@ -547,15 +558,31 @@ export async function analyzeRestaurantCopilot(
     prepForecast?: any[];
     kitchenBottlenecks?: any;
     toolResult?: { tool: string; params: Record<string, any>; data: any } | null;
+    language?: 'en' | 'te' | 'hi';
+    conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
   }
-): Promise<{ answer: string; action_item: string; powered_by: 'openrouter' | 'local_analytics_engine' }> {
+): Promise<{
+  answer: string;
+  action_item: string;
+  powered_by: 'openrouter' | 'local_analytics_engine';
+  model?: string;
+  latencyMs?: number;
+  usage?: { prompt_tokens: number; completion_tokens: number };
+}> {
   const config = getOpenRouterConfig();
 
   if (config.enabled && config.isConfigured) {
     try {
+      const langInstruction = contextData.language === 'te'
+        ? 'Respond in Telugu (తెలుగు) script using clear business terminology.'
+        : contextData.language === 'hi'
+          ? 'Respond in Hindi (हिन्दी) Devanagari script using clear business terminology.'
+          : 'Respond in clear English.';
+
       const systemPrompt = `You are the executive AI Business Copilot & Operations Director for Order It Up restaurant management software.
 You have access to live database metrics from the restaurant POS.
 Provide sharp, actionable, financially grounded, and encouraging business guidance to the restaurant owner or manager.
+${langInstruction}
 
 Output format MUST be strictly JSON (with no outer markdown fences):
 {
@@ -581,9 +608,17 @@ Current Live Restaurant Telemetry:
 
 Provide the executive advice JSON:`;
 
-      const { text } = await callOpenRouter(
+      const historyTurns = Array.isArray(contextData.conversationHistory)
+        ? contextData.conversationHistory.slice(-6).map((m) => ({
+            role: m.role,
+            content: sanitizePromptText(m.content, 400),
+          }))
+        : [];
+
+      const { text, model: usedModel, latencyMs, usage } = await callOpenRouter(
         [
           { role: 'system', content: systemPrompt },
+          ...historyTurns,
           { role: 'user', content: userPrompt },
         ],
         {
@@ -595,12 +630,16 @@ Provide the executive advice JSON:`;
       );
 
       const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
-      const parsed = JSON.parse(cleaned);
+      const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
 
       return {
         answer: parsed.answer,
         action_item: parsed.action_item || 'Review the suggested adjustments in your POS settings.',
         powered_by: 'openrouter',
+        model: usedModel,
+        latencyMs,
+        usage,
       };
     } catch {
       // Fallback

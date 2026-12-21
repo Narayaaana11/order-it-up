@@ -5,9 +5,9 @@ import { Search, SlidersHorizontal } from 'lucide-react';
 import type { Category, Product } from '@/lib/types';
 import { useCartStore } from '@/store/cart';
 import { usePosSettingsStore } from '@/store/pos-settings';
-import { nameToColor } from '@/lib/image-utils';
+import { getProductImageSrc, nameToColor } from '@/lib/image-utils';
 import TagBadge from './DietaryBadge';
-import api from '@/lib/api';
+import api, { isCloudApiActive } from '@/lib/api';
 import { useTranslations } from 'use-intl';
 import { parseDbTimestamp, cn } from '@/lib/utils';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
@@ -163,16 +163,19 @@ export default function ProductGrid({
                     </div>
 
                     {/* Image overlays the tile when available */}
-                    {product.has_image && (
-                      <img
-                        src={`${api.defaults.baseURL}/products/${product.id}/image?t=${product.updated_at ? parseDbTimestamp(product.updated_at).getTime() : 0}`}
-                        alt={product.name}
-                        className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
-                    )}
+                    {(() => {
+                      const imageSrc = getProductImageSrc(product, api.defaults.baseURL, parseDbTimestamp, isCloudApiActive());
+                      return imageSrc ? (
+                        <img
+                          src={imageSrc}
+                          alt={product.name}
+                          className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      ) : null;
+                    })()}
 
                     {product.tags && product.tags.length > 0 && (
                       <span className="absolute bottom-2 end-2 z-10">

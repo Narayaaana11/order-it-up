@@ -184,6 +184,15 @@ export default function OnlineOrdersPage() {
     return () => clearInterval(interval);
   }, [fetchOnlineOrders, cloudWsConnected]);
 
+  useEffect(() => {
+    if (!showWebhookModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowWebhookModal(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showWebhookModal]);
+
   const openWebhookModal = async () => {
     setShowWebhookModal(true);
     setLoadingWebhook(true);
@@ -784,7 +793,7 @@ export default function OnlineOrdersPage() {
       )}
 
       {showWebhookModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Aggregator Webhook and API Setup">
           <div className="bg-card border border-border rounded-2xl w-full max-w-xl shadow-xl overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-border">
               <div className="flex items-center gap-2">
