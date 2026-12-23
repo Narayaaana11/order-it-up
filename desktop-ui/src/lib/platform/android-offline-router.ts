@@ -1,15 +1,21 @@
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { getAndroidDeviceInfo } from './android-bridge';
 import {
+  appendOfflineOrderItems,
   cacheCatalogSnapshot,
   createOfflineOrder,
+  deleteOutboxEvent,
   generateUuid,
   getCachedCatalog,
   getOfflineOrderById,
   getOfflineOrderPayments,
   getOfflineReportSummary,
   listOfflineOrders,
+  listOutboxEvents,
+  recordOfflineCashClosure,
   recordOfflinePayment,
+  recordOfflineRefund,
+  retryOutboxEvent,
   updateOfflineOrderStatus,
   upsertOfflineCategory,
   upsertOfflineProduct,
@@ -281,6 +287,55 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
     const order = await updateOfflineOrderStatus(organizationId, branchId, terminalId, orderId, String(body.status || 'completed'), enqueueSync);
     if (enqueueSync) await refreshAndroidOutboxStats();
     return makeResponse(config, { order });
+  }
+  if (method === 'POST' && /^\/orders\/[^/]+\/items$/.test(path)) {
+    const orderId = path.split('/')[2];
+    const body = parseBody(config.data);
+    const items = Array.isArray(body.items) ? body.items : [];
+    const order = await appendOfflineOrderItems(organizationId, branchId, terminalId, orderId, items, enqueueSync);
+    if (!order) return makeResponse(config, { error: 'Order not found' }, 404);
+    if (enqueueSync) await refreshAndroidOutboxStats();
+    return makeResponse(config, { order }, 200);
+  }
+  if (method === 'POST' && /^\/orders\/[^/]+\/void$/.test(path)) {
+    const orderId = path.split('/')[2];
+    const order = await updateOfflineOrderStatus(organizationId, branchId, terminalId, orderId, 'cancelled', enqueueSync);
+    if (!order) return makeResponse(config, { error: 'Order not found' }, 404);
+    if (enqueueSync) await refreshAndroidOutboxStats();
+    return makeResponse(config, { order });
+  }
+  if (method === 'POST' && path === '/refunds') {
+    const body = parseBody(config.data);
+    const refund = await recordOfflineRefund(organizationId, branchId, terminalId, body, enqueueSync);
+    if (enqueueSync) await refreshAndroidOutboxStats();
+    return makeResponse(config, { refund }, 201);
+  }
+  if (method === 'POST' && path === '/cash-closures') {
+    const body = parseBody(config.data);
+    const closure = await recordOfflineCashClosure(organizationId, branchId, terminalId, body, enqueueSync);
+    if (enqueueSync) await refreshAndroidOutboxStats();
+    return makeResponse(config, { closure }, 201);
+  }
+  if (method === 'GET' && path === '/cash-closures') {
+    return makeResponse(config, { closures: [] });
+  }
+
+  // ── Sync Outbox Inspection & Retry (SyncOutboxModal) ────────────────────────
+  if (method === 'GET' && path === '/system/sync-outbox') {
+    const events = await listOutboxEvents();
+    return makeResponse(config, { events });
+  }
+  if (method === 'POST' && /^\/system\/sync-outbox\/[^/]+\/retry$/.test(path)) {
+    const eventId = path.split('/')[3];
+    await retryOutboxEvent(eventId);
+    await refreshAndroidOutboxStats();
+    return makeResponse(config, { ok: true });
+  }
+  if (method === 'DELETE' && /^\/system\/sync-outbox\/[^/]+$/.test(path)) {
+    const eventId = path.split('/')[3];
+    await deleteOutboxEvent(eventId);
+    await refreshAndroidOutboxStats();
+    return makeResponse(config, { ok: true });
   }
 
   return null;

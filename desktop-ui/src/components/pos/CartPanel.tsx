@@ -80,7 +80,11 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
             {t('items')}: <span className="font-semibold text-foreground tabular-nums">{cart.itemCount()}</span>
           </span>
           <span className="font-bold text-base text-brand tabular-nums">
-            {fmt(cart.subtotal())}
+            {fmt(
+              cart.orderType === 'online' && cart.tabletTotal.trim() !== '' && Number.isFinite(Number(cart.tabletTotal))
+                ? Number(cart.tabletTotal)
+                : cart.subtotal() + (cart.orderType === 'online' ? (cart.packagingCharge || 0) : 0)
+            )}
           </span>
         </div>
 
@@ -125,7 +129,7 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
           </div>
         )}
 
-        {/* Online platform + external order id — shown inline when online is selected */}
+        {/* Online platform + external order id + packaging/tablet total — shown inline when online is selected */}
         {cart.orderType === 'online' && (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
@@ -155,6 +159,37 @@ export default function CartPanel({ tables, submitting, onPlaceOrder, onEditItem
               placeholder={t('externalOrderIdPlaceholder')}
               className="flex-1 h-9 px-2.5 py-1.5 text-xs border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none"
             />
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={cart.packagingCharge ? String(cart.packagingCharge) : ''}
+                onChange={(e) => cart.setPackagingCharge(Math.max(0, Number(e.target.value) || 0))}
+                placeholder={t('packagingChargePlaceholder')}
+                aria-label={t('packagingChargePlaceholder')}
+                className="h-8 px-2 text-xs border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none tabular-nums"
+              />
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={cart.tabletTotal}
+                onChange={(e) => cart.setTabletTotal(e.target.value)}
+                placeholder={t('tabletTotalPlaceholder')}
+                aria-label={t('tabletTotalPlaceholder')}
+                className="h-8 px-2 text-xs border border-border bg-card rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none tabular-nums"
+              />
+            </div>
+            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none px-0.5">
+              <input
+                type="checkbox"
+                checked={cart.stayInOnlineMode}
+                onChange={(e) => cart.setStayInOnlineMode(e.target.checked)}
+                className="rounded border-border text-brand focus:ring-brand"
+              />
+              <span>{t('stayInOnlinePunchMode')}</span>
+            </label>
           </div>
         )}
       </div>

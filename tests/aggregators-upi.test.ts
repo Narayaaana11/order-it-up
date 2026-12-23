@@ -336,6 +336,65 @@ async function main() {
     assert(Boolean(auditRow), 'Audit log entry created for reconciled UPI bill payment');
     assertEqual(auditRow.actor_user_id, 'SYSTEM_UPI', 'Actor recorded as SYSTEM_UPI');
 
+    // ── 6. Fast Manual Zomato / Swiggy Punching (POS -> KOT + Inventory + Auto-Settled Bill) ──
+    console.log('\n--- 6. Fast Manual Zomato / Swiggy Order Punching ---');
+    const stockBeforeRow = db.prepare('SELECT stock_quantity FROM products WHERE id = ?').get('prod-butter-chicken') as { stock_quantity: number };
+    const stockBefore = Number(stockBeforeRow.stock_quantity);
+
+    const zomatoPunchRes = await api(baseUrl, '/api/orders', {
+      method: 'POST',
+      body: {
+        type: 'online',
+        online_platform: 'zomato',
+        external_order_id: '4829',
+        packaging_charge: 20,
+        tablet_total: 425,
+        auto_settle_aggregator: true,
+        items: [{ product_id: 'prod-butter-chicken', quantity: 1 }],
+      },
+      headers: authHeader,
+    });
+    assertEqual(zomatoPunchRes.status, 201, 'Manual Zomato punch order created with 201');
+    assertEqual(zomatoPunchRes.data.order.status, 'preparing', 'Auto-settled aggregator order enters preparing status for KDS');
+    assertEqual(zomatoPunchRes.data.order.online_platform, 'zomato', 'Platform recorded as zomato');
+    assertEqual(zomatoPunchRes.data.order.external_order_id, '4829', 'External order ID recorded');
+    assertEqual(zomatoPunchRes.data.order.total, 425, 'Order total matches tablet_total override');
+    assert(Boolean(zomatoPunchRes.data.bill), 'Bill auto-generated for manual aggregator order');
+    assertEqual(zomatoPunchRes.data.bill.payment_status, 'paid', 'Bill marked paid automatically');
+    const zomatoPayments = typeof zomatoPunchRes.data.bill.payment_details === 'string'
+      ? JSON.parse(zomatoPunchRes.data.bill.payment_details)
+      : zomatoPunchRes.data.bill.payment_details;
+    assertEqual(zomatoPayments?.[0]?.method, 'zomato', 'Bill payment_details method recorded as zomato');
+    assertEqual(zomatoPunchRes.data.bill.total, 425, 'Bill total matches tablet_total override');
+
+    const stockAfterRow = db.prepare('SELECT stock_quantity FROM products WHERE id = ?').get('prod-butter-chicken') as { stock_quantity: number };
+    assertEqual(Number(stockAfterRow.stock_quantity), stockBefore - 1, 'Product stock deducted on manual Zomato punch');
+
+    const swiggyPunchRes = await api(baseUrl, '/api/orders', {
+      method: 'POST',
+      body: {
+        type: 'online',
+        online_platform: 'swiggy',
+        tablet_total: 300,
+        auto_settle_aggregator: true,
+        items: [{ product_id: 'prod-butter-chicken', quantity: 1 }],
+      },
+      headers: authHeader,
+    });
+    assertEqual(swiggyPunchRes.status, 201, 'Manual Swiggy punch order created without external_order_id');
+    assertEqual(swiggyPunchRes.data.order.total, 300, 'Lower tablet_total recorded via aggregator adjustment');
+    const swiggyPayments = typeof swiggyPunchRes.data.bill.payment_details === 'string'
+      ? JSON.parse(swiggyPunchRes.data.bill.payment_details)
+      : swiggyPunchRes.data.bill.payment_details;
+    assertEqual(swiggyPayments?.[0]?.method, 'swiggy', 'Bill payment_details method recorded as swiggy');
+
+    const aggListRes = await api(baseUrl, '/api/aggregators/orders?platform=zomato', { headers: authHeader });
+    assertEqual(aggListRes.status, 200, 'Aggregator orders list endpoint succeeds');
+    assert(
+      aggListRes.data.orders.some((o: any) => o.id === zomatoPunchRes.data.order.id && o.external_order_id === '4829'),
+      'Manually punched Zomato order appears in Online Orders list'
+    );
+
     console.log('\nAll Aggregator & Dynamic UPI tests completed successfully!');
   } finally {
     server.close();

@@ -177,9 +177,9 @@ router.post('/wal-checkpoint', requireRole(...ROLE_ACCESS.ownerManager), asyncHa
 router.get('/sync-outbox', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (_req: Request, res: Response) => {
   const db = getDatabase();
   const rows = db.prepare(`
-    SELECT id, event_type, entity_type, entity_id, status, attempts, last_error, next_retry_at, created_at, updated_at
+    SELECT id, event_type, entity_type, entity_id, status, attempt_count AS attempts, last_error, next_attempt_at AS next_retry_at, created_at, updated_at
     FROM cloud_sync_outbox
-    WHERE status != 'synced'
+    WHERE status != 'delivered'
     ORDER BY created_at DESC LIMIT 200
   `).all();
   res.json({ ok: true, events: rows });
@@ -188,7 +188,7 @@ router.get('/sync-outbox', requireRole(...ROLE_ACCESS.ownerManager), asyncHandle
 // POST /api/system/sync-outbox/:id/retry — reset failed event to pending for immediate retry
 router.post('/sync-outbox/:id/retry', requireRole(...ROLE_ACCESS.ownerManager), asyncHandler(async (req: Request, res: Response) => {
   const db = getDatabase();
-  const r = db.prepare("UPDATE cloud_sync_outbox SET status = 'pending', next_retry_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(req.params.id);
+  const r = db.prepare("UPDATE cloud_sync_outbox SET status = 'pending', next_attempt_at = NULL, last_error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(req.params.id);
   if (r.changes === 0) return res.status(404).json({ error: 'Outbox event not found' });
   res.json({ ok: true });
 }));
@@ -227,15 +227,15 @@ router.post('/offline-outbox', asyncHandler(async (req: Request, res: Response) 
 router.get('/sync-status', asyncHandler(async (_req: Request, res: Response) => {
   const db = getDatabase();
   const pendingRow = db.prepare(`
-    SELECT COUNT(*) AS count FROM cloud_sync_outbox WHERE status != 'synced'
+    SELECT COUNT(*) AS count FROM cloud_sync_outbox WHERE status != 'delivered'
   `).get() as { count: number } | undefined;
   const failedRow = db.prepare(`
     SELECT COUNT(*) AS count, MAX(last_error) AS last_error
     FROM cloud_sync_outbox
-    WHERE status != 'synced' AND attempt_count > 0 AND last_error IS NOT NULL
+    WHERE status != 'delivered' AND attempt_count > 0 AND last_error IS NOT NULL
   `).get() as { count: number; last_error: string | null } | undefined;
   const lastRow = db.prepare(`
-    SELECT MAX(delivered_at) AS last_sync_at FROM cloud_sync_outbox WHERE status = 'synced'
+    SELECT MAX(delivered_at) AS last_sync_at FROM cloud_sync_outbox WHERE status = 'delivered'
   `).get() as { last_sync_at: string | null } | undefined;
   res.json({
     ok: true,
@@ -251,11 +251,11 @@ router.get('/sync-status', asyncHandler(async (_req: Request, res: Response) => 
 router.post('/sync-now', asyncHandler(async (req: Request, res: Response) => {
   const db = getDatabase();
   const authHeader = req.headers.authorization || '';
-  const cloudBase = DEFAULT_CLOUD_SERVER_URL.replace(/\/+$/, '');
+  const cloudBase = (process.env.OIU_CLOUD_API_URL || DEFAULT_CLOUD_SERVER_URL).replace(/\/+$/, '');
   const pending = db.prepare(`
     SELECT id, entity_type, entity_id, payload, attempt_count
     FROM cloud_sync_outbox
-    WHERE event_type = 'offline.http' AND status != 'synced'
+    WHERE event_type = 'offline.http' AND status != 'delivered'
     ORDER BY created_at ASC LIMIT 100
   `).all() as Array<{ id: string; entity_type: string; entity_id: string; payload: string; attempt_count: number }>;
 
@@ -289,7 +289,7 @@ router.post('/sync-now', asyncHandler(async (req: Request, res: Response) => {
       if (resp.ok) {
         db.prepare(`
           UPDATE cloud_sync_outbox
-          SET status = 'synced', delivered_at = ?, updated_at = ?, last_error = NULL
+          SET status = 'delivered', delivered_at = ?, updated_at = ?, last_error = NULL
           WHERE id = ?
         `).run(ts, ts, row.id);
         synced += 1;
@@ -298,7 +298,7 @@ router.post('/sync-now', asyncHandler(async (req: Request, res: Response) => {
         lastError = errText.slice(0, 300);
         db.prepare(`
           UPDATE cloud_sync_outbox
-          SET attempt_count = attempt_count + 1, last_error = ?, updated_at = ?
+          SET status = 'failed', attempt_count = attempt_count + 1, last_error = ?, updated_at = ?
           WHERE id = ?
         `).run(lastError, ts, row.id);
         failed += 1;

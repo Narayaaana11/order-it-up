@@ -278,6 +278,10 @@ function handleAuthError(error: any, isCloudClient = false) {
 // Handle network offline fallback + 401 responses without infinite refresh loops
 api.interceptors.response.use(
   (response) => {
+    const conn = useConnectionModeStore.getState();
+    if (!conn.isOnline && typeof navigator !== 'undefined' && navigator.onLine) {
+      conn.setOnline(true);
+    }
     if (isCapacitorEnvironment()) {
       void cacheOnlineResponseToAndroidDb(response.config?.url, response.data);
     }

@@ -78,6 +78,13 @@ export function getActiveAndroidTransport(): ActiveTransport {
   return lastResolvedTransport;
 }
 
+export function buildSyncTargetUrl(baseUrl: string, rawPath: string): string {
+  const normalizedBase = baseUrl.trim().replace(/\/+$/, '');
+  const cleanPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+  const apiPath = cleanPath.startsWith('/api/') ? cleanPath : `/api${cleanPath}`;
+  return `${normalizedBase}${apiPath}`;
+}
+
 export async function resolveAndroidTransport(): Promise<{
   transport: ActiveTransport;
   baseUrl: string | null;
@@ -86,6 +93,12 @@ export async function resolveAndroidTransport(): Promise<{
   if (cloudOk) {
     lastResolvedTransport = 'cloud';
     return { transport: 'cloud', baseUrl: getCloudApiUrl().replace(/\/$/, '') };
+  }
+
+  const lanUrl = await checkLanGatewayReachable();
+  if (lanUrl) {
+    lastResolvedTransport = 'lan_gateway';
+    return { transport: 'lan_gateway', baseUrl: lanUrl };
   }
 
   lastResolvedTransport = 'offline_sqlite';
@@ -128,17 +141,18 @@ export async function synchronizeAndroidOutbox(): Promise<SyncResult> {
 
     try {
       const dueEvents = await getDueOutboxEvents(50);
+      const lanConfig = transport === 'lan_gateway' ? await getLanGatewayConfig() : null;
       const token =
-        typeof window !== 'undefined'
+        (transport === 'lan_gateway' ? lanConfig?.terminalToken : null) ||
+        (typeof window !== 'undefined'
           ? (localStorage.getItem('cloud_token') || localStorage.getItem('token') || '')
-          : '';
+          : '');
 
       const deliveredIds: string[] = [];
 
       for (const evt of dueEvents) {
         try {
-          const cleanPath = evt.path.startsWith('/') ? evt.path : `/${evt.path}`;
-          const targetUrl = `${baseUrl}${cleanPath}`;
+          const targetUrl = buildSyncTargetUrl(baseUrl, evt.path);
           const res = await fetch(targetUrl, {
             method: evt.method || 'POST',
             headers: {

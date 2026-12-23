@@ -1694,7 +1694,10 @@ interface PaymentInput {
 
 // A payment request is prepared and fully validated before any ledger or bill
 // writes. Both endpoints use this one atomic path.
-const PAYMENT_METHODS = new Set(['cash', 'card', 'wallet', 'gift_card', 'house_account']);
+const PAYMENT_METHODS = new Set([
+  'cash', 'card', 'wallet', 'gift_card', 'house_account',
+  'zomato', 'swiggy', 'ownly', 'toing', 'magicpin', 'ondc', 'eatsure', 'ubereats', 'aggregator',
+]);
 const MAX_PAYMENT_LINES = 100;
 const MAX_PAYMENT_METADATA_BYTES = 8192;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 128;

@@ -15,13 +15,16 @@ interface CartState {
   deliveryAddress: string;
   onlinePlatform: string;
   externalOrderId: string;
+  packagingCharge: number;
+  tabletTotal: string;
+  stayInOnlineMode: boolean;
   orderNotes: string;
 
   addItem: (product: Product, quantity?: number, addons?: Addon[], specialInstructions?: string) => void;
   updateItemDetails: (cartItemId: string, quantity: number, addons: Addon[], specialInstructions: string) => void;
   removeItem: (cartItemId: string) => void;
   updateQuantity: (cartItemId: string, quantity: number) => void;
-  clearCart: () => void;
+  clearCart: (options?: { preserveOnlineChannel?: boolean }) => void;
   loadItems: (items: CartItem[], tableId: string | null, customerId: number | string | null, guestCount: number, orderNotes?: string, heldOrderId?: string) => void;
   setOrderType: (type: CartState['orderType']) => void;
   setTableId: (id: string | null) => void;
@@ -31,6 +34,9 @@ interface CartState {
   setDeliveryAddress: (address: string) => void;
   setOnlinePlatform: (platform: string) => void;
   setExternalOrderId: (id: string) => void;
+  setPackagingCharge: (amount: number) => void;
+  setTabletTotal: (total: string) => void;
+  setStayInOnlineMode: (stay: boolean) => void;
   setOrderNotes: (notes: string) => void;
 
   subtotal: () => number;
@@ -48,6 +54,9 @@ export const useCartStore = create<CartState>((set, get) => ({
   deliveryAddress: '',
   onlinePlatform: '',
   externalOrderId: '',
+  packagingCharge: 0,
+  tabletTotal: '',
+  stayInOnlineMode: true,
   orderNotes: '',
 
   addItem: (product, quantity = 1, addons = [], specialInstructions = '') => {
@@ -116,8 +125,24 @@ export const useCartStore = create<CartState>((set, get) => ({
     });
   },
 
-  clearCart: () => {
-    set({ items: [], tableId: null, heldOrderId: null, customerId: null, customer: null, guestCount: 1, orderType: 'dine_in', deliveryAddress: '', onlinePlatform: '', externalOrderId: '', orderNotes: '' });
+  clearCart: (options) => {
+    const state = get();
+    const keepOnline = Boolean(options?.preserveOnlineChannel && state.orderType === 'online');
+    set({
+      items: [],
+      tableId: null,
+      heldOrderId: null,
+      customerId: null,
+      customer: null,
+      guestCount: 1,
+      orderType: keepOnline ? 'online' : 'dine_in',
+      deliveryAddress: '',
+      onlinePlatform: keepOnline ? state.onlinePlatform : '',
+      externalOrderId: '',
+      packagingCharge: 0,
+      tabletTotal: '',
+      orderNotes: '',
+    });
   },
 
   loadItems: (items, tableId, customerId, guestCount, orderNotes, heldOrderId) => {
@@ -129,6 +154,8 @@ export const useCartStore = create<CartState>((set, get) => ({
     deliveryAddress: type !== 'delivery' ? '' : state.deliveryAddress,
     onlinePlatform: type !== 'online' ? '' : state.onlinePlatform,
     externalOrderId: type !== 'online' ? '' : state.externalOrderId,
+    packagingCharge: type !== 'online' ? 0 : state.packagingCharge,
+    tabletTotal: type !== 'online' ? '' : state.tabletTotal,
   })),
   setTableId: (id) => set({ tableId: id, heldOrderId: null }),
   setCustomerId: (id) => set({ customerId: id }),
@@ -137,6 +164,9 @@ export const useCartStore = create<CartState>((set, get) => ({
   setDeliveryAddress: (address) => set({ deliveryAddress: address }),
   setOnlinePlatform: (platform) => set({ onlinePlatform: platform }),
   setExternalOrderId: (id) => set({ externalOrderId: id }),
+  setPackagingCharge: (amount) => set({ packagingCharge: Number.isFinite(amount) && amount >= 0 ? amount : 0 }),
+  setTabletTotal: (total) => set({ tabletTotal: total }),
+  setStayInOnlineMode: (stay) => set({ stayInOnlineMode: stay }),
   setOrderNotes: (notes) => set({ orderNotes: notes }),
 
   subtotal: () => {

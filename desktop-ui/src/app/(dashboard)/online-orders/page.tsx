@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import api, { isCloudApiActive } from '@/lib/api';
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { useAuthStore } from '@/store/auth';
@@ -117,6 +118,7 @@ interface WebhookConfig {
 }
 
 export default function OnlineOrdersPage() {
+  const router = useRouter();
   const { currentTenant } = useAuthStore();
   const fmt = useFormatCurrency();
   const { formatTime, formatDateTime } = useFormatDate();
@@ -381,8 +383,24 @@ export default function OnlineOrdersPage() {
           </div>
         </div>
 
-        {/* Actions: Item Mappings, Webhook Setup & Refresh */}
+        {/* Actions: Quick Punch, Item Mappings, Webhook Setup & Refresh */}
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            size="sm"
+            onClick={() => router.push('/pos?type=online&platform=zomato')}
+            className="bg-[#cb202d] hover:bg-[#b01c27] text-white"
+          >
+            <PlusCircle className="size-3.5 me-1.5" />
+            Punch Zomato
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => router.push('/pos?type=online&platform=swiggy')}
+            className="bg-[#fc8019] hover:bg-[#e07115] text-white"
+          >
+            <PlusCircle className="size-3.5 me-1.5" />
+            Punch Swiggy
+          </Button>
           <Button
             variant="outline"
             size="sm"

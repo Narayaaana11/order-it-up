@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import Decimal from 'decimal.js';
 import { Router, Request, Response } from 'express';
-import { getDatabase, generateOrderNumber, now, parseItemJson, parseRowJson, withTxn, verifyPin, getSettingValue, insertOrderItemAddons, attachEffectiveAddons, utcDayBounds, utcTodayDate } from '../db';
+import { getDatabase, generateOrderNumber, generateBillNumber, now, parseItemJson, parseRowJson, withTxn, verifyPin, getSettingValue, insertOrderItemAddons, attachEffectiveAddons, utcDayBounds, utcTodayDate } from '../db';
 import {
   calculateConfiguredChargeTaxes,
   calculateItemTax,
@@ -417,7 +417,7 @@ router.get('/:id', orderReadRateLimit, requireRole(...ROLE_ACCESS.sales), (req: 
 router.post('/', orderWriteRateLimit, requireRole(...ROLE_ACCESS.sales), (req: Request, res: Response) => {
   try {
     const body = req.body || {};
-    const { table_id, customer_id, type, guest_count, special_instructions, packaging_charge, delivery_charge, service_charge, items, online_platform, external_order_id } = body;
+    const { table_id, customer_id, type, guest_count, special_instructions, packaging_charge, delivery_charge, service_charge, items, online_platform, external_order_id, tablet_total, auto_settle_aggregator } = body;
     // Carries optional service charge without automatic calculation policy.
     const idempotencyKey = orderIdempotencyKey(req);
     const idempotencyUserId = String((req as any).user.userId);
@@ -461,6 +461,15 @@ router.post('/', orderWriteRateLimit, requireRole(...ROLE_ACCESS.sales), (req: R
     }
     const onlinePlatform = typeof online_platform === 'string' ? online_platform.trim().slice(0, 100) : null;
     const externalOrderId = typeof external_order_id === 'string' ? external_order_id.trim().slice(0, 100) : null;
+    const autoSettleAggregator = type === 'online' && auto_settle_aggregator === true;
+    let tabletTotalOverride: number | null = null;
+    if (tablet_total !== undefined && tablet_total !== null && tablet_total !== '') {
+      const parsedTabletTotal = Number(tablet_total);
+      if (!Number.isFinite(parsedTabletTotal) || parsedTabletTotal < 0) {
+        return res.status(400).json({ error: 'tablet_total must be a non-negative number' });
+      }
+      tabletTotalOverride = parsedTabletTotal;
+    }
 
     const db = getDatabase();
 
@@ -728,16 +737,67 @@ function resolveScheduledUnitPrice(
         .plus(delCharge)
         .plus(pkgCharge)
         .plus(serviceCharge);
-      const total = preRoundTotal.toDecimalPlaces(decimals, Decimal.ROUND_HALF_UP).toNumber();
+      const computedTotal = preRoundTotal.toDecimalPlaces(decimals, Decimal.ROUND_HALF_UP).toNumber();
+      let finalTotal = computedTotal;
+      let finalDiscountAmount = 0;
+      let finalDiscountType: string | null = null;
+      let finalDiscountValue: number | null = null;
+      let finalDiscountReason: string | null = null;
+      let finalServiceCharge = serviceCharge;
       const roundOff = 0;
 
+      if (type === 'online' && tabletTotalOverride !== null) {
+        const targetTotal = new Decimal(tabletTotalOverride).toDecimalPlaces(decimals, Decimal.ROUND_HALF_UP).toNumber();
+        const delta = new Decimal(targetTotal).minus(computedTotal).toDecimalPlaces(decimals, Decimal.ROUND_HALF_UP).toNumber();
+        if (delta < 0) {
+          finalDiscountAmount = Math.abs(delta);
+          finalDiscountType = 'fixed';
+          finalDiscountValue = Math.abs(delta);
+          finalDiscountReason = 'Aggregator tablet adjustment';
+        } else if (delta > 0) {
+          finalServiceCharge = new Decimal(serviceCharge).plus(delta).toDecimalPlaces(decimals, Decimal.ROUND_HALF_UP).toNumber();
+        }
+        finalTotal = targetTotal;
+      }
+
+      const initialStatus = autoSettleAggregator ? 'preparing' : 'pending';
       db.prepare(`
-        UPDATE orders SET subtotal = ?, tax_amount = ?, tax_breakdown = ?, tax_snapshot = ?, total = ?,
-          round_off = ?, updated_at = ? WHERE id = ?
+        UPDATE orders SET subtotal = ?, tax_amount = ?, tax_breakdown = ?, tax_snapshot = ?,
+          discount_amount = ?, discount_type = ?, discount_value = ?, discount_reason = ?,
+          service_charge = ?, total = ?, round_off = ?, status = ?, updated_at = ? WHERE id = ?
       `).run(
         subtotal, taxRollup.taxAmount, JSON.stringify(taxRollup.breakdowns),
-        taxRollup.snapshotJson, total, roundOff, now(), orderId,
+        taxRollup.snapshotJson,
+        finalDiscountAmount, finalDiscountType, finalDiscountValue, finalDiscountReason,
+        finalServiceCharge, finalTotal, roundOff, initialStatus, now(), orderId,
       );
+
+      let settledBill: any = null;
+      if (autoSettleAggregator) {
+        const billNumber = generateBillNumber();
+        const paidAt = now();
+        const paymentMethod = (onlinePlatform && onlinePlatform.trim()) ? onlinePlatform.trim().toLowerCase() : 'aggregator';
+        const paymentDetails = JSON.stringify([{
+          method: paymentMethod,
+          amount: finalTotal,
+          timestamp: paidAt,
+        }]);
+        const billInsert = db.prepare(`
+          INSERT INTO bills (
+            bill_number, order_id, customer_id, subtotal, tax_amount, tax_breakdown, tax_snapshot,
+            discount_amount, discount_type, discount_value, discount_reason,
+            delivery_charge, packaging_charge, service_charge, round_off, total,
+            paid_amount, balance, payment_status, payment_details, paid_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'paid', ?, ?, ?, ?)
+        `).run(
+          billNumber, orderId, customer_id || null, subtotal, taxRollup.taxAmount,
+          JSON.stringify(taxRollup.breakdowns), taxRollup.snapshotJson,
+          finalDiscountAmount, finalDiscountType, finalDiscountValue, finalDiscountReason,
+          delCharge, pkgCharge, finalServiceCharge, roundOff, finalTotal,
+          finalTotal, paymentDetails, paidAt, paidAt, paidAt,
+        );
+        settledBill = parseRowJson(db.prepare('SELECT * FROM bills WHERE id = ?').get(billInsert.lastInsertRowid));
+      }
 
       if (table_id && type === 'dine_in') {
         db.prepare("UPDATE tables SET status = 'occupied', updated_at = ? WHERE id = ?").run(now(), table_id);
@@ -745,16 +805,19 @@ function resolveScheduledUnitPrice(
 
       const order = parseRowJson(db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId)) as any;
       const orderItems = attachEffectiveAddons(db, db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(orderId).map(parseItemJson) as any[]);
-      const response = { order: Object.assign({}, order, { items: orderItems }) };
+      const response = { order: Object.assign({}, order, { items: orderItems }), ...(settledBill ? { bill: settledBill } : {}) };
       if (idempotencyKey && requestHash) {
         db.prepare('INSERT INTO order_idempotency (user_id, idempotency_key, request_hash, response_json, created_at) VALUES (?, ?, ?, ?, ?)')
           .run(idempotencyUserId, idempotencyKey, requestHash, JSON.stringify(response), now());
       }
-      return { order, orderItems, idempotentReplay: false };
+      return { order, orderItems, bill: settledBill, idempotentReplay: false };
     });
 
     if (!result.idempotentReplay) {
       notifyKdsUpdate();
+      if (result.bill) {
+        notifyOrderUpdated();
+      }
       cloudSync.recordOrderChanged(result.order.id, 'order.created');
 
       if (customer_id) {
@@ -766,7 +829,10 @@ function resolveScheduledUnitPrice(
       }
     }
 
-    res.status(result.idempotentReplay ? 200 : 201).json({ order: Object.assign({}, result.order, { items: result.orderItems }) });
+    res.status(result.idempotentReplay ? 200 : 201).json({
+      order: Object.assign({}, result.order, { items: result.orderItems }),
+      ...(result.bill ? { bill: result.bill } : {}),
+    });
   } catch (error: any) {
     console.error('[Orders] Create error:', error);
     console.error("[API] Internal error:", error);

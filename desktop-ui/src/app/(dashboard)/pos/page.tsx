@@ -258,6 +258,21 @@ export default function POSPage() {
   const billingIsPrepaid = billingType === 'prepaid';
   const shouldTakePaymentNow = billingIsPrepaid;
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const typeParam = params.get('type');
+    const platformParam = params.get('platform');
+    if (typeParam === 'online') {
+      cart.setOrderType('online');
+      if (platformParam) {
+        cart.setOnlinePlatform(platformParam.toLowerCase());
+      }
+    }
+    // Only apply URL prefill once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const printKotIfEnabled = async (order: Order, force = false) => {
     // Master kot_printing_enabled check gates both manual and automatic prints.
     if (!kotPrintingEnabled) return;
@@ -668,8 +683,8 @@ export default function POSPage() {
       return;
     }
 
-    // Prepaid stores collect payment before finishing the order.
-    if (shouldTakePaymentNow) {
+    // Prepaid stores collect payment before finishing the order (online aggregator orders auto-settle).
+    if (shouldTakePaymentNow && cart.orderType !== 'online') {
       setShowPrepaidCheckout(true);
       return;
     }
@@ -719,6 +734,10 @@ export default function POSPage() {
         const selectedBranchId = useBranchStore.getState().getEffectiveBranchId()
           || (currentTenant as { branch_id?: string } | null)?.branch_id
           || undefined;
+        const isOnlineOrder = cart.orderType === 'online';
+        const parsedTabletTotal = isOnlineOrder && cart.tabletTotal.trim() !== '' && Number.isFinite(Number(cart.tabletTotal))
+          ? Number(cart.tabletTotal)
+          : undefined;
         const orderPayload = {
           branch_id: selectedBranchId,
           table_id: cart.tableId,
@@ -729,8 +748,11 @@ export default function POSPage() {
           guest_count: cart.guestCount,
           special_instructions: cart.orderNotes || undefined,
           delivery_address: cart.orderType === 'delivery' ? cart.deliveryAddress || undefined : undefined,
-          online_platform: cart.orderType === 'online' ? cart.onlinePlatform || undefined : undefined,
-          external_order_id: cart.orderType === 'online' ? cart.externalOrderId || undefined : undefined,
+          online_platform: isOnlineOrder ? cart.onlinePlatform || undefined : undefined,
+          external_order_id: isOnlineOrder ? cart.externalOrderId || undefined : undefined,
+          packaging_charge: isOnlineOrder && cart.packagingCharge > 0 ? cart.packagingCharge : undefined,
+          tablet_total: parsedTabletTotal,
+          auto_settle_aggregator: isOnlineOrder ? true : undefined,
           items: cart.items.map((item) => ({
             product_id: item.product.id,
             quantity: item.quantity,
@@ -765,7 +787,8 @@ export default function POSPage() {
 
       const tableIdToClear = cart.tableId;
       const heldIdToClear = cart.heldOrderId || undefined;
-      cart.clearCart();
+      const skipBillPrintForOnline = cart.orderType === 'online';
+      cart.clearCart({ preserveOnlineChannel: cart.stayInOnlineMode });
       setMobileCartOpen(false);
       setSubmitting(false);
 
@@ -784,7 +807,7 @@ export default function POSPage() {
 
         const { placeOrderPrintMode, kotPrintingEnabled: ktEnabled } = usePosSettingsStore.getState();
         const shouldPrintKotOnOrder = ktEnabled && (placeOrderPrintMode === 'kot_only' || placeOrderPrintMode === 'both');
-        const shouldPrintBillOnOrder = placeOrderPrintMode === 'bill_only' || placeOrderPrintMode === 'both';
+        const shouldPrintBillOnOrder = !skipBillPrintForOnline && (placeOrderPrintMode === 'bill_only' || placeOrderPrintMode === 'both');
 
         if (shouldPrintKotOnOrder) {
           await printKotIfEnabled(orderForKot, true).catch(() => {});

@@ -401,6 +401,45 @@ export async function pruneDeliveredOutbox(retentionDays = 7): Promise<void> {
   });
 }
 
+export async function listOutboxEvents(limit = 100): Promise<Array<Record<string, unknown>>> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return [];
+
+  const { rows } = await native.sqliteQuery<OutboxEventRecord>({
+    sql: `SELECT * FROM sync_outbox WHERE status != 'delivered' ORDER BY created_at DESC LIMIT ?`,
+    params: [limit],
+  });
+  return rows.map((r) => ({
+    ...r,
+    attempts: r.retry_count,
+    last_error: r.error_message,
+  }));
+}
+
+export async function retryOutboxEvent(id: string): Promise<void> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return;
+
+  const nowIso = new Date().toISOString();
+  await native.sqliteExec({
+    sql: `UPDATE sync_outbox SET status = 'pending', next_retry_at = ?, error_message = NULL WHERE id = ?`,
+    params: [nowIso, id],
+  });
+}
+
+export async function deleteOutboxEvent(id: string): Promise<void> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return;
+
+  await native.sqliteExec({
+    sql: `DELETE FROM sync_outbox WHERE id = ?`,
+    params: [id],
+  });
+}
+
 export async function cacheCatalogSnapshot(
   organizationId: string,
   categories: Array<Record<string, unknown>>,
@@ -1017,4 +1056,159 @@ export async function exportOfflineOrdersCsv(organizationId: string, branchId: s
     ].join(','));
   }
   return lines.join('\n');
+}
+
+export async function appendOfflineOrderItems(
+  organizationId: string,
+  branchId: string,
+  terminalId: string,
+  orderId: string,
+  items: Array<Record<string, any>>,
+  enqueueSync = false,
+): Promise<Record<string, any> | null> {
+  await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  const existing = await getOfflineOrderById(orderId);
+  if (!existing) return null;
+
+  const existingItems = Array.isArray(existing.items) ? existing.items : [];
+  const appended = items.map((item) => ({
+    ...item,
+    id: item.id || generateUuid(),
+    quantity: Number(item.quantity || 1),
+    unit_price: Number(item.unit_price ?? item.price ?? 0),
+    total_price: Number(item.total_price ?? Number(item.quantity || 1) * Number(item.unit_price ?? item.price ?? 0)),
+  }));
+  const mergedItems = [...existingItems, ...appended];
+  const addedSubtotal = appended.reduce((sum, item) => sum + Number(item.total_price || 0), 0);
+  const subtotal = Number((Number(existing.subtotal || 0) + addedSubtotal).toFixed(2));
+  const grandTotal = Number((Number(existing.grand_total || 0) + addedSubtotal).toFixed(2));
+  const nowIso = new Date().toISOString();
+  const updated = {
+    ...existing,
+    items: mergedItems,
+    subtotal,
+    grand_total: grandTotal,
+    total: grandTotal,
+    updated_at: nowIso,
+  };
+
+  const stmt = {
+    sql: `UPDATE orders SET subtotal = ?, grand_total = ?, payload_json = ?, updated_at = ? WHERE id = ?`,
+    params: [subtotal, grandTotal, JSON.stringify(updated), nowIso, orderId],
+  };
+
+  if (enqueueSync) {
+    await enqueueOutboxInTransaction(
+      {
+        organizationId,
+        branchId,
+        terminalId,
+        eventType: 'order.items_append',
+        entityType: 'order',
+        entityId: orderId,
+        method: 'POST',
+        path: `/orders/${orderId}/items`,
+        payload: { items: appended },
+      },
+      [stmt],
+    );
+  } else if (native) {
+    await native.sqliteExec(stmt);
+  }
+  return updated;
+}
+
+export async function recordOfflineRefund(
+  organizationId: string,
+  branchId: string,
+  terminalId: string,
+  payload: Record<string, any>,
+  enqueueSync = false,
+): Promise<Record<string, any>> {
+  await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  const refundId = String(payload.id || generateUuid());
+  const orderId = String(payload.order_id || '');
+  const amount = Number(payload.amount || 0);
+  const nowIso = new Date().toISOString();
+  const refundRecord = {
+    id: refundId,
+    order_id: orderId,
+    amount,
+    reason: payload.reason || 'Customer refund',
+    payment_method: payload.payment_method || 'cash',
+    status: 'completed',
+    recorded_offline: true,
+    created_at: nowIso,
+  };
+
+  const statements: Array<{ sql: string; params?: unknown[] }> = [];
+  if (orderId) {
+    const existing = await getOfflineOrderById(orderId);
+    if (existing) {
+      const updated = { ...existing, payment_status: 'refunded', status: 'refunded', updated_at: nowIso };
+      statements.push({
+        sql: `UPDATE orders SET payment_status = 'refunded', status = 'refunded', payload_json = ?, updated_at = ? WHERE id = ?`,
+        params: [JSON.stringify(updated), nowIso, orderId],
+      });
+    }
+  }
+
+  if (enqueueSync) {
+    await enqueueOutboxInTransaction(
+      {
+        organizationId,
+        branchId,
+        terminalId,
+        eventType: 'refund.create',
+        entityType: 'refund',
+        entityId: refundId,
+        method: 'POST',
+        path: '/refunds',
+        payload: refundRecord,
+      },
+      statements,
+    );
+  } else if (native && statements.length > 0) {
+    await native.sqliteTransaction({ statements });
+  }
+  return refundRecord;
+}
+
+export async function recordOfflineCashClosure(
+  organizationId: string,
+  branchId: string,
+  terminalId: string,
+  payload: Record<string, any>,
+  enqueueSync = false,
+): Promise<Record<string, any>> {
+  await ensureAndroidDbReady();
+  const closureId = String(payload.id || generateUuid());
+  const nowIso = new Date().toISOString();
+  const closureRecord = {
+    ...payload,
+    id: closureId,
+    organization_id: organizationId,
+    branch_id: branchId,
+    terminal_id: terminalId,
+    closed_at: payload.closed_at || nowIso,
+    recorded_offline: true,
+    created_at: nowIso,
+  };
+
+  if (enqueueSync) {
+    await enqueueOutboxInTransaction({
+      organizationId,
+      branchId,
+      terminalId,
+      eventType: 'cash_closure.create',
+      entityType: 'cash_closure',
+      entityId: closureId,
+      method: 'POST',
+      path: '/cash-closures',
+      payload: closureRecord,
+    });
+  }
+  return closureRecord;
 }

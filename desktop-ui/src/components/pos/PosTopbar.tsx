@@ -46,18 +46,24 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
   return (
     <div className="flex flex-wrap items-center gap-2 md:gap-3 border-b bg-card shrink-0 px-2.5 sm:px-4 py-2 shadow-sm z-10 relative">
       
-      {/* Order Types */}
+      {/* Order Types + 1-Tap Zomato/Swiggy */}
       <div className="flex gap-1 bg-muted/60 p-1 rounded-xl shrink-0 overflow-x-auto hide-scrollbar max-w-full">
         {(['dine_in', 'takeaway', 'delivery', 'online'] as const)
           .filter((type) => isRestaurant || type !== 'dine_in')
           .map((type) => {
             const Icon = orderTypeIcons[type];
             const label = type === 'dine_in' ? t('orderTypeDineIn') : type === 'takeaway' ? t('orderTypeTakeaway') : type === 'delivery' ? t('orderTypeDelivery') : t('orderTypeOnline');
-            const isActive = cart.orderType === type;
+            const isQuickAggregator = cart.orderType === 'online' && (cart.onlinePlatform === 'zomato' || cart.onlinePlatform === 'swiggy');
+            const isActive = cart.orderType === type && !(type === 'online' && isQuickAggregator);
             return (
               <button
                 key={type}
-                onClick={() => cart.setOrderType(type)}
+                onClick={() => {
+                  cart.setOrderType(type);
+                  if (type === 'online' && (cart.onlinePlatform === 'zomato' || cart.onlinePlatform === 'swiggy')) {
+                    cart.setOnlinePlatform('');
+                  }
+                }}
                 aria-label={label}
                 className={cn(
                   "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-medium transition-all shrink-0",
@@ -71,6 +77,38 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
               </button>
             );
           })}
+        <button
+          type="button"
+          onClick={() => {
+            cart.setOrderType('online');
+            cart.setOnlinePlatform('zomato');
+          }}
+          aria-label="Zomato"
+          className={cn(
+            "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-semibold transition-all shrink-0",
+            cart.orderType === 'online' && cart.onlinePlatform === 'zomato'
+              ? "bg-[#cb202d] text-white shadow-sm"
+              : "text-[#cb202d] hover:bg-[#cb202d]/10"
+          )}
+        >
+          <span>Zomato</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            cart.setOrderType('online');
+            cart.setOnlinePlatform('swiggy');
+          }}
+          aria-label="Swiggy"
+          className={cn(
+            "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-semibold transition-all shrink-0",
+            cart.orderType === 'online' && cart.onlinePlatform === 'swiggy'
+              ? "bg-[#fc8019] text-white shadow-sm"
+              : "text-[#fc8019] hover:bg-[#fc8019]/10"
+          )}
+        >
+          <span>Swiggy</span>
+        </button>
       </div>
 
       {/* Search */}
