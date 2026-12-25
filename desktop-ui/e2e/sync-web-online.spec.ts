@@ -113,12 +113,12 @@ test.describe('Web (Online Mode) End-to-End Sync & Offline Guardrails', () => {
     expect(inspected.masterProducts.some((p: any) => p.name === 'Web Special Shake')).toBe(true);
 
     // 3. Web offline guardrail: seed authenticated session so TitleBar/SyncIndicator is mounted, go offline -> SyncIndicator shows Offline & mutations fail closed
-    const posJwt = getE2eToken('e2e-owner', 'owner@flo.local', 'owner');
+    const posJwt = getE2eToken('e2e-owner', 'owner@orderitup.local', 'owner');
     await page.goto(`${E2E_BASE_URL}/auth/login`);
     await page.evaluate(
       ({ jwt }) => {
         localStorage.setItem('token', jwt);
-        localStorage.setItem('user', JSON.stringify({ id: 'e2e-owner', email: 'owner@flo.local', role: 'owner', name: 'E2E Owner' }));
+        localStorage.setItem('user', JSON.stringify({ id: 'e2e-owner', email: 'owner@orderitup.local', role: 'owner', name: 'E2E Owner' }));
         localStorage.setItem('oiu_auth_mode', 'cloud');
       },
       { jwt: posJwt },

@@ -25,7 +25,7 @@ if (!versionArg || !outPath) {
 }
 const capVersion = parseInt(versionArg, 10);
 
-const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flo-fixture-src-'));
+const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oiu-fixture-src-'));
 
 const Module = require('module');
 const originalLoad = Module._load;

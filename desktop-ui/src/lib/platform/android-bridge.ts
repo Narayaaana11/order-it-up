@@ -8,6 +8,7 @@ interface SqliteStatement {
 interface OrderItUpNativePluginApi {
   getDeviceInfo(): Promise<AndroidDeviceInfo>;
   getHardwareCapabilities(): Promise<HardwareCapabilities>;
+  requestHardwarePermissions(): Promise<HardwareCapabilities>;
   sqliteExec(opts: { sql: string; params?: unknown[] }): Promise<{ success: boolean }>;
   sqliteQuery<T = Record<string, unknown>>(opts: { sql: string; params?: unknown[] }): Promise<{ rows: T[] }>;
   sqliteTransaction(opts: { statements: SqliteStatement[] }): Promise<{ success: boolean; count: number }>;
@@ -17,6 +18,19 @@ interface OrderItUpNativePluginApi {
   printEscPosTcp(opts: { host: string; port?: number; data: string; timeoutMs?: number }): Promise<{ success: boolean }>;
   listBluetoothPrinters(): Promise<{ devices: Array<{ name: string; address: string }> }>;
   printEscPosBluetooth(opts: { address: string; data: string }): Promise<{ success: boolean }>;
+  checkForAppUpdate(opts: { manifestUrl: string }): Promise<AndroidAppUpdateCheck>;
+  downloadAndInstallUpdate(opts: { apkUrl: string; sha256?: string }): Promise<{ started: boolean; permissionRequired: boolean }>;
+}
+
+export interface AndroidAppUpdateCheck {
+  updateAvailable: boolean;
+  currentVersionCode: number;
+  currentVersionName: string;
+  latestVersionCode: number;
+  latestVersionName: string;
+  apkUrl: string;
+  sha256?: string;
+  releaseNotes?: string;
 }
 
 type ListenerHandle = { remove: () => Promise<void> };
@@ -115,4 +129,23 @@ export async function secureStorageRemove(key: string): Promise<void> {
   if (typeof window !== 'undefined') {
     localStorage.removeItem(key);
   }
+}
+
+export const DEFAULT_ANDROID_UPDATE_MANIFEST_URL = 'https://orderitup.pages.dev/downloads/android-update.json';
+
+export async function checkForAndroidUpdate(
+  manifestUrl: string = DEFAULT_ANDROID_UPDATE_MANIFEST_URL,
+): Promise<AndroidAppUpdateCheck | null> {
+  const native = getNativePlugin();
+  if (!native) return null;
+  return native.checkForAppUpdate({ manifestUrl });
+}
+
+export async function downloadAndInstallAndroidUpdate(
+  apkUrl: string,
+  sha256?: string,
+): Promise<{ started: boolean; permissionRequired: boolean } | null> {
+  const native = getNativePlugin();
+  if (!native) return null;
+  return native.downloadAndInstallUpdate({ apkUrl, sha256 });
 }

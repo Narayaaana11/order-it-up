@@ -5,7 +5,7 @@ const path = require('path');
 const Module = require('module');
 const { createServer } = require('node:net');
 
-const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flo-e2e-'));
+const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oiu-e2e-'));
 
 if (process.env.E2E_TASK_LOCAL_PORTS) {
   const baseUrl = process.env.E2E_BASE_URL;
@@ -26,8 +26,8 @@ if (process.env.E2E_TASK_LOCAL_PORTS) {
 }
 
 process.env.JWT_SECRET = 'e2e-test-secret';
-process.env.FLO_AUTH_RATE_LIMIT_MAX = '1000';
-process.env.FLO_SETTINGS_WRITE_RATE_LIMIT_MAX = '1000';
+process.env.OIU_AUTH_RATE_LIMIT_MAX = '1000';
+process.env.OIU_SETTINGS_WRITE_RATE_LIMIT_MAX = '1000';
 process.env.NODE_ENV = 'test';
 
 const originalLoad = Module._load;
@@ -49,7 +49,7 @@ const { startStandaloneServers } = require('../dist/main/standalone-startup');
 const flatRatePackData = require('./fixtures/synthetic-flat-rate-pack.json');
 // Country/currency stay TH/THB (this fixture's configured business country)
 // so getActiveCountryPack('TH') actually resolves this pack.
-const testTaxPack = { ...flatRatePackData, id: 'test-th-pack', country: 'TH', currency: 'THB', publisher: 'FreeOpenSourcePOS' };
+const testTaxPack = { ...flatRatePackData, id: 'test-th-pack', country: 'TH', currency: 'THB', publisher: 'Order It Up' };
 
 // BUNDLED_COUNTRY_PACKS (main/tax-packs/bundled.ts) only ships the generic
 // pack — real country packs (e.g. Thailand, India) are separately-published
@@ -260,10 +260,10 @@ async function stop(exitCode = 0) {
   await startStandaloneServers({
     initializeDatabase: initDatabase,
     prepare: () => {
-      seedUser('e2e-owner', 'owner@flo.local', 'owner');
-      seedUser('e2e-manager', 'manager@flo.local', 'manager');
-      seedUser('e2e-cashier', 'cashier@flo.local', 'cashier');
-      seedUser('e2e-server', 'server@flo.local', 'server');
+      seedUser('e2e-owner', 'owner@orderitup.local', 'owner');
+      seedUser('e2e-manager', 'manager@orderitup.local', 'manager');
+      seedUser('e2e-cashier', 'cashier@orderitup.local', 'cashier');
+      seedUser('e2e-server', 'server@orderitup.local', 'server');
       seedPosFixture();
     },
     startServer,

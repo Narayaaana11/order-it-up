@@ -219,6 +219,14 @@ export function generateUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
   return `oiu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
@@ -1211,4 +1219,116 @@ export async function recordOfflineCashClosure(
     });
   }
   return closureRecord;
+}
+
+export async function cacheTablesSnapshot(branchId: string, tables: Array<Record<string, any>>): Promise<void> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native || !Array.isArray(tables) || tables.length === 0) return;
+  const nowIso = new Date().toISOString();
+  await native.sqliteTransaction({
+    statements: tables.map((t) => ({
+      sql: `INSERT OR REPLACE INTO tables_cache (id, branch_id, name, status, current_order_id, payload_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        String(t.id),
+        String(t.branch_id || branchId),
+        String(t.name || t.label || `Table ${t.id}`),
+        String(t.status || 'available'),
+        t.current_order_id ? String(t.current_order_id) : null,
+        JSON.stringify(t),
+        nowIso,
+      ],
+    })),
+  });
+}
+
+export async function getCachedTables(branchId: string): Promise<Array<Record<string, any>>> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return [];
+  const { rows } = await native.sqliteQuery<{ payload_json: string }>({
+    sql: 'SELECT payload_json FROM tables_cache WHERE branch_id = ? ORDER BY name ASC',
+    params: [branchId],
+  });
+  return rows.map((r) => {
+    try { return JSON.parse(r.payload_json); } catch { return null; }
+  }).filter(Boolean) as Array<Record<string, any>>;
+}
+
+export async function cacheCustomersSnapshot(organizationId: string, customers: Array<Record<string, any>>): Promise<void> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native || !Array.isArray(customers) || customers.length === 0) return;
+  const nowIso = new Date().toISOString();
+  await native.sqliteTransaction({
+    statements: customers.map((c) => ({
+      sql: `INSERT OR REPLACE INTO customers_cache (id, organization_id, name, phone, email, payload_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        String(c.id),
+        organizationId,
+        String(c.name || ''),
+        c.phone ? String(c.phone) : null,
+        c.email ? String(c.email) : null,
+        JSON.stringify(c),
+        nowIso,
+      ],
+    })),
+  });
+}
+
+export async function getCachedCustomers(organizationId: string): Promise<Array<Record<string, any>>> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return [];
+  const { rows } = await native.sqliteQuery<{ payload_json: string }>({
+    sql: 'SELECT payload_json FROM customers_cache WHERE organization_id = ? ORDER BY name ASC',
+    params: [organizationId],
+  });
+  return rows.map((r) => {
+    try { return JSON.parse(r.payload_json); } catch { return null; }
+  }).filter(Boolean) as Array<Record<string, any>>;
+}
+
+export async function cacheAddonGroupsSnapshot(organizationId: string, groups: Array<Record<string, any>>): Promise<void> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native || !Array.isArray(groups) || groups.length === 0) return;
+  const nowIso = new Date().toISOString();
+  await native.sqliteTransaction({
+    statements: groups.map((g) => ({
+      sql: `INSERT OR REPLACE INTO addon_groups (id, organization_id, name, payload_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)`,
+      params: [String(g.id), organizationId, String(g.name || ''), JSON.stringify(g), nowIso],
+    })),
+  });
+}
+
+export async function getCachedAddonGroups(organizationId: string): Promise<Array<Record<string, any>>> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return [];
+  const { rows } = await native.sqliteQuery<{ payload_json: string }>({
+    sql: 'SELECT payload_json FROM addon_groups WHERE organization_id = ? ORDER BY name ASC',
+    params: [organizationId],
+  });
+  return rows.map((r) => {
+    try { return JSON.parse(r.payload_json); } catch { return null; }
+  }).filter(Boolean) as Array<Record<string, any>>;
+}
+
+export async function listOfflineCashClosures(branchId: string): Promise<Array<Record<string, any>>> {
+  const ready = await ensureAndroidDbReady();
+  const native = getNativePlugin();
+  if (!ready || !native) return [];
+  const { rows } = await native.sqliteQuery<{ payload_json: string }>({
+    sql: `SELECT payload_json FROM sync_outbox
+          WHERE entity_type = 'cash_closure' AND branch_id = ?
+          ORDER BY created_at DESC LIMIT 50`,
+    params: [branchId],
+  });
+  return rows.map((r) => {
+    try { return JSON.parse(r.payload_json); } catch { return null; }
+  }).filter(Boolean) as Array<Record<string, any>>;
 }

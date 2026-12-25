@@ -9,7 +9,7 @@ import * as path from 'node:path';
 const Module = require('module');
 const originalLoad = Module._load;
 const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flo-staff-authz-'));
-process.env.FLO_AUTH_RATE_LIMIT_MAX = process.env.FLO_AUTH_RATE_LIMIT_MAX || '100';
+process.env.OIU_AUTH_RATE_LIMIT_MAX = process.env.OIU_AUTH_RATE_LIMIT_MAX || '100';
 
 Module._load = function (request: string, parent: unknown, isMain: boolean) {
   if (request === 'electron') {

@@ -28,7 +28,7 @@ const VIEWPORTS = [
 test('browser/LAN has zero title-bar markup and unchanged layout at md+ viewports', async ({ page }) => {
   await page.setViewportSize({ width: VIEWPORTS[0].width, height: VIEWPORTS[0].height });
   await page.goto(`${BASE}/auth/login`);
-  await page.locator('#email').fill('owner@flo.local');
+  await page.locator('#email').fill('owner@orderitup.local');
   await page.locator('#password').fill('E2ePass123!');
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(/\/pos/, { timeout: 20000 });
@@ -69,7 +69,7 @@ test('browser/LAN has zero title-bar markup and unchanged layout at md+ viewport
 test('sidebar offset regression (#504): expanded/collapsed states at md+ viewports', async ({ page }) => {
   await page.setViewportSize({ width: VIEWPORTS[0].width, height: VIEWPORTS[0].height });
   await page.goto(`${BASE}/auth/login`);
-  await page.locator('#email').fill('owner@flo.local');
+  await page.locator('#email').fill('owner@orderitup.local');
   await page.locator('#password').fill('E2ePass123!');
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(/\/pos/, { timeout: 20000 });
@@ -157,7 +157,7 @@ test('macOS titlebar safe-area styling reserves leading space for traffic lights
 test('sidebar renders profile dropup trigger and supports drag rail resizing', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${BASE}/auth/login`);
-  await page.locator('#email').fill('owner@flo.local');
+  await page.locator('#email').fill('owner@orderitup.local');
   await page.locator('#password').fill('E2ePass123!');
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(/\/pos/, { timeout: 20000 });
@@ -225,7 +225,7 @@ test('browser Electron fixture drives authenticated title-bar and fallback contr
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${BASE}/auth/login`);
-  await page.locator('#email').fill('owner@flo.local');
+  await page.locator('#email').fill('owner@orderitup.local');
   await page.locator('#password').fill('E2ePass123!');
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(/\/pos/, { timeout: 20000 });

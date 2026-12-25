@@ -87,7 +87,7 @@ assert.deepEqual(relaunchReasons, ['runtime-lost']);
 
 // hasRelaunchAttemptFlag: bounds relaunches across process restarts, since
 // createRelaunchGate's own gate resets on every new process (fresh closure).
-const FLAG = '--flo-runtime-relaunch-attempt';
+const FLAG = '--oiu-runtime-relaunch-attempt';
 assert.equal(
   hasRelaunchAttemptFlag(['/usr/bin/flo', '.'], FLAG),
   false,

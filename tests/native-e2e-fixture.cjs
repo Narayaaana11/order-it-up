@@ -1,9 +1,10 @@
 const Module = require('node:module');
 const bcrypt = require('bcryptjs');
 
-const userDataDir = process.env.FLO_E2E_USER_DATA_DIR;
-const ownerEmail = process.env.FLO_E2E_OWNER_EMAIL;
-const ownerPassword = process.env.FLO_E2E_OWNER_PASSWORD;
+const userDataDir = process.env.OIU_E2E_USER_DATA_DIR;
+const dbPath = process.env.OIU_E2E_DB_PATH;
+const ownerEmail = process.env.OIU_E2E_OWNER_EMAIL;
+const ownerPassword = process.env.OIU_E2E_OWNER_PASSWORD;
 const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === 'electron') {
@@ -21,7 +22,7 @@ Module._load = function (request, parent, isMain) {
 const { initDatabase, getDatabase, closeDatabase, now } = require('../dist/main/db');
 
 try {
-  if (!userDataDir || !process.env.FLO_E2E_DB_PATH || !ownerEmail || !ownerPassword) {
+  if (!userDataDir || !dbPath || !ownerEmail || !ownerPassword) {
     throw new Error('Native E2E fixture requires isolated profile, database, and owner credentials');
   }
 

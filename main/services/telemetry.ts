@@ -32,7 +32,7 @@ async function sendEventImpl(eventType: string, payload?: Record<string, unknown
 
   try {
     const anonId = ensureTelemetryAnonId();
-    // Report only user-confirmed country so FloAdmin IP geolocation fallback can operate.
+    // Report only user-confirmed country so OIU Cloud IP geolocation fallback can operate.
     const provenance = readCountryProvenance();
     const country = provenance.country ?? undefined;
     const response = await fetch(TELEMETRY_URL, {

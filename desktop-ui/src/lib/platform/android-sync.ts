@@ -153,7 +153,7 @@ export async function synchronizeAndroidOutbox(): Promise<SyncResult> {
       for (const evt of dueEvents) {
         try {
           const targetUrl = buildSyncTargetUrl(baseUrl, evt.path);
-          const res = await fetch(targetUrl, {
+          const fetchOpts: RequestInit = {
             method: evt.method || 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -163,21 +163,38 @@ export async function synchronizeAndroidOutbox(): Promise<SyncResult> {
             },
             body: evt.method === 'GET' || evt.method === 'HEAD' ? undefined : evt.payload_json,
             signal: AbortSignal.timeout(8000),
-          });
+          };
+          let res: Response;
+          try {
+            res = await fetch(targetUrl, fetchOpts);
+          } catch (transientErr) {
+            await new Promise((r) => setTimeout(r, 400));
+            res = await fetch(targetUrl, { ...fetchOpts, signal: AbortSignal.timeout(8000) }).catch(() => {
+              throw transientErr;
+            });
+          }
 
-          if (res.ok || res.status === 409) {
-            // 2xx or 409 idempotent duplicate already persisted
-            if (res.status === 409) {
-              const text = await res.text().catch(() => '');
-              if (text.toLowerCase().includes('different payload') || text.toLowerCase().includes('conflict')) {
-                await markOutboxFailed(evt.id, evt.retry_count, `Conflict: ${text}`, true);
-                failedCount++;
-                lastError = `Conflict on ${evt.entity_type} ${evt.entity_id}`;
-                continue;
-              }
-            }
+          if (res.ok) {
             deliveredIds.push(evt.id);
             processedCount++;
+          } else if (res.status === 409) {
+            const text = await res.text().catch(() => '');
+            let parsed: Record<string, unknown> | null = null;
+            try { parsed = JSON.parse(text); } catch {}
+            const lower = text.toLowerCase();
+            const isIdempotentDuplicate =
+              parsed?.duplicate === true ||
+              parsed?.code === 'DUPLICATE_IDEMPOTENCY_KEY' ||
+              lower.includes('already processed') ||
+              (lower.includes('idempotency') && !lower.includes('different payload'));
+            if (isIdempotentDuplicate) {
+              deliveredIds.push(evt.id);
+              processedCount++;
+            } else {
+              await markOutboxFailed(evt.id, evt.retry_count, `Conflict (HTTP 409): ${text}`, true);
+              failedCount++;
+              lastError = `Conflict on ${evt.entity_type} ${evt.entity_id}`;
+            }
           } else if (res.status === 401 || res.status === 403) {
             const msg = `Authentication required (HTTP ${res.status})`;
             await markOutboxFailed(evt.id, evt.retry_count, msg, false);
@@ -186,7 +203,8 @@ export async function synchronizeAndroidOutbox(): Promise<SyncResult> {
             break;
           } else if (res.status >= 400 && res.status < 500) {
             const errText = await res.text().catch(() => `HTTP ${res.status}`);
-            await markOutboxFailed(evt.id, evt.retry_count, errText, res.status === 422);
+            const isPoisonPill = res.status === 422 || evt.retry_count >= 2;
+            await markOutboxFailed(evt.id, evt.retry_count, errText, isPoisonPill);
             failedCount++;
             lastError = errText;
           } else {

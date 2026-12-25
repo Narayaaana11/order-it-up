@@ -93,7 +93,7 @@ async function runAudit() {
     const ownerLogin = await request({
       method: 'POST',
       path: '/api/auth/login',
-      body: { email: 'owner@flo.local', password: 'E2ePass123!' },
+      body: { email: 'owner@orderitup.local', password: 'E2ePass123!' },
     });
     if (ownerLogin.data?.access_token) {
       OWNER_TOKEN = ownerLogin.data.access_token;
@@ -101,7 +101,7 @@ async function runAudit() {
     const cashierLogin = await request({
       method: 'POST',
       path: '/api/auth/login',
-      body: { email: 'cashier@flo.local', password: 'E2ePass123!' },
+      body: { email: 'cashier@orderitup.local', password: 'E2ePass123!' },
     });
     if (cashierLogin.data?.access_token) {
       CASHIER_TOKEN = cashierLogin.data.access_token;

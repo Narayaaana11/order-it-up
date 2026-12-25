@@ -83,6 +83,7 @@ function installConcurrentOrderBoundaryMutation(db: any, dbPath: string, orderId
           const state = new Int32Array(workerData.signal);
           try {
             const db = new Database(workerData.dbPath);
+            db.pragma('busy_timeout = 3000');
             db.prepare("UPDATE orders SET status = 'preparing', updated_at = ? WHERE id = ?")
               .run(new Date().toISOString().replace('T', ' ').slice(0, 19), workerData.orderId);
             db.close();
@@ -716,12 +717,15 @@ async function main() {
     // ═══════════════════════════════════════════════════════════════════
     console.log('\n─── 7. Final Item Cancellation / Auto-Cancel ───');
 
+    // Use a dedicated table so prior open orders do not collide with Section 7 assertions.
+    seedTable(db, 'tbl-252-7', 7, 4);
+
     const order5 = await api(baseUrl, '/api/orders', {
       method: 'POST',
       headers: authHeader,
       body: {
         type: 'dine_in',
-        table_id: 'tbl-252-1',
+        table_id: 'tbl-252-7',
         items: [{ product_id: 'prod-track-2', quantity: 1 }],
       },
     });

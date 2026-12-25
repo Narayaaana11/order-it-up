@@ -31,6 +31,14 @@ export default function CapacitorShellBridge() {
     void ensureAndroidDbReady().then(async (ready) => {
       if (!active || !ready) return;
       await refreshAndroidOutboxStats();
+      const net = getCapacitorNetworkPlugin();
+      if (net) {
+        const status = await net.getStatus().catch(() => null);
+        if (status && !status.connected) {
+          useConnectionModeStore.getState().setOnline(false);
+          return;
+        }
+      }
       await synchronizeAndroidOutbox();
     });
 

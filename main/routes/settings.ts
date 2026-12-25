@@ -28,7 +28,7 @@ import { isThemeMode } from '../title-bar-theme';
 
 const router = Router();
 const settingsReadRateLimit = expressRateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
-const configuredSettingsWriteLimit = Number.parseInt(process.env.FLO_SETTINGS_WRITE_RATE_LIMIT_MAX || '', 10);
+const configuredSettingsWriteLimit = Number.parseInt(process.env.OIU_SETTINGS_WRITE_RATE_LIMIT_MAX || '', 10);
 const settingsWriteRateLimit = expressRateLimit({
   windowMs: 60 * 1000,
   limit: Number.isFinite(configuredSettingsWriteLimit) && configuredSettingsWriteLimit > 0
@@ -675,7 +675,7 @@ router.post('/cloud/register', requireRole(...ROLE_ACCESS.ownerManager), asyncHa
     if (cloudSync.getStatus().cloud_deletion_blocked) {
       return res.status(409).json({ error: 'Cloud deletion is unresolved; retry or cancel it before re-enabling cloud services.' });
     }
-    // Registration sends contact metadata for FloAdmin support; it does not
+    // Registration sends contact metadata for OIU Cloud support; it does not
     // create a cloud owner account or grant authentication access.
     await cloudSync.register(getHttpRequestSignal(req));
     upsertSettings(getDatabase(), {
@@ -1149,7 +1149,7 @@ router.put('/:key', settingsWriteRateLimit, requireRole(...ROLE_ACCESS.ownerMana
       `).run(value, now());
     }
 
-    // Best-effort push of diagnostics consent to FloAdmin.
+    // Best-effort push of diagnostics consent to OIU Cloud.
     if (req.params.key === 'diagnostics_consent') {
       void cloudSync.setDiagnosticsConsent(boolFlag(value) === 'true');
     }

@@ -1,6 +1,6 @@
 # Order It Up developer guide
 
-Order It Up is an offline-first Electron desktop POS. `main/` contains the Electron main process, Express API (`:3001`), standalone KDS server (`:3002`), server app (`:3003`), SQLite database, printing, and background services. `frontend/` is a statically exported Next.js 16 and React 19 application. `tests/` contains backend, integration, and release test suites.
+Order It Up is an offline-first Electron desktop POS. `main/` contains the Electron main process, Express API (`:3001`), standalone KDS server (`:3002`), server app (`:3003`), SQLite database, printing, and background services. `desktop-ui/` is a statically exported Next.js 16 and React 19 application. `tests/` contains backend, integration, and release test suites.
 
 ## Progressive disclosure
 
@@ -28,7 +28,7 @@ If a task or design doc contradicts current code or references files that no lon
 
 ```text
 main/           Electron main process, Express API, SQLite access, ESC/POS printing, and services
-frontend/src/   Next.js/React renderer, Zustand state, UI components, and translations
+desktop-ui/src/ Next.js/React renderer, Zustand state, UI components, and translations
 tests/          Backend unit, integration, and release test suites
 docs/           Documentation, design specifications, and audits (see docs/README.md)
 .github/        Issue/PR templates, CODEOWNERS, and CI/CD workflows
@@ -73,7 +73,7 @@ Order It Up requires **Node.js 22 or later**.
 npm run dev              # Full Electron app (cleans ports, builds frontend & backend)
 node dev-server.js       # Backend only (Express API on :3001, KDS on :3002, Server App on :3003)
 npm run dev:frontend     # Frontend browser development server
-npm run lint             # Lint backend (main/) and frontend (frontend/)
+npm run lint             # Lint backend (main/) and frontend (desktop-ui/)
 npm run build            # Compile TypeScript backend to dist/
 npm run build:frontend   # Build and export static Next.js frontend
 npm test                 # Run standard test suite

@@ -95,7 +95,7 @@ const isMsixBuild =
 
 // Either store build: skip third-party auto-updater entirely.
 const isStoreBuild = isMasBuild || isMsixBuild;
-const UNPACKED_DEV_MARKER = 'flo-unpacked-dev.marker';
+const UNPACKED_DEV_MARKER = 'oiu-unpacked-dev.marker';
 
 log.initialize();
 log.transports.file.level = 'info';
@@ -444,7 +444,7 @@ function recoverFailedWindow(failedWindow: BrowserWindow): void {
 }
 
 // Flag passed in argv to prevent infinite relaunch loops across process restarts.
-const RUNTIME_RELAUNCH_ATTEMPT_FLAG = '--flo-runtime-relaunch-attempt';
+const RUNTIME_RELAUNCH_ATTEMPT_FLAG = '--oiu-runtime-relaunch-attempt';
 
 function hasAlreadyAttemptedRuntimeRelaunch(): boolean {
   return hasRelaunchAttemptFlag(process.argv, RUNTIME_RELAUNCH_ATTEMPT_FLAG);
@@ -535,7 +535,7 @@ function requestRuntimeRelaunch(reason: string): void {
   isQuitting = true;
   runtimeRelaunchRequested = true;
   log.error(`[Lifecycle] Runtime recovery relaunch requested: ${reason}`);
-  if (process.env.FLO_E2E_PID_FILE) console.log('[Native E2E] runtime relaunch requested');
+  if (process.env.OIU_E2E_PID_FILE) console.log('[Native E2E] runtime relaunch requested');
 
   const alreadyAttempted = relaunchAttemptGuard.hasExhaustedAttempt();
 
@@ -580,9 +580,10 @@ const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 let gotSingleInstanceLock = false;
 
 // Single-instance lock: prevent duplicate app instances.
-if (process.env.FLO_E2E_USER_DATA_DIR) {
+const e2eUserDataDir = process.env.OIU_E2E_USER_DATA_DIR;
+if (e2eUserDataDir) {
   // Use isolated profile directory in E2E tests.
-  app.setPath('userData', path.resolve(process.env.FLO_E2E_USER_DATA_DIR));
+  app.setPath('userData', path.resolve(e2eUserDataDir));
 } else if (process.platform === 'linux') {
   // Set explicit paths on Linux to avoid temporary mount directories.
   app.name = 'order-it-up';
@@ -1218,7 +1219,7 @@ async function initialize(): Promise<void> {
 
     // Native E2E owns an offline fixture; optional LAN discovery must not
     // contend with a developer session or keep the test process alive.
-    if (process.env.FLO_E2E_SKIP_OPTIONAL_NETWORK !== '1') {
+    if (process.env.OIU_E2E_SKIP_OPTIONAL_NETWORK !== '1') {
       console.log('[OIU] Starting mDNS advertisement...');
       startMdns();
     }
@@ -1331,7 +1332,7 @@ async function initialize(): Promise<void> {
     createMenu();
     // Auto-updater configured on non-store platforms.
     if (!isStoreBuild) {
-      if (process.env.FLO_E2E_SKIP_OPTIONAL_NETWORK !== '1') {
+      if (process.env.OIU_E2E_SKIP_OPTIONAL_NETWORK !== '1') {
         setupAutoUpdater();
         setTimeout(() => checkForUpdates(), 5000);
       }
@@ -1339,7 +1340,7 @@ async function initialize(): Promise<void> {
       // Store builds skip auto-updater and report store-managed status.
       setUpdateStatus(oneShotUpdateState('store-managed'));
     }
-    if (process.env.FLO_E2E_SKIP_OPTIONAL_NETWORK !== '1') {
+    if (process.env.OIU_E2E_SKIP_OPTIONAL_NETWORK !== '1') {
       setTimeout(() => { void checkTaxPackUpdatesOnStartup(); }, 5000);
     }
 
@@ -1417,9 +1418,10 @@ app.on('activate', () => {
   void handleMainWindowActivation();
 });
 
-if (process.env.NODE_ENV === 'test' && process.env.FLO_E2E_PID_FILE) {
+const e2ePidFile = process.env.OIU_E2E_PID_FILE;
+if (process.env.NODE_ENV === 'test' && e2ePidFile) {
   try {
-    fs.writeFileSync(process.env.FLO_E2E_PID_FILE, String(process.pid));
+    fs.writeFileSync(e2ePidFile, String(process.pid));
   } catch (error) {
     log.error('[Native E2E] Could not write Electron PID:', error);
   }

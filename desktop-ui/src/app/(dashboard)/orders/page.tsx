@@ -198,6 +198,16 @@ export default function OrdersPage() {
   const [convertingOrderId, setConvertingOrderId] = useState<number | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [receiptPreviewOrder, setReceiptPreviewOrder] = useState<Order | null>(null);
+  const [manualPayMethod, setManualPayMethod] = useState<'upi' | 'cash' | 'card'>('upi');
+  const [manualPayRef, setManualPayRef] = useState('');
+  const [markingPaid, setMarkingPaid] = useState(false);
+  const [pendingManualPaidOrderId, setPendingManualPaidOrderId] = useState<number | null>(null);
+  const [storeReceiptInfo, setStoreReceiptInfo] = useState<{
+    name?: string;
+    address?: string;
+    phone?: string;
+    gstin?: string;
+  }>({});
 
   // Void (in-progress item) modal state
   const [voidItemModal, setVoidItemModal] = useState<VoidItemModal | null>(null);
@@ -280,6 +290,78 @@ export default function OrdersPage() {
     : discountModal?.value ?? 0;
   const fmt = useFormatCurrency();
   const isOwnerOrManager = hasRole(currentTenant?.role, ROLE_ACCESS.ownerManager);
+  const canMarkPaidManually = hasRole(currentTenant?.role, ROLE_ACCESS.ownerManagerCashier);
+
+  useEffect(() => {
+    api.get('/settings')
+      .then((res) => {
+        const s = res.data?.settings || {};
+        setStoreReceiptInfo({
+          name: s.business_name || s.store_name || '',
+          address: s.business_address || s.address || '',
+          phone: s.business_phone || s.phone || '',
+          gstin: s.tax_registration_number || s.gstin || '',
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleManualMarkPaid = async (order: Order) => {
+    setMarkingPaid(true);
+    try {
+      let billId = order.bill?.id;
+      let billTotal = Number(order.bill?.total ?? order.total ?? (order as unknown as { grand_total?: number }).grand_total ?? 0);
+      let paidAmount = Number(order.bill?.paid_amount ?? 0);
+      if (!billId) {
+        const gen = await api.post('/bills/generate', { order_id: order.id });
+        billId = gen.data?.bill?.id;
+        billTotal = Number(gen.data?.bill?.total ?? billTotal);
+        paidAmount = Number(gen.data?.bill?.paid_amount ?? 0);
+      }
+      if (!billId) {
+        toast.error('Could not generate bill for this order');
+        return;
+      }
+      const due = Number(Math.max(0, billTotal - paidAmount).toFixed(2));
+      const amountToPay = due > 0 ? due : billTotal;
+      const res = await api.post(`/bills/${billId}/payments`, {
+        payments: [{
+          method: manualPayMethod,
+          amount: amountToPay,
+          ...(manualPayRef.trim() ? { reference: manualPayRef.trim(), transaction_ref: manualPayRef.trim() } : {}),
+          verification_status: 'manual_unverified',
+          manual_confirmation: true,
+        }],
+      });
+      const updatedBill = res.data?.bill as Bill | undefined;
+      toast.success('Order marked as paid (manual confirmation)');
+      setManualPayRef('');
+      if (updatedBill) {
+        setReceiptPreviewOrder((prev) =>
+          prev && prev.id === order.id ? { ...prev, bill: updatedBill } : prev,
+        );
+        setOrders((prev) =>
+          prev.map((o) => (o.id === order.id ? { ...o, bill: updatedBill } : o)),
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Failed to mark order as paid');
+    } finally {
+      setMarkingPaid(false);
+    }
+  };
+
+  useEffect(() => {
+    if (pendingManualPaidOrderId === null) return;
+    const target = receiptPreviewOrder && receiptPreviewOrder.id === pendingManualPaidOrderId
+      ? receiptPreviewOrder
+      : orders.find((o) => o.id === pendingManualPaidOrderId);
+    setPendingManualPaidOrderId(null);
+    if (target) {
+      void handleManualMarkPaid(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingManualPaidOrderId]);
 
   if (discountModal && !isDiscountTypeAllowed(discountMode, discountModal.type)) {
     setDiscountModal({
@@ -2073,87 +2155,202 @@ export default function OrdersPage() {
         </div>
       )}
 
-      {receiptPreviewOrder && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setReceiptPreviewOrder(null)}
-        >
+      {receiptPreviewOrder && (() => {
+        const previewStatus = (paymentStatusOf(receiptPreviewOrder) || 'unpaid').toLowerCase();
+        const isUnpaidOrPartial = previewStatus !== 'paid';
+        const previewSubtotal = Number(receiptPreviewOrder.bill?.subtotal ?? receiptPreviewOrder.subtotal ?? 0);
+        const previewDiscount = Number(receiptPreviewOrder.bill?.discount_amount ?? receiptPreviewOrder.discount_amount ?? 0);
+        const previewTax = Number(receiptPreviewOrder.bill?.tax_amount ?? receiptPreviewOrder.tax_amount ?? 0);
+        const previewTotal = Number(receiptPreviewOrder.bill?.total ?? receiptPreviewOrder.total ?? (receiptPreviewOrder as unknown as { grand_total?: number }).grand_total ?? 0);
+        const rawBreakdown = receiptPreviewOrder.bill?.tax_breakdown ?? receiptPreviewOrder.tax_breakdown;
+        let taxLines: Array<{ label: string; rate?: number; amount: number }> = [];
+        try {
+          const parsed = typeof rawBreakdown === 'string' ? JSON.parse(rawBreakdown) : rawBreakdown;
+          if (Array.isArray(parsed)) {
+            taxLines = parsed.map((row: any) => ({
+              label: String(row.title || row.label || row.name || 'Tax'),
+              rate: typeof row.rate === 'number' ? row.rate : undefined,
+              amount: Number(row.amount || 0),
+            })).filter((r) => r.amount > 0);
+          }
+        } catch {}
+
+        return (
           <div
-            className="bg-card rounded-xl shadow-2xl w-full max-w-sm border border-border overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            onClick={() => setReceiptPreviewOrder(null)}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-              <h2 className="font-bold text-sm text-foreground">
-                Receipt Preview — #<Ltr>{receiptPreviewOrder.order_number}</Ltr>
-              </h2>
-              <button
-                type="button"
-                onClick={() => setReceiptPreviewOrder(null)}
-                className="p-1 rounded-lg text-muted-foreground hover:bg-muted"
-                aria-label="Close receipt preview"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="p-4 font-mono text-xs space-y-3 bg-muted/20 max-h-[60vh] overflow-y-auto">
-              <div className="text-center border-b border-dashed border-border pb-2">
-                <div className="font-bold text-sm text-foreground">{currentTenant?.name || 'Order It Up'}</div>
-                <div className="text-muted-foreground">Order #{receiptPreviewOrder.order_number}</div>
-                {receiptPreviewOrder.table?.name && (
-                  <div className="text-muted-foreground">Table: {receiptPreviewOrder.table.name}</div>
-                )}
+            <div
+              className="bg-card rounded-xl shadow-2xl w-full max-w-md border border-border overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/30">
+                <h2 className="font-bold text-sm text-foreground flex items-center gap-2">
+                  <FileText size={15} className="text-brand" />
+                  <span>Bill / Receipt — #<Ltr>{receiptPreviewOrder.bill?.bill_number || receiptPreviewOrder.order_number}</Ltr></span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setReceiptPreviewOrder(null)}
+                  className="p-1 rounded-lg text-muted-foreground hover:bg-muted"
+                  aria-label="Close receipt preview"
+                >
+                  <X size={16} />
+                </button>
               </div>
-              <div className="space-y-1.5 border-b border-dashed border-border pb-2">
-                {(receiptPreviewOrder.items || []).filter((i) => i.status !== 'cancelled').map((item, idx) => (
-                  <div key={`${item.id ?? idx}`} className="flex justify-between gap-2">
-                    <span className="truncate">{item.quantity}x {item.product_name || 'Item'}</span>
-                    <span className="shrink-0">
-                      {fmt(Number(item.subtotal ?? (Number(item.unit_price || 0) * Number(item.quantity || 1))))}
+
+              <div className="p-4 font-mono text-xs space-y-3 bg-white dark:bg-card max-h-[60vh] overflow-y-auto">
+                {/* Thermal-style Store Header */}
+                <div className="text-center border-b border-dashed border-border pb-3 space-y-0.5">
+                  <div className="font-bold text-base text-foreground tracking-tight">
+                    {storeReceiptInfo.name || currentTenant?.business_name || currentTenant?.name || 'Order It Up'}
+                  </div>
+                  {storeReceiptInfo.address && (
+                    <div className="text-[11px] text-muted-foreground">{storeReceiptInfo.address}</div>
+                  )}
+                  {storeReceiptInfo.phone && (
+                    <div className="text-[11px] text-muted-foreground">Ph: {storeReceiptInfo.phone}</div>
+                  )}
+                  {storeReceiptInfo.gstin && (
+                    <div className="text-[11px] font-semibold text-foreground">GSTIN: {storeReceiptInfo.gstin}</div>
+                  )}
+                </div>
+
+                {/* Bill Meta */}
+                <div className="grid grid-cols-2 gap-1 text-[11px] border-b border-dashed border-border pb-2">
+                  <div><span className="text-muted-foreground">Order:</span> #{receiptPreviewOrder.order_number}</div>
+                  <div className="text-end capitalize"><span className="text-muted-foreground">Type:</span> {String((receiptPreviewOrder as any).type || (receiptPreviewOrder as any).order_type || 'dine_in').replace('_', ' ')}</div>
+                  {receiptPreviewOrder.table?.name && (
+                    <div><span className="text-muted-foreground">Table:</span> {receiptPreviewOrder.table.name}</div>
+                  )}
+                  {receiptPreviewOrder.created_at && (
+                    <div className="text-end text-muted-foreground">{formatDateTime(receiptPreviewOrder.created_at)}</div>
+                  )}
+                </div>
+
+                {/* Itemized Table */}
+                <div className="space-y-1.5 border-b border-dashed border-border pb-2">
+                  <div className="flex justify-between text-[10px] font-semibold uppercase text-muted-foreground pb-1 border-b border-border/50">
+                    <span>Item</span>
+                    <span>Amount</span>
+                  </div>
+                  {(receiptPreviewOrder.items || []).filter((i) => i.status !== 'cancelled').map((item, idx) => (
+                    <div key={`${item.id ?? idx}`} className="flex justify-between gap-2">
+                      <span className="truncate">{item.quantity}x {item.product_name || 'Item'}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {fmt(Number(item.subtotal ?? (Number(item.unit_price || 0) * Number(item.quantity || 1))))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Totals & Tax Breakdown */}
+                <div className="space-y-1">
+                  <div className="flex justify-between">
+                    <span>Subtotal</span>
+                    <span className="tabular-nums">{fmt(previewSubtotal)}</span>
+                  </div>
+                  {previewDiscount > 0 && (
+                    <div className="flex justify-between text-purple-700 dark:text-purple-400">
+                      <span>Discount</span>
+                      <span className="tabular-nums">-{fmt(previewDiscount)}</span>
+                    </div>
+                  )}
+                  {taxLines.length > 0 ? taxLines.map((line, i) => (
+                    <div key={i} className="flex justify-between text-muted-foreground">
+                      <span>{line.label}{line.rate !== undefined ? ` (${line.rate}%)` : ''}</span>
+                      <span className="tabular-nums">{fmt(line.amount)}</span>
+                    </div>
+                  )) : (
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Tax</span>
+                      <span className="tabular-nums">{fmt(previewTax)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between font-bold text-sm pt-2 mt-1 border-t border-dashed border-foreground/40">
+                    <span>TOTAL</span>
+                    <span className="tabular-nums">{fmt(previewTotal)}</span>
+                  </div>
+                  <div className="pt-2 flex justify-center">
+                    <span className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
+                      previewStatus === 'paid'
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : previewStatus === 'partial'
+                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                          : 'bg-red-100 text-red-800 border border-red-200'
+                    }`}>
+                      {previewStatus === 'paid' && <CheckCircle2 size={12} />}
+                      {previewStatus}
                     </span>
                   </div>
-                ))}
-              </div>
-              <div className="space-y-1">
-                <div className="flex justify-between">
-                  <span>Subtotal</span>
-                  <span>{fmt(Number(receiptPreviewOrder.bill?.subtotal ?? receiptPreviewOrder.subtotal ?? 0))}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Tax</span>
-                  <span>{fmt(Number(receiptPreviewOrder.bill?.tax_amount ?? receiptPreviewOrder.tax_amount ?? 0))}</span>
-                </div>
-                <div className="flex justify-between font-bold text-sm pt-1 border-t border-border">
-                  <span>TOTAL</span>
-                  <span>{fmt(Number(receiptPreviewOrder.bill?.total ?? receiptPreviewOrder.total ?? (receiptPreviewOrder as unknown as { grand_total?: number }).grand_total ?? 0))}</span>
-                </div>
-                <div className="text-center text-[11px] text-muted-foreground pt-2">
-                  Status: {(paymentStatusOf(receiptPreviewOrder) || 'unpaid').toUpperCase()}
                 </div>
               </div>
-            </div>
-            <div className="p-3 border-t border-border flex items-center gap-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setReceiptPreviewOrder(null)}>
-                Close
-              </Button>
-              <Button
-                type="button"
-                className="flex-1"
-                onClick={() => {
-                  if (receiptPreviewOrder.bill?.id) {
-                    const billId = receiptPreviewOrder.bill.id;
-                    setReceiptPreviewOrder(null);
-                    setConfirmPrintBillId(billId);
-                  } else {
-                    window.print();
-                  }
-                }}
-              >
-                <Printer size={14} className="me-1.5" /> Print
-              </Button>
+
+              {/* Manual Payment Confirmation Panel (when merchant verification isn't possible) */}
+              {isUnpaidOrPartial && canMarkPaidManually && (
+                <div className="px-4 py-3 bg-emerald-50/70 dark:bg-emerald-950/30 border-t border-emerald-200 dark:border-emerald-900 space-y-2">
+                  <div className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">
+                    Manual Payment Confirmation (when merchant verification is unavailable)
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(['upi', 'cash', 'card'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setManualPayMethod(m)}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-semibold uppercase border transition-colors ${
+                          manualPayMethod === m
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-card text-foreground border-border hover:border-emerald-500'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={manualPayRef}
+                    onChange={(e) => setManualPayRef(e.target.value)}
+                    placeholder="UTR / Reference # (optional)"
+                    className="w-full px-3 py-2 text-xs border border-border rounded-lg bg-card font-mono outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <Button
+                    type="button"
+                    onClick={() => setPendingManualPaidOrderId(receiptPreviewOrder.id)}
+                    disabled={markingPaid}
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                  >
+                    <CheckCircle2 size={15} className="me-1.5" />
+                    {markingPaid ? 'Marking as Paid...' : `Mark as Paid (Manual • ${fmt(previewTotal)})`}
+                  </Button>
+                </div>
+              )}
+
+              <div className="p-3 border-t border-border flex items-center gap-2 bg-muted/20">
+                <Button type="button" variant="outline" className="flex-1" onClick={() => setReceiptPreviewOrder(null)}>
+                  Close
+                </Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  onClick={() => {
+                    if (receiptPreviewOrder.bill?.id) {
+                      const billId = receiptPreviewOrder.bill.id;
+                      setReceiptPreviewOrder(null);
+                      setConfirmPrintBillId(billId);
+                    } else {
+                      window.print();
+                    }
+                  }}
+                >
+                  <Printer size={14} className="me-1.5" /> Print
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {cancelModal && (
         <CancelOrderModal

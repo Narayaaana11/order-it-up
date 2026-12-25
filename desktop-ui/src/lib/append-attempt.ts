@@ -1,5 +1,5 @@
-export const APPEND_ATTEMPT_STORAGE_KEY = 'flo.pos.append-items.attempt';
-export const LEGACY_POSTPAID_ATTEMPT_STORAGE_KEY = 'flo.postpaid.order.attempt';
+export const APPEND_ATTEMPT_STORAGE_KEY = 'oiu.pos.append-items.attempt';
+export const LEGACY_POSTPAID_ATTEMPT_STORAGE_KEY = 'oiu.postpaid.order.attempt';
 export const APPEND_ATTEMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const APPEND_ATTEMPT_USER_SUFFIX = '.user.';
 const APPEND_ATTEMPT_COMPLETION_SUFFIX = '.completion.';

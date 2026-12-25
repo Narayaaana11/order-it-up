@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { getLandingUrl } from '@/lib/urls';
 import { useAuthStore } from '@/store/auth';
 import { useBranchStore } from '@/store/branch';
+import { useConnectionModeStore } from '@/store/connection-mode';
 import api, { isCloudApiActive } from '@/lib/api';
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { Banknote, ChefHat, Clock, LayoutGrid, TrendingUp, ClipboardList, ArrowRight, Timer, Trophy, Tags, BarChart3, Wallet, RotateCcw, ReceiptText, Hourglass, Lock } from 'lucide-react';
@@ -220,6 +221,16 @@ export default function DashboardPage() {
   }
 
   const { selectedBranchId, resolved: branchResolved } = useBranchStore();
+  const isOnline = useConnectionModeStore((s) => s.isOnline);
+  const wasOfflineRef = useRef(!isOnline);
+
+  useEffect(() => {
+    if (isOnline && wasOfflineRef.current && reportError) {
+      setLoading(true);
+      setReloadReports((v) => v + 1);
+    }
+    wasOfflineRef.current = !isOnline;
+  }, [isOnline, reportError]);
 
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useCloudRealtime({

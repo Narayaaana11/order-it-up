@@ -209,9 +209,15 @@ export const useAuthStore = create<AuthState>((set) => {
     let resolvedMode: AuthMode =
       mode === 'local'
         ? 'local'
-        : mode === 'cloud' || !localCapable || isCloudApiActive() || (!connState.manualOffline && connState.isOnline)
+        : mode === 'cloud'
           ? 'cloud'
-          : 'local';
+          : !localCapable
+            ? 'cloud'
+            : connState.mode === 'local'
+              ? 'local'
+              : isCloudApiActive() || (!connState.manualOffline && connState.isOnline)
+                ? 'cloud'
+                : 'local';
     let data: any;
 
     if (resolvedMode === 'cloud') {

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import WebSocket from 'ws';
 import { startLocalPos, type LocalPosHarness } from '../lib/local-pos-harness';
 import { startUnifiedBackend, type UnifiedBackendHarness } from '../lib/unified-backend-harness';
@@ -63,6 +64,12 @@ registerTest({
   title: 'Unified Backend boots isolated, handles admin/org/plan/WS, and cleans up temp dir',
   smoke: true,
   async run(): Promise<void> {
+    const unifiedEntry = path.resolve(__dirname, '../../../backend/dist/index.js');
+    if (!fs.existsSync(unifiedEntry)) {
+      console.log(`[SKIP] unified-backend harness unavailable (${unifiedEntry} not present in this repository)`);
+      return;
+    }
+
     let harness: UnifiedBackendHarness | undefined;
     let tmpDir = '';
 

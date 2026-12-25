@@ -52,8 +52,8 @@ import {
   type AppendAttemptStorage,
 } from '@/lib/append-attempt';
 
-const PREPAID_ATTEMPT_STORAGE_KEY = 'flo.prepaid.checkout.attempt';
-const POSTPAID_ATTEMPT_STORAGE_KEY = 'flo.postpaid.order.attempt';
+const PREPAID_ATTEMPT_STORAGE_KEY = 'oiu.prepaid.checkout.attempt';
+const POSTPAID_ATTEMPT_STORAGE_KEY = 'oiu.postpaid.order.attempt';
 
 interface PostpaidAttempt {
   userId: string;

@@ -46,10 +46,23 @@ function readStoredString(key: string): string | null {
   return localStorage.getItem(key);
 }
 
+function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
+
 function resolveInitialConnectionMode(): DesktopConnectionMode {
   if (typeof window === 'undefined') return 'cloud';
+  const savedConnMode = localStorage.getItem('oiu_connection_mode');
+  if (savedConnMode === 'local' || savedConnMode === 'cloud') return savedConnMode;
   const savedAuthMode = localStorage.getItem('oiu_auth_mode');
   if (savedAuthMode === 'local' || savedAuthMode === 'offline_stall') return 'local';
+  if (isCapacitorNative()) return 'cloud';
+  const { hostname, protocol } = window.location;
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.local') || protocol === 'http:') {
+    return 'local';
+  }
   return 'cloud';
 }
 
@@ -65,6 +78,9 @@ export const useConnectionModeStore = create<ConnectionModeState>((set) => ({
   failedOutboxCount: 0,
 
   setMode: (mode, manual = false) => {
+    if (typeof window !== 'undefined') {
+      try { localStorage.setItem('oiu_connection_mode', mode); } catch {}
+    }
     set((prev) => ({
       mode,
       manualOffline: manual,

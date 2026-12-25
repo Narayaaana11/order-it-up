@@ -56,7 +56,7 @@ function throwIfRequestAborted(signal?: AbortSignal): void {
 const MAX_COMMAND_RANGE_DAYS = 370;
 
 // Live-relay channel (commands + heartbeat): WSS primary, HTTP poll/POST fallback.
-// See specs/architecture.md § Realtime channel and specs/floadmin.md § WSS /api/pos/relay.
+// See specs/architecture.md § Realtime channel and OIU Cloud WSS /api/pos/relay.
 const RELAY_PING_INTERVAL_MS = 25_000;
 const RELAY_RECONNECT_BASE_MS = 1_000;
 const RELAY_RECONNECT_MAX_MS = 60_000;
@@ -570,7 +570,7 @@ export class CloudSyncService {
     };
   }
 
-  // Registration carries contact metadata for FloAdmin support. It is not an
+  // Registration carries contact metadata for OIU Cloud support. It is not an
   // authentication credential and does not create a cloud owner account.
   async register(signal?: AbortSignal): Promise<Record<string, unknown>> {
     throwIfRequestAborted(signal);
@@ -923,7 +923,7 @@ export class CloudSyncService {
     }, signal);
   }
 
-  /** Synchronizes the merchant's Tier 2 diagnostics consent preference with FloAdmin. */
+  /** Synchronizes the merchant's Tier 2 diagnostics consent preference with OIU Cloud. */
   async setDiagnosticsConsent(enabled: boolean, signal?: AbortSignal): Promise<void> {
     try {
       const res = await this.signedFetch('/api/pos/diagnostics-consent', {
@@ -1465,7 +1465,7 @@ export class CloudSyncService {
     this.runBackground(tracked, 'command polling');
   }
 
-  /** Register on startup to sync updated store metadata with FloAdmin. */
+  /** Register on startup to sync updated store metadata with OIU Cloud. */
   private maybeAutoRegister() {
     const db = getDatabase();
     const settings = this.readSettings(db);
@@ -1476,7 +1476,7 @@ export class CloudSyncService {
     this.attemptAutoRegister();
   }
 
-  /** Refresh FloAdmin after setup or store-profile settings change. */
+  /** Refresh OIU Cloud after setup or store-profile settings change. */
   refreshRegistrationProfile() {
     // Skip registration retries when desktop runtime is not running.
     if (!this.runtimeStarted) return;
@@ -2011,7 +2011,7 @@ export class CloudSyncService {
     });
   }
 
-  /** Shared HMAC signing used by every signed HTTP call and the relay WS handshake — see floadmin.md § Identity & request signing. */
+  /** Shared HMAC signing used by every signed HTTP call and the relay WS handshake. */
   private buildSignedHeaders(apiKey: string, posHash: string, method: string, signedPath: string, body: string): Record<string, string> {
     const timestamp = new Date().toISOString();
     const nonce = crypto.randomUUID();

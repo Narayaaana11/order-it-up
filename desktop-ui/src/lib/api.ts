@@ -81,10 +81,9 @@ export function isCapacitorEnvironment(): boolean {
  * the local Express server (always on HTTPS web, or when NEXT_PUBLIC_OIU_USE_CLOUD_API=true).
  */
 export function isCloudApiActive(): boolean {
-  if (process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true') {
-    return true;
+  if (typeof window === 'undefined') {
+    return process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true';
   }
-  if (typeof window === 'undefined') return false;
   const conn = useConnectionModeStore.getState();
   if (isCapacitorEnvironment()) {
     return conn.isOnline && getActiveAndroidTransport() === 'cloud';
@@ -94,6 +93,9 @@ export function isCloudApiActive(): boolean {
   }
   if (isElectronEnvironment() || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
     return conn.mode === 'cloud' && localStorage.getItem('oiu_auth_mode') === 'cloud';
+  }
+  if (process.env.NEXT_PUBLIC_OIU_USE_CLOUD_API === 'true') {
+    return true;
   }
   return !(
     window.location.hostname.endsWith('.local') ||

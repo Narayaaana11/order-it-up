@@ -221,12 +221,12 @@ test.describe('Android (Offline / LAN Gateway / Cloud / Standalone Stall) E2E', 
   test('Android offline order -> SyncOutboxModal -> LAN Gateway fallback -> Cloud reconnect', async ({ page }) => {
     await page.addInitScript(installCapacitorMockScript());
 
-    const posJwt = getE2eToken('e2e-owner', 'owner@flo.local', 'owner');
+    const posJwt = getE2eToken('e2e-owner', 'owner@orderitup.local', 'owner');
     await page.goto(`${E2E_BASE_URL}/auth/login`);
     await page.evaluate(
       ({ posToken, jwt, orgId, branchId, gatewayUrl }) => {
         localStorage.setItem('token', posToken);
-        localStorage.setItem('user', JSON.stringify({ id: 'e2e-owner', email: 'owner@flo.local', role: 'owner', name: 'E2E Owner' }));
+        localStorage.setItem('user', JSON.stringify({ id: 'e2e-owner', email: 'owner@orderitup.local', role: 'owner', name: 'E2E Owner' }));
         localStorage.setItem('cloud_token', jwt);
         localStorage.setItem('oiu_auth_mode', 'local');
         localStorage.setItem('selected_branch_id', branchId);

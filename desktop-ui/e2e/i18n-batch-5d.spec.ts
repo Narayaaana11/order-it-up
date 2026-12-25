@@ -24,7 +24,7 @@ async function captureScreenshot(page: Page, filename: string): Promise<void> {
 
 import * as jwt from 'jsonwebtoken';
 
-function getE2eToken(userId = 'e2e-manager', email = 'manager@flo.local', role = 'manager'): string {
+function getE2eToken(userId = 'e2e-manager', email = 'manager@orderitup.local', role = 'manager'): string {
   const secret = process.env.JWT_SECRET || 'e2e-test-secret';
   return jwt.sign({ userId, email, role }, secret, { expiresIn: '1h' });
 }
@@ -89,7 +89,7 @@ test('Batch 5D: KDS and Server App render and function correctly in English and 
   await captureScreenshot(page, 'kds-login-en.png');
 
   // Log in to KDS
-  await page.getByTestId('kds-login-email').fill('manager@flo.local');
+  await page.getByTestId('kds-login-email').fill('manager@orderitup.local');
   await page.getByTestId('kds-login-password').fill('E2ePass123!');
   await page.getByTestId('kds-login-submit').click();
   await expect(page.getByTestId('kds-workspace')).toBeVisible();
@@ -183,7 +183,7 @@ test('Batch 5D: KDS and Server App render and function correctly in English and 
     await captureScreenshot(page, 'kds-login-fa.png');
 
     // Log in to KDS in FA
-    await page.getByTestId('kds-login-email').fill('manager@flo.local');
+    await page.getByTestId('kds-login-email').fill('manager@orderitup.local');
     await page.getByTestId('kds-login-password').fill('E2ePass123!');
     await page.getByTestId('kds-login-submit').click();
     await expect(page.getByTestId('kds-workspace')).toBeVisible();

@@ -39,8 +39,8 @@ This guide describes how to access, navigate, and manage the Order It Up SaaS pl
   - Auditable refund approvals and cash shift closures.
   - *Restricted:* Cannot demote the organization owner or grant organization-level permissions.
 
-### 2.3 Accountant (Financial & Compliance Scope)
-- **Scope:** Organization-wide financial oversight.
+### 2.3 Accountant (Financial & Compliance Scope — Cloud SaaS Only)
+- **Scope:** Organization-wide financial oversight on the Cloud SaaS Dashboard. Local desktop POS (`POST /api/staff`) supports `owner`, `manager`, `cashier`, `server`, and `chef` only.
 - **Primary Capabilities:**
   - Real-time and historical tax summary review (CGST, SGST, IGST).
   - Cash closure audits and payment reconciliation ledgers.

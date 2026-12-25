@@ -7,13 +7,13 @@ let cloud: CloudHarnessClient;
 
 async function loginDesktopPos(request: any): Promise<string> {
   const res = await request.post(`${E2E_BASE_URL}/api/auth/login`, {
-    data: { email: 'owner@flo.local', password: E2E_PASSWORD },
+    data: { email: 'owner@orderitup.local', password: E2E_PASSWORD },
   });
   if (res.ok()) {
     const data = await res.json();
     if (data.access_token || data.token) return data.access_token || data.token;
   }
-  return getE2eToken('e2e-owner', 'owner@flo.local', 'owner');
+  return getE2eToken('e2e-owner', 'owner@orderitup.local', 'owner');
 }
 
 test.describe('Desktop POS (Online & Offline) + KDS + Cloud Sync E2E', () => {

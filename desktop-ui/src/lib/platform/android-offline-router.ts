@@ -2,14 +2,21 @@ import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { getAndroidDeviceInfo } from './android-bridge';
 import {
   appendOfflineOrderItems,
+  cacheAddonGroupsSnapshot,
   cacheCatalogSnapshot,
+  cacheCustomersSnapshot,
+  cacheTablesSnapshot,
   createOfflineOrder,
   deleteOutboxEvent,
   generateUuid,
+  getCachedAddonGroups,
   getCachedCatalog,
+  getCachedCustomers,
+  getCachedTables,
   getOfflineOrderById,
   getOfflineOrderPayments,
   getOfflineReportSummary,
+  listOfflineCashClosures,
   listOfflineOrders,
   listOutboxEvents,
   recordOfflineCashClosure,
@@ -77,16 +84,26 @@ function makeResponse(config: AxiosRequestConfig, data: unknown, status = 200): 
 export async function cacheOnlineResponseToAndroidDb(rawUrl: string | undefined, data: any): Promise<void> {
   if (!rawUrl || !data) return;
   const path = normalizePath(rawUrl);
-  const { organizationId } = getSessionContext();
+  const { organizationId, branchId } = getSessionContext();
   try {
     if (path === '/pos/bootstrap') {
       const cats = Array.isArray(data?.categories) ? data.categories : [];
       const prods = Array.isArray(data?.products) ? data.products : [];
+      const tbls = Array.isArray(data?.tables) ? data.tables : [];
+      const groups = Array.isArray(data?.addon_groups) ? data.addon_groups : [];
       await cacheCatalogSnapshot(organizationId, cats, prods);
+      if (tbls.length > 0) await cacheTablesSnapshot(branchId, tbls);
+      if (groups.length > 0) await cacheAddonGroupsSnapshot(organizationId, groups);
     } else if (path === '/categories' && Array.isArray(data?.categories)) {
       await cacheCatalogSnapshot(organizationId, data.categories, []);
     } else if (path === '/products' && Array.isArray(data?.products)) {
       await cacheCatalogSnapshot(organizationId, [], data.products);
+    } else if (path === '/tables' && Array.isArray(data?.tables)) {
+      await cacheTablesSnapshot(branchId, data.tables);
+    } else if (path === '/customers' && Array.isArray(data?.customers)) {
+      await cacheCustomersSnapshot(organizationId, data.customers);
+    } else if (path === '/addon-groups' && Array.isArray(data?.addon_groups || data?.groups)) {
+      await cacheAddonGroupsSnapshot(organizationId, data.addon_groups || data.groups);
     }
   } catch {
     // Best-effort offline catalog warm-up
@@ -104,18 +121,21 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
   // ── Catalog & Settings Reads ────────────────────────────────────────────────
   if (method === 'GET' && path === '/pos/bootstrap') {
     const { categories, products } = await getCachedCatalog(organizationId);
+    const tables = await getCachedTables(branchId);
+    const addonGroups = await getCachedAddonGroups(organizationId);
     return makeResponse(config, {
       business: {
         id: organizationId,
         name: tenantName,
         business_name: tenantName,
         billing_type: 'prepaid',
-        tables_required: false,
+        tables_required: tables.length > 0,
       },
       settings: { business_name: tenantName, offline_mode: 'true' },
       categories,
       products,
-      tables: [],
+      tables,
+      addon_groups: addonGroups,
     });
   }
   if (method === 'GET' && path === '/settings/business') {
@@ -139,7 +159,16 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
     return makeResponse(config, { products });
   }
   if (method === 'GET' && path === '/tables') {
-    return makeResponse(config, { tables: [] });
+    const tables = await getCachedTables(branchId);
+    return makeResponse(config, { tables });
+  }
+  if (method === 'GET' && path === '/customers') {
+    const customers = await getCachedCustomers(organizationId);
+    return makeResponse(config, { customers });
+  }
+  if (method === 'GET' && path === '/addon-groups') {
+    const addonGroups = await getCachedAddonGroups(organizationId);
+    return makeResponse(config, { addon_groups: addonGroups, groups: addonGroups });
   }
   if (method === 'GET' && path === '/settings') {
     return makeResponse(config, { settings: { business_name: tenantName, offline_mode: 'true' } });
@@ -161,8 +190,19 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
     const { products } = await getCachedCatalog(organizationId);
     const prodMap = new Map(products.map((p: any) => [String(p.id), p]));
     const rawItems: any[] = Array.isArray(body.items) ? body.items : [];
+    let storeCountry = 'IN';
+    try {
+      const rawTenant = typeof window !== 'undefined' ? localStorage.getItem('tenant') : null;
+      if (rawTenant) {
+        const parsedTenant = JSON.parse(rawTenant);
+        if (parsedTenant?.country) storeCountry = String(parsedTenant.country).toUpperCase();
+      }
+    } catch {}
+    const isIndia = storeCountry === 'IN';
     let subtotal = 0;
-    let taxAmount = 0;
+    let rawTaxAmount = 0;
+    let inclusiveTaxTotal = 0;
+    const rateBuckets = new Map<number, number>();
     const previewItems = rawItems.map((it) => {
       const prod: any = prodMap.get(String(it.product_id)) || {};
       const qty = Number(it.quantity || 1);
@@ -172,17 +212,32 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
         : 0;
       const lineSub = (basePrice + addonsTotal) * qty;
       const taxRate = Number(prod.tax_rate ?? 0);
-      const lineTax = Number(((lineSub * taxRate) / 100).toFixed(2));
+      const taxType = prod.tax_type === 'inclusive' ? 'inclusive' : 'exclusive';
+      const lineTax = taxRate > 0
+        ? taxType === 'inclusive'
+          ? Number((lineSub - lineSub / (1 + taxRate / 100)).toFixed(2))
+          : Number(((lineSub * taxRate) / 100).toFixed(2))
+        : 0;
       subtotal += lineSub;
-      taxAmount += lineTax;
+      rawTaxAmount += lineTax;
+      if (taxType === 'inclusive') inclusiveTaxTotal += lineTax;
+      if (taxRate > 0) rateBuckets.set(taxRate, (rateBuckets.get(taxRate) || 0) + lineTax);
+      const itemBreakdown = taxRate > 0
+        ? isIndia
+          ? [
+              { title: 'CGST', rate: Number((taxRate / 2).toFixed(2)), amount: Number((lineTax / 2).toFixed(2)) },
+              { title: 'SGST', rate: Number((taxRate / 2).toFixed(2)), amount: Number((lineTax - Number((lineTax / 2).toFixed(2))).toFixed(2)) },
+            ]
+          : [{ title: 'Tax', rate: taxRate, amount: lineTax }]
+        : [];
       return {
         product_id: it.product_id,
         name: String(prod.name || 'Item'),
         quantity: qty,
-        tax_type: 'exclusive',
+        tax_type: taxType,
         tax_rate: taxRate,
         tax_amount: lineTax,
-        tax_breakdown: taxRate > 0 ? [{ title: 'Tax', rate: taxRate, amount: lineTax }] : [],
+        tax_breakdown: itemBreakdown,
       };
     });
     let discountAmount = 0;
@@ -192,8 +247,23 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
       discountAmount = Math.min(subtotal, Number(body.discount_value));
     }
     const discountedSubtotal = Math.max(0, subtotal - discountAmount);
+    // Apply discount proportionally to tax to match backend tax authority.
+    const taxRatio = subtotal > 0 ? discountedSubtotal / subtotal : 1;
+    const taxAmount = Number((rawTaxAmount * taxRatio).toFixed(2));
+    const exclusiveTax = Number(((rawTaxAmount - inclusiveTaxTotal) * taxRatio).toFixed(2));
+    const summaryBreakdown: Array<{ title: string; rate: number; amount: number }> = [];
+    for (const [rate, amt] of rateBuckets.entries()) {
+      const scaled = Number((amt * taxRatio).toFixed(2));
+      if (isIndia) {
+        const half = Number((scaled / 2).toFixed(2));
+        summaryBreakdown.push({ title: 'CGST', rate: Number((rate / 2).toFixed(2)), amount: half });
+        summaryBreakdown.push({ title: 'SGST', rate: Number((rate / 2).toFixed(2)), amount: Number((scaled - half).toFixed(2)) });
+      } else {
+        summaryBreakdown.push({ title: 'Tax', rate, amount: scaled });
+      }
+    }
     const packagingCharge = Number(body.packaging_charge || 0);
-    const total = Number((discountedSubtotal + taxAmount + packagingCharge).toFixed(2));
+    const total = Number((discountedSubtotal + exclusiveTax + packagingCharge).toFixed(2));
     return makeResponse(config, {
       items: previewItems,
       summary: {
@@ -201,7 +271,7 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
         discount_amount: discountAmount,
         discounted_subtotal: discountedSubtotal,
         tax_amount: taxAmount,
-        tax_breakdown: taxAmount > 0 ? [{ title: 'Tax', rate: 0, amount: taxAmount }] : [],
+        tax_breakdown: summaryBreakdown,
         packaging_charge: packagingCharge,
         delivery_charge: 0,
         service_charge: 0,
@@ -250,11 +320,24 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
 
   // ── Orders & Payments ───────────────────────────────────────────────────────
   if (method === 'GET' && path === '/orders') {
-    const orders = await listOfflineOrders(organizationId, branchId, {
+    let orders = await listOfflineOrders(organizationId, branchId, {
       status: config.params?.status,
       payment_status: config.params?.payment_status,
       limit: config.params?.per_page || config.params?.limit,
     });
+    const search = String(config.params?.search || '').trim().toLowerCase();
+    const tableFilter = config.params?.table_id ? String(config.params.table_id) : '';
+    const typeFilter = config.params?.type || config.params?.order_type;
+    const dateFilter = config.params?.date ? String(config.params.date).slice(0, 10) : '';
+    if (search) {
+      orders = orders.filter((o: any) =>
+        String(o.order_number || '').toLowerCase().includes(search) ||
+        String(o.id || '').toLowerCase().includes(search)
+      );
+    }
+    if (tableFilter) orders = orders.filter((o: any) => String(o.table_id || '') === tableFilter);
+    if (typeFilter) orders = orders.filter((o: any) => String(o.type || o.order_type || '') === String(typeFilter));
+    if (dateFilter) orders = orders.filter((o: any) => String(o.created_at || '').slice(0, 10) === dateFilter);
     return makeResponse(config, { orders, total: orders.length });
   }
   if (method === 'POST' && path === '/orders') {
@@ -280,6 +363,14 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
     const result = await recordOfflinePayment(organizationId, branchId, terminalId, orderId, body, enqueueSync);
     if (enqueueSync) await refreshAndroidOutboxStats();
     return makeResponse(config, result, 201);
+  }
+  if (method === 'POST' && /^\/bills\/[^/]+\/(payment|payments)$/.test(path)) {
+    const billId = path.split('/')[2];
+    const body = parseBody(config.data);
+    const orderId = String(body.order_id || billId);
+    const result = await recordOfflinePayment(organizationId, branchId, terminalId, orderId, body, enqueueSync);
+    if (enqueueSync) await refreshAndroidOutboxStats();
+    return makeResponse(config, result, 200);
   }
   if (method === 'PATCH' && /^\/orders\/[^/]+\/status$/.test(path)) {
     const orderId = path.split('/')[2];
@@ -317,7 +408,8 @@ export async function routeOfflineAndroidRequest(config: AxiosRequestConfig): Pr
     return makeResponse(config, { closure }, 201);
   }
   if (method === 'GET' && path === '/cash-closures') {
-    return makeResponse(config, { closures: [] });
+    const closures = await listOfflineCashClosures(branchId);
+    return makeResponse(config, { closures });
   }
 
   // ── Sync Outbox Inspection & Retry (SyncOutboxModal) ────────────────────────

@@ -1,0 +1,9 @@
+﻿{
+    "versionCode":  20407,
+    "versionName":  "2.4.7",
+    "apkUrl":  "https://orderitup.pages.dev/downloads/order-it-up-latest.apk",
+    "sha256":  "c39bae2d1348d5565f162acbc46e859f14338605572e812750a079b0a5f77b33",
+    "sizeMb":  7.88,
+    "releaseNotes":  "On-screen dynamic UPI QR with Mark as Paid, upgraded Orders Bill/Receipt UI with manual payment confirmation, offline caching \u0026 cold-start fixes, hardened native SQLite/Bluetooth/Keystore bridge, and self-hosted APK auto-update support.",
+    "publishedAt":  "2026-12-25T11:31:00Z"
+}

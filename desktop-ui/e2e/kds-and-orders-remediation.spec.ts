@@ -42,7 +42,7 @@ test('KDS renders ticket items on screen without React hydration #418', async ({
 
   await page.goto(`${E2E_KDS_BASE_URL}/kds-standalone`);
   await expect(page.getByTestId('kds-login-form')).toBeVisible();
-  await page.getByTestId('kds-login-email').fill('manager@flo.local');
+  await page.getByTestId('kds-login-email').fill('manager@orderitup.local');
   await page.getByTestId('kds-login-password').fill('E2ePass123!');
   await page.getByTestId('kds-login-submit').click();
   await expect(page.getByTestId('kds-workspace')).toBeVisible();
@@ -55,7 +55,7 @@ test('KDS renders ticket items on screen without React hydration #418', async ({
 });
 
 test('Orders page exposes Order Details drawer, Receipt Preview modal, and Cancel Order modal', async ({ page }) => {
-  const mockUser = { id: 'usr-e2e-1', name: 'Manager E2E', email: 'manager@flo.local', role: 'manager' };
+  const mockUser = { id: 'usr-e2e-1', name: 'Manager E2E', email: 'manager@orderitup.local', role: 'manager' };
   const mockTenant = { id: 'org-e2e-1', name: 'E2E Bistro', country: 'IN', currency: 'INR', timezone: 'Asia/Kolkata' };
 
   await page.route('**/auth/login', async (route) => {
@@ -109,7 +109,7 @@ test('Orders page exposes Order Details drawer, Receipt Preview modal, and Cance
   });
 
   await page.goto(`${E2E_BASE_URL}/auth/login`);
-  await page.locator('#email').fill('manager@flo.local');
+  await page.locator('#email').fill('manager@orderitup.local');
   await page.locator('#password').fill(E2E_PASSWORD);
   await page.locator('button[type="submit"]').click();
   await page.waitForURL((url) => !url.pathname.includes('/auth/login'), { timeout: 20000 });

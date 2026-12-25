@@ -24,7 +24,7 @@ const VIEWPORTS = [
 
 async function loginLocalOwner(page: Page, origin = BASE) {
   const res = await page.request.post(`${origin}/api/auth/login`, {
-    data: { email: 'owner@flo.local', password: E2E_PASSWORD, rememberMe: false },
+    data: { email: 'owner@orderitup.local', password: E2E_PASSWORD, rememberMe: false },
   });
   expect(res.ok(), `Local login to ${origin} succeeded`).toBe(true);
   const data = await res.json();
@@ -178,7 +178,7 @@ test.describe('Responsive UI/UX Audit Suite', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${E2E_KDS_BASE_URL}/kds-standalone`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('kds-login-form')).toBeVisible({ timeout: 15000 });
-    await page.getByTestId('kds-login-email').fill('manager@flo.local');
+    await page.getByTestId('kds-login-email').fill('manager@orderitup.local');
     await page.getByTestId('kds-login-password').fill(E2E_PASSWORD);
     await page.getByTestId('kds-login-submit').click();
     await expect(page.getByTestId('kds-workspace')).toBeVisible({ timeout: 15000 });

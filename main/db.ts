@@ -358,7 +358,8 @@ export function getDbHealth(): { ok: boolean; error?: string } {
 
 export function getDbPath(): string {
   if (process.env.OIU_E2E_DB_PATH) return path.resolve(process.env.OIU_E2E_DB_PATH);
-  if (process.env.FLO_E2E_DB_PATH) return path.resolve(process.env.FLO_E2E_DB_PATH);
+  const e2eDbPath = process.env.OIU_E2E_DB_PATH;
+  if (e2eDbPath) return path.resolve(e2eDbPath);
   const projectRoot = path.basename(path.dirname(__dirname)) === 'dist'
     ? path.resolve(__dirname, '../..')
     : path.resolve(__dirname, '..');
@@ -632,7 +633,7 @@ export function initDatabase(recoverInterruptedReplacement = true, allowDuringSh
   if (recoverInterruptedReplacement) recoverInterruptedDatabaseReplacement(dbPath, backupDir);
 
   // Startup guard: prevent silent recreation of missing database if previously initialized.
-  const isProductionStartup = recoverInterruptedReplacement && app.isPackaged && !process.env.FLO_E2E_DB_PATH;
+  const isProductionStartup = recoverInterruptedReplacement && app.isPackaged && !process.env.OIU_E2E_DB_PATH;
   if (isProductionStartup && !fs.existsSync(dbPath) && fs.existsSync(getDbInitializedMarkerPath())) {
     throw createDatabaseMissingError(dbPath);
   }
@@ -654,7 +655,7 @@ export function initDatabase(recoverInterruptedReplacement = true, allowDuringSh
   autoRepairPaymentDetails();
   autoRepairDefaultPrinter();
 
-  if (app.isPackaged && !process.env.FLO_E2E_DB_PATH && !process.env.OIU_E2E_DB_PATH) {
+  if (app.isPackaged && !process.env.OIU_E2E_DB_PATH) {
     const markerPath = getDbInitializedMarkerPath();
     try {
       fs.writeFileSync(markerPath, now());
@@ -695,7 +696,7 @@ export function ensureCloudIdentity(): { posHash: string; deviceSecret: string }
   return { posHash, deviceSecret };
 }
 
-/** Locally-cached RevFlo pairing code (plaintext) — FloAdmin only ever returns it once. */
+/** Locally-cached OIU Cloud pairing code (plaintext) — OIU Cloud only ever returns it once. */
 export function getCachedPairingCode(): { code: string; expiresAt: string } | null {
   const code = getSettingValue('mobile_pairing_code');
   const expiresAt = getSettingValue('mobile_pairing_code_expires_at');
@@ -1980,7 +1981,7 @@ function materializeRestoreSource(sourcePath: string, livePath: string): string 
     if (pathEntryExists(`${sourcePath}-wal`) || pathEntryExists(`${sourcePath}-shm`)) {
       throw new Error('Restore source acquired SQLite sidecars while it was being read');
     }
-    const snapshotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flo-restore-source-'));
+    const snapshotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oiu-restore-source-'));
     const snapshotPath = path.join(snapshotDir, 'source.db');
     fs.writeFileSync(snapshotPath, sourceBytes, { flag: 'wx', mode: 0o600 });
     setImmediate(() => { try { fs.rmSync(snapshotDir, { recursive: true, force: true }); } catch { } });
@@ -6017,7 +6018,7 @@ function seedCloudSyncDefaults(): void {
   const serverUrl = getSettingValue('cloud_server_url');
   if (!serverUrl) upsertSetting('cloud_server_url', DEFAULT_CLOUD_SERVER_URL);
 
-  // Defaults mirror FloAdmin store defaults; actual transmission is gated on api_key.
+  // Defaults mirror OIU Cloud store defaults; actual transmission is gated on api_key.
   insertSettingIfMissing('cloud_sync_enabled', '1');
   insertSettingIfMissing('cloud_orders_enabled', '0');
   insertSettingIfMissing('cloud_reports_enabled', '1');

@@ -9,6 +9,7 @@ import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import type { Bill } from '@/lib/types';
 import TaxBreakdown from '@/components/pos/TaxBreakdown';
+import { UpiQrPaymentCard } from '@/components/pos/UpiQrPaymentCard';
 import { resolveTaxComponents } from '@/lib/printer/tax-components';
 import { useCartStore } from '@/store/cart';
 import { useConfirm } from '@/hooks/use-confirm';
@@ -131,6 +132,9 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
   const [houseAccountId, setHouseAccountId] = useState('');
   const [houseAccountAmount, setHouseAccountAmount] = useState('');
   const [customMethods, setCustomMethods] = useState<CustomPaymentMethod[]>([]);
+  const [storeUpiId, setStoreUpiId] = useState('');
+  const [storeName, setStoreName] = useState('');
+  const [upiReference, setUpiReference] = useState('');
 
   // Discount state
   const [showDiscount, setShowDiscount] = useState(false);
@@ -219,6 +223,13 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
     api.get('/house-accounts')
       .then((res) => setHouseAccounts((res.data?.house_accounts || []).filter((a: any) => a.status === 'active')))
       .catch(() => setHouseAccounts([]));
+    api.get('/settings')
+      .then((res) => {
+        const s = res.data?.settings || {};
+        setStoreUpiId(String(s.upi_id || s.upi_vpa || '').trim());
+        setStoreName(String(s.business_name || s.store_name || '').trim());
+      })
+      .catch(() => {});
   }, [bill.customer_id, cartCustomerId]);
 
   const walletAmt = toStoredUnit(parseFloat(walletAmount) || 0);
@@ -394,11 +405,16 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
     setProcessing(true);
     try {
       const splitLines: any[] = payments
-        .map((p) => ({
-          method: p.payment_method_id === undefined ? p.method : 'custom',
-          ...(p.payment_method_id !== undefined ? { payment_method_id: p.payment_method_id } : {}),
-          amount: toStoredUnit(parseFloat(p.amount) || 0),
-        }))
+        .map((p) => {
+          const isUpi = p.payment_method_id === undefined && p.method === 'upi';
+          return {
+            method: p.payment_method_id === undefined ? p.method : 'custom',
+            ...(p.payment_method_id !== undefined ? { payment_method_id: p.payment_method_id } : {}),
+            amount: toStoredUnit(parseFloat(p.amount) || 0),
+            ...(isUpi && upiReference.trim() ? { reference: upiReference.trim(), transaction_ref: upiReference.trim() } : {}),
+            ...(isUpi ? { verification_status: 'manual_unverified', manual_confirmation: true } : {}),
+          };
+        })
         .filter((p) => p.amount > 0 && !isNaN(p.amount));
       if (walletAmt > 0) splitLines.push({ method: 'wallet', amount: walletAmt });
       if (giftCardAmt > 0) {
@@ -713,6 +729,27 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
               </div>;
             })}
           </div>
+
+          {/* On-screen Dynamic UPI QR + Manual Mark as Paid */}
+          {!justPaid && (() => {
+            const upiLine = payments.find((p) => p.payment_method_id === undefined && p.method === 'upi');
+            const upiAmt = toStoredUnit(parseFloat(upiLine?.amount || '0') || 0);
+            if (upiAmt <= 0) return null;
+            return (
+              <UpiQrPaymentCard
+                upiId={storeUpiId}
+                storeName={storeName || currentTenant?.business_name || currentTenant?.name || 'Order It Up'}
+                amount={upiAmt}
+                note={bill.bill_number || `BILL-${bill.id}`}
+                reference={upiReference}
+                onReferenceChange={setUpiReference}
+                onMarkPaid={() => { void handlePay(); }}
+                processing={processing}
+                disabled={totalPaymentMinor < remainingMinor}
+                formatAmount={currencyFmt}
+              />
+            );
+          })()}
 
           {/* Gift Card & House Account Split Tenders */}
           <div className="space-y-2 pt-2 border-t">

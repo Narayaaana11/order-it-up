@@ -7,20 +7,20 @@ const rasterApi = {
   onRequest: (callback: (request: unknown) => void) => {
     const handler = (_event: unknown, request: unknown) => callback(request);
     ipcRenderer.on('oiu:raster-request', handler);
-    ipcRenderer.on('flo:raster-request', handler);
+    ipcRenderer.on('oiu:raster-request', handler);
     if (!readySent) {
       readySent = true;
       ipcRenderer.send('oiu:raster-ready');
-      ipcRenderer.send('flo:raster-ready');
+      ipcRenderer.send('oiu:raster-ready');
     }
     return () => {
       ipcRenderer.removeListener('oiu:raster-request', handler);
-      ipcRenderer.removeListener('flo:raster-request', handler);
+      ipcRenderer.removeListener('oiu:raster-request', handler);
     };
   },
   sendResult: (result: unknown) => {
     ipcRenderer.send('oiu:raster-result', result);
-    ipcRenderer.send('flo:raster-result', result);
+    ipcRenderer.send('oiu:raster-result', result);
   },
 };
 

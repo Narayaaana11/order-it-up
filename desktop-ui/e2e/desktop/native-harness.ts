@@ -240,7 +240,7 @@ async function boundedGracefulClose(
   try {
     const cleanupComplete = new Promise<void>((resolve) => {
       app.on('console', (message) => {
-        if (message.text() === '[Flo] Goodbye!') resolve();
+        if (message.text() === '[OIU] Goodbye!' || message.text() === '[Flo] Goodbye!') resolve();
       });
     });
     // Request quit through Electron so close-to-tray is honored, wait for the
@@ -336,17 +336,18 @@ export async function createNativeElectronHarness(): Promise<NativeElectronHarne
     ...inheritedEnv,
     NODE_ENV: 'test',
     JWT_SECRET: randomBytes(32).toString('hex'),
-    FLO_E2E_OWNER_EMAIL: `native-e2e-owner-${randomBytes(8).toString('hex')}@flo.local`,
-    FLO_E2E_OWNER_PASSWORD: `${randomBytes(24).toString('base64url')}Aa1!`,
-    FLO_E2E_SKIP_OPTIONAL_NETWORK: '1',
-    FLO_MATRIX_OFFLINE: '1',
-    FLO_E2E_USER_DATA_DIR: profileDir,
-    FLO_E2E_DB_PATH: path.join(profileDir, 'flo.db'),
-    FLO_E2E_PID_FILE: pidFile,
+    OIU_E2E_OWNER_EMAIL: `native-e2e-owner-${randomBytes(8).toString('hex')}@orderitup.local`,
+    OIU_E2E_OWNER_PASSWORD: `${randomBytes(24).toString('base64url')}Aa1!`,
+    OIU_E2E_SKIP_OPTIONAL_NETWORK: '1',
+    OIU_MATRIX_OFFLINE: '1',
+    OIU_E2E_USER_DATA_DIR: profileDir,
+    OIU_E2E_DB_PATH: path.join(profileDir, 'oiu.db'),
+    OIU_E2E_PID_FILE: pidFile,
     PORT: String(ports.main),
     KDS_PORT: String(ports.kds),
     SERVER_APP_PORT: String(ports.serverApp),
   };
+  delete env.ELECTRON_RUN_AS_NODE;
 
   let app: ElectronApplication | undefined;
   let relaunchedBrowser: Browser | null = null;
@@ -400,11 +401,16 @@ export async function createNativeElectronHarness(): Promise<NativeElectronHarne
         }
       }
       if (currentPath === '/auth/login') {
-        await nextPage.locator('#email').fill(env.FLO_E2E_OWNER_EMAIL);
-        await nextPage.locator('#password').fill(env.FLO_E2E_OWNER_PASSWORD);
+        await nextPage.locator('#email').fill(env.OIU_E2E_OWNER_EMAIL);
+        await nextPage.locator('#password').fill(env.OIU_E2E_OWNER_PASSWORD);
         await nextPage.locator('button[type="submit"]').click();
-        await nextPage.waitForURL((url) => url.pathname.replace(/\/+$/, '') === '/pos', { timeout: 30_000 });
-      } else if (currentPath !== '/pos') {
+        await nextPage.waitForURL((url) => {
+          const p = url.pathname.replace(/\/+$/, '');
+          return p === '/pos' || p === '/dashboard';
+        }, { timeout: 30_000 });
+        currentPath = new URL(nextPage.url()).pathname.replace(/\/+$/, '') || '/';
+      }
+      if (currentPath !== '/pos') {
         await nextPage.goto(`http://localhost:${ports.main}/pos`, { waitUntil: 'domcontentloaded' });
         await nextPage.waitForURL((url) => url.pathname.replace(/\/+$/, '') === '/pos', { timeout: 30_000 });
       }
