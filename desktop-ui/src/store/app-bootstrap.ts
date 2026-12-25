@@ -6,7 +6,7 @@ export interface AppBootstrapData {
   subscription?: {
     plan?: string;
     status?: string;
-    entitlements?: Record<string, boolean>;
+    entitlements?: Record<string, boolean | number>;
   };
   business?: Record<string, any>;
   kds_enabled?: boolean;

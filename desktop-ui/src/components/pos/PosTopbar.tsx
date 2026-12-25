@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import PrinterStatus from './PrinterStatus';
 import CustomerSearch from './CustomerSearch';
 import { CashDrawerShiftModal } from './CashDrawerShiftModal';
@@ -10,6 +10,7 @@ import { SyncOutboxModal } from './SyncOutboxModal';
 import { useCartStore } from '@/store/cart';
 import { useAuthStore } from '@/store/auth';
 import { usePosSettingsStore } from '@/store/pos-settings';
+import { useSubscriptionStore } from '@/store/subscription';
 import { Maximize2, Minimize2, Search, UtensilsCrossed, Package, Truck, Globe, Vault, KeyRound, Wine, RefreshCw } from 'lucide-react';
 import type { Table } from '@/lib/types';
 import { useTranslations } from 'use-intl';
@@ -40,8 +41,19 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
   const cart = useCartStore();
   const { currentTenant } = useAuthStore();
   const tablesRequired = usePosSettingsStore((s) => s.tablesRequired);
+  const canUseDelivery = useSubscriptionStore((s) => s.hasFeature('deliveryDispatch'));
+  const canUseAggregators = useSubscriptionStore((s) => s.hasFeature('onlineAggregators'));
   const t = useTranslations('pos');
   const isRestaurant = (currentTenant?.business_type ?? 'restaurant') === 'restaurant';
+
+  useEffect(() => {
+    if (cart.orderType === 'online' && !canUseAggregators) {
+      cart.setOrderType(isRestaurant ? 'dine_in' : 'takeaway');
+      cart.setOnlinePlatform('');
+    } else if (cart.orderType === 'delivery' && !canUseDelivery) {
+      cart.setOrderType(isRestaurant ? 'dine_in' : 'takeaway');
+    }
+  }, [canUseAggregators, canUseDelivery, cart, isRestaurant]);
 
   return (
     <div className="flex flex-wrap items-center gap-2 md:gap-3 border-b bg-card shrink-0 px-2.5 sm:px-4 py-2 shadow-sm z-10 relative">
@@ -49,7 +61,12 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
       {/* Order Types + 1-Tap Zomato/Swiggy */}
       <div className="flex gap-1 bg-muted/60 p-1 rounded-xl shrink-0 overflow-x-auto hide-scrollbar max-w-full">
         {(['dine_in', 'takeaway', 'delivery', 'online'] as const)
-          .filter((type) => isRestaurant || type !== 'dine_in')
+          .filter((type) => {
+            if (!isRestaurant && type === 'dine_in') return false;
+            if (type === 'delivery' && !canUseDelivery) return false;
+            if (type === 'online' && !canUseAggregators) return false;
+            return true;
+          })
           .map((type) => {
             const Icon = orderTypeIcons[type];
             const label = type === 'dine_in' ? t('orderTypeDineIn') : type === 'takeaway' ? t('orderTypeTakeaway') : type === 'delivery' ? t('orderTypeDelivery') : t('orderTypeOnline');
@@ -77,38 +94,42 @@ export default function PosTopbar({ tables, onShowTablePicker, fullscreen, onTog
               </button>
             );
           })}
-        <button
-          type="button"
-          onClick={() => {
-            cart.setOrderType('online');
-            cart.setOnlinePlatform('zomato');
-          }}
-          aria-label="Zomato"
-          className={cn(
-            "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-semibold transition-all shrink-0",
-            cart.orderType === 'online' && cart.onlinePlatform === 'zomato'
-              ? "bg-[#cb202d] text-white shadow-sm"
-              : "text-[#cb202d] hover:bg-[#cb202d]/10"
-          )}
-        >
-          <span>Zomato</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            cart.setOrderType('online');
-            cart.setOnlinePlatform('swiggy');
-          }}
-          aria-label="Swiggy"
-          className={cn(
-            "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-semibold transition-all shrink-0",
-            cart.orderType === 'online' && cart.onlinePlatform === 'swiggy'
-              ? "bg-[#fc8019] text-white shadow-sm"
-              : "text-[#fc8019] hover:bg-[#fc8019]/10"
-          )}
-        >
-          <span>Swiggy</span>
-        </button>
+        {canUseAggregators && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                cart.setOrderType('online');
+                cart.setOnlinePlatform('zomato');
+              }}
+              aria-label="Zomato"
+              className={cn(
+                "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-semibold transition-all shrink-0",
+                cart.orderType === 'online' && cart.onlinePlatform === 'zomato'
+                  ? "bg-[#cb202d] text-white shadow-sm"
+                  : "text-[#cb202d] hover:bg-[#cb202d]/10"
+              )}
+            >
+              <span>Zomato</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                cart.setOrderType('online');
+                cart.setOnlinePlatform('swiggy');
+              }}
+              aria-label="Swiggy"
+              className={cn(
+                "touch-target flex items-center gap-1.5 px-2.5 md:px-3 rounded-lg text-sm font-semibold transition-all shrink-0",
+                cart.orderType === 'online' && cart.onlinePlatform === 'swiggy'
+                  ? "bg-[#fc8019] text-white shadow-sm"
+                  : "text-[#fc8019] hover:bg-[#fc8019]/10"
+              )}
+            >
+              <span>Swiggy</span>
+            </button>
+          </>
+        )}
       </div>
 
       {/* Search */}

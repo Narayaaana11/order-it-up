@@ -45,6 +45,7 @@ import { handlePlatformAdminRequest } from './routes/platform-admin';
 import { handleCreatePilotRequest, purgeExpiredPilotRequests } from './routes/pilot-requests';
 import { handleCreateSaasSubscriptionOrder, handleVerifySaasSubscriptionPayment, handleRazorpaySubscriptionWebhook } from './routes/subscription-payments';
 import { resolveOrganizationAccess, requiredPlanFeature } from './subscriptions';
+import { calculateFeatureQuote, isValidFeatureKey, normalizeEntitlements, type FeatureKey } from '../../../shared/feature-catalog';
 import {
   handleCreatePublicQrOrder,
   handleGenerateTableQrCode,
@@ -637,6 +638,7 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
     path === '/api/subscription/plans' ||
     path === '/api/subscription/create-order' ||
     path === '/api/subscription/verify-payment' ||
+    path === '/api/subscription/request-addons' ||
     path === '/api/subscription/invoices' ||
     path.startsWith('/api/subscription/invoices/');
   if (!resolvedAccess.allowed && !subscriptionManagementPath) {
@@ -1040,6 +1042,68 @@ async function routeRequest(request: Request, env: Env, url: URL, method: string
   }
   if (path === '/api/subscription/verify-payment' && method === 'POST') {
     return handleVerifySaasSubscriptionPayment(request, env, orgId, memberships);
+  }
+  if (path === '/api/subscription/request-addons' && method === 'POST') {
+    if (!isOrgOwnerOrAdmin(memberships, orgId)) {
+      return Response.json({ error: 'Only organization owners or managers can request add-ons.' }, { status: 403 });
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      billingCycle?: string;
+      requestedFeatures?: unknown[];
+      extraTerminals?: number;
+      notes?: string;
+    };
+    const billingCycle: 'monthly' | 'yearly' = body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    const requestedFeatures: FeatureKey[] = Array.isArray(body.requestedFeatures)
+      ? Array.from(new Set(body.requestedFeatures.filter(isValidFeatureKey)))
+      : [];
+    const extraTerminals = Math.max(0, Math.min(100, Math.floor(Number(body.extraTerminals) || 0)));
+
+    const currentSub = await env.DB.prepare(
+      'SELECT id, plan_code FROM organization_subscriptions WHERE organization_id = ?'
+    ).bind(orgId).first<{ id: string; plan_code: string }>();
+
+    const planFallback = currentSub?.plan_code === 'enterprise' || currentSub?.plan_code === 'pro' || currentSub?.plan_code === 'starter'
+      ? currentSub.plan_code
+      : 'starter';
+    const merged = normalizeEntitlements(subscriptionAccess?.entitlements ?? {}, planFallback);
+    for (const key of requestedFeatures) {
+      merged[key] = true;
+    }
+    if (extraTerminals > 0) {
+      merged.maxTerminals = Math.max(merged.maxTerminals, 1 + extraTerminals);
+      if (merged.maxTerminals >= 2) merged.multiTerminal = true;
+    }
+
+    const quote = calculateFeatureQuote({ entitlements: merged, billingCycle });
+    const requestId = `req-addons-${crypto.randomUUID()}`;
+    const ts = new Date().toISOString();
+
+    await env.DB.prepare(`
+      INSERT INTO subscription_events (id, organization_id, subscription_id, event_type, source, external_event_id, event_json, created_at)
+      VALUES (?, ?, ?, 'addon_quote_requested', 'tenant_settings', ?, ?, ?)
+    `).bind(
+      requestId,
+      orgId,
+      currentSub?.id || null,
+      requestId,
+      JSON.stringify({
+        requested_by: claims.email,
+        billing_cycle: billingCycle,
+        requested_features: requestedFeatures,
+        extra_terminals: extraTerminals,
+        notes: typeof body.notes === 'string' ? body.notes.slice(0, 500) : '',
+        quote,
+      }),
+      ts,
+    ).run();
+
+    return Response.json({
+      ok: true,
+      requestId,
+      quote,
+      message: 'Your add-on request has been submitted. Our team will activate it shortly.',
+    });
   }
 
   // GST Invoice routes — also exempt from subscription block so expired owners can download invoices.

@@ -229,12 +229,24 @@ export async function resolveOrganizationAccess(
   };
 }
 
+/** Core dashboard endpoints are available on every operational plan (Basic, Pro, Enterprise). */
+const CORE_DASHBOARD_PATHS = new Set([
+  '/api/reports/dashboard-bundle',
+  '/api/reports/daily-stats',
+  '/api/reports/summary',
+  '/api/reports/financial-summary',
+  '/api/reports/topProducts',
+  '/api/reports/recentOrders',
+  '/api/reports/insights',
+]);
+
 /** Return the paid feature gate required by a cloud route, if any. */
 export function requiredPlanFeature(path: string, method: string): PlanFeature | null {
   if (path === '/api/branches' && method === 'POST') return 'multiOutlet';
   if (path === '/api/restaurants' && method === 'POST') return 'multiOutlet';
   if (path === '/api/pairing/generate') return 'cloudSync';
   if (path.startsWith('/api/kitchen/tickets')) return 'kdsStations';
+  if (CORE_DASHBOARD_PATHS.has(path)) return null;
   if (path.startsWith('/api/analytics/') || path.startsWith('/api/reports/') || path.startsWith('/reports/') || path === '/api/cloud/overview' || path.startsWith('/api/accountant/')) {
     return 'advancedReports';
   }

@@ -57,6 +57,7 @@ function resolveInitialConnectionMode(): DesktopConnectionMode {
   const savedConnMode = localStorage.getItem('oiu_connection_mode');
   if (savedConnMode === 'local' || savedConnMode === 'cloud') return savedConnMode;
   const savedAuthMode = localStorage.getItem('oiu_auth_mode');
+  if (savedAuthMode === 'cloud') return 'cloud';
   if (savedAuthMode === 'local' || savedAuthMode === 'offline_stall') return 'local';
   if (isCapacitorNative()) return 'cloud';
   const { hostname, protocol } = window.location;

@@ -8,6 +8,8 @@ import { isLanguage, type Language } from '../lib/i18n/languages';
 import { syncPrintPoliciesAtBootstrap } from '../lib/print-policy-bootstrap';
 import { useConnectionModeStore } from '../store/connection-mode';
 import { useBranchStore } from '../store/branch';
+import { useSubscriptionStore } from '../store/subscription';
+import { invalidateAppBootstrapCache } from '../store/app-bootstrap';
 
 let authOperation = 0;
 
@@ -348,6 +350,8 @@ export const useAuthStore = create<AuthState>((set) => {
 
     if ((authMode === 'cloud' || !isElectronEnvironment()) && matched) {
       useBranchStore.getState().reset();
+      invalidateAppBootstrapCache();
+      useSubscriptionStore.getState().resetSubscription();
       persistSession(useAuthStore.getState().token || '', matched, authMode);
       syncTenantLanguage(matched);
       set({ currentTenant: matched });
@@ -380,6 +384,8 @@ export const useAuthStore = create<AuthState>((set) => {
     ++authOperation;
     clearBillTemplateProvenance();
     useBranchStore.getState().reset();
+    invalidateAppBootstrapCache();
+    useSubscriptionStore.getState().resetSubscription();
     const savedMode = typeof window !== 'undefined' ? localStorage.getItem('oiu_auth_mode') : null;
     if (savedMode !== 'cloud') {
       api.post('/auth/logout').catch(() => {});

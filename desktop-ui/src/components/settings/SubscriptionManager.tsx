@@ -1,20 +1,32 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { 
-  CheckCircle2, 
-  XCircle, 
-  ShieldCheck, 
-  Sparkles, 
-  RefreshCw, 
-  KeyRound, 
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  CheckCircle2,
+  XCircle,
+  ShieldCheck,
+  Sparkles,
+  RefreshCw,
+  KeyRound,
   AlertTriangle,
-  Lock
+  Lock,
+  Plus,
+  Minus,
+  Send,
 } from 'lucide-react';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/button';
-import { FEATURE_CATALOG, normalizeEntitlements, type PlanEntitlements } from '@shared/feature-catalog';
+import {
+  ANNUAL_BILLING_MONTHS,
+  CANONICAL_PLAN_PRICING,
+  EXTRA_TERMINAL_MONTHLY_MINOR,
+  FEATURE_CATALOG,
+  calculateFeatureQuote,
+  normalizeEntitlements,
+  type FeatureKey,
+  type PlanEntitlements,
+} from '@shared/feature-catalog';
 
 export type { PlanEntitlements };
 
@@ -91,6 +103,81 @@ export function SubscriptionManager({ isAdmin }: { isAdmin: boolean }) {
   const [loading, setLoading] = useState(true);
   const [licenseKeyInput, setLicenseKeyInput] = useState('');
   const [activatingLicense, setActivatingLicense] = useState(false);
+  const [selectedAddons, setSelectedAddons] = useState<FeatureKey[]>([]);
+  const [extraTerminals, setExtraTerminals] = useState(0);
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
+  const [addonNotes, setAddonNotes] = useState('');
+  const [requestingAddons, setRequestingAddons] = useState(false);
+
+  const toggleAddon = (key: FeatureKey) => {
+    setSelectedAddons((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const includedFeatures = useMemo(
+    () => FEATURE_CATALOG.filter((f) => Boolean(subInfo?.entitlements[f.key])),
+    [subInfo]
+  );
+
+  const availableAddons = useMemo(
+    () => FEATURE_CATALOG.filter((f) => !subInfo?.entitlements[f.key]),
+    [subInfo]
+  );
+
+  const addonsMonthlyMinor = useMemo(() => {
+    const featureSum = selectedAddons.reduce((sum, key) => {
+      const item = FEATURE_CATALOG.find((f) => f.key === key);
+      return sum + (item?.monthlyPriceMinor || 0);
+    }, 0);
+    return featureSum + extraTerminals * EXTRA_TERMINAL_MONTHLY_MINOR;
+  }, [selectedAddons, extraTerminals]);
+
+  const addonsEffectiveMinor = billingCycle === 'yearly'
+    ? addonsMonthlyMinor * ANNUAL_BILLING_MONTHS
+    : addonsMonthlyMinor;
+
+  const estimatedBundleQuote = useMemo(() => {
+    if (!subInfo) return null;
+    const merged: PlanEntitlements = { ...subInfo.entitlements };
+    for (const key of selectedAddons) merged[key] = true;
+    if (extraTerminals > 0) {
+      merged.maxTerminals = Math.max(merged.maxTerminals, 1) + extraTerminals;
+      merged.multiTerminal = true;
+    }
+    return calculateFeatureQuote({ entitlements: merged, billingCycle });
+  }, [subInfo, selectedAddons, extraTerminals, billingCycle]);
+
+  const handleRequestAddons = async () => {
+    if (selectedAddons.length === 0 && extraTerminals === 0) {
+      toast.error('Select at least one add-on feature or extra terminal.');
+      return;
+    }
+    try {
+      setRequestingAddons(true);
+      const res = await api.post('/subscription/request-addons', {
+        billingCycle,
+        requestedFeatures: selectedAddons,
+        extraTerminals,
+        notes: addonNotes.trim() || undefined,
+      });
+      if (res.data?.ok) {
+        toast.success(res.data.message || 'Add-on request submitted!');
+        setSelectedAddons([]);
+        setExtraTerminals(0);
+        setAddonNotes('');
+      } else {
+        toast.error(res.data?.error || 'Could not submit add-on request.');
+      }
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        'Unable to submit add-on request right now.';
+      toast.error(msg);
+    } finally {
+      setRequestingAddons(false);
+    }
+  };
 
   const fetchSubscription = useCallback(async () => {
     try {
@@ -248,40 +335,178 @@ export function SubscriptionManager({ isAdmin }: { isAdmin: boolean }) {
           </div>
         </div>
 
-        {/* Active Entitlements Overview */}
+        {/* Active Entitlements & Add-Ons Configurator */}
         {subInfo?.entitlements && (
-          <div className="mt-6 pt-6 border-t border-border">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Active Feature Modules ({subInfo.entitlements.maxTerminals >= 9999 ? 'Unlimited' : subInfo.entitlements.maxTerminals} POS {subInfo.entitlements.maxTerminals === 1 ? 'Terminal' : 'Terminals'})
-              </p>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                <CheckCircle2 size={12} /> Core POS &amp; Free Bill UPI QR Included
-              </span>
+          <div className="mt-6 pt-6 border-t border-border space-y-6">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Included in Your Plan ({includedFeatures.length} / {FEATURE_CATALOG.length} modules • {subInfo.entitlements.maxTerminals >= 9999 ? 'Unlimited' : subInfo.entitlements.maxTerminals} POS {subInfo.entitlements.maxTerminals === 1 ? 'Terminal' : 'Terminals'})
+                </p>
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                  <CheckCircle2 size={12} /> Core POS &amp; Free Bill UPI QR Included
+                </span>
+              </div>
+              {includedFeatures.length === 0 ? (
+                <p className="text-xs text-muted-foreground bg-muted/30 border border-border rounded-xl p-3">
+                  Your Starter plan includes Core POS billing, orders, menu, customers, staff, thermal printing, and Free Bill UPI QR. Add optional modules below as your restaurant grows.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+                  {includedFeatures.map((feature) => (
+                    <div
+                      key={feature.key}
+                      title={feature.description}
+                      className="flex items-start gap-2 p-2.5 rounded-xl border bg-emerald-50/70 text-emerald-950 border-emerald-200"
+                    >
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="font-semibold truncate">{feature.name}</p>
+                        <p className="text-[11px] text-emerald-800/80 line-clamp-1">{feature.description}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 text-xs">
-              {FEATURE_CATALOG.map((feature) => {
-                const enabled = Boolean(subInfo.entitlements[feature.key]);
-                return (
-                  <span
-                    key={feature.key}
-                    title={feature.description}
-                    className={`flex items-center gap-1.5 p-2 rounded-lg border ${
-                      enabled
-                        ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                        : 'bg-muted/30 text-muted-foreground border-border'
-                    }`}
-                  >
-                    {enabled ? (
-                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle size={14} className="shrink-0" />
+
+            {availableAddons.length > 0 && (
+              <div className="pt-4 border-t border-border space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-foreground">Add Additional Features</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Customize your plan with modular add-ons. Switch to yearly billing to get 2 months free.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => setBillingCycle('monthly')}
+                      className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                        billingCycle === 'monthly' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                      }`}
+                    >
+                      Monthly
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBillingCycle('yearly')}
+                      className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                        billingCycle === 'yearly' ? 'bg-brand text-white shadow-xs' : 'text-muted-foreground'
+                      }`}
+                    >
+                      Yearly (2 mo free)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                  {availableAddons.map((feature) => {
+                    const selected = selectedAddons.includes(feature.key);
+                    const priceMinor = billingCycle === 'yearly'
+                      ? feature.monthlyPriceMinor * ANNUAL_BILLING_MONTHS
+                      : feature.monthlyPriceMinor;
+                    return (
+                      <button
+                        key={feature.key}
+                        type="button"
+                        onClick={() => toggleAddon(feature.key)}
+                        className={`text-left flex items-start justify-between gap-2 p-3 rounded-xl border transition-all ${
+                          selected
+                            ? 'bg-brand/5 border-brand ring-1 ring-brand/30'
+                            : 'bg-card border-border hover:border-brand/40'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground">{feature.name}</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{feature.description}</p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="font-bold text-foreground">
+                            ₹{(priceMinor / 100).toLocaleString('en-IN')}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            /{billingCycle === 'yearly' ? 'yr' : 'mo'}
+                          </p>
+                          <span className={`inline-block mt-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                            selected ? 'bg-brand text-white' : 'bg-muted text-muted-foreground'
+                          }`}>
+                            {selected ? 'Selected' : '+ Add'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {subInfo.entitlements.maxTerminals < 9999 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/30">
+                    <div>
+                      <p className="text-xs font-semibold text-foreground">Extra POS Terminals</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        ₹{EXTRA_TERMINAL_MONTHLY_MINOR / 100}/mo each ({billingCycle === 'yearly' ? `₹${(EXTRA_TERMINAL_MONTHLY_MINOR * ANNUAL_BILLING_MONTHS) / 100}/yr` : 'billed monthly'})
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 w-8 p-0"
+                        onClick={() => setExtraTerminals((n) => Math.max(0, n - 1))}
+                        disabled={extraTerminals === 0}
+                      >
+                        <Minus size={14} />
+                      </Button>
+                      <span className="w-8 text-center text-sm font-bold">{extraTerminals}</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 w-8 p-0"
+                        onClick={() => setExtraTerminals((n) => Math.min(20, n + 1))}
+                      >
+                        <Plus size={14} />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-4 rounded-xl border border-brand/25 bg-brand/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1 flex-1">
+                    <p className="text-xs font-semibold text-foreground">
+                      Selected Add-ons Estimate:{' '}
+                      <span className="text-brand text-sm font-bold">
+                        +₹{(addonsEffectiveMinor / 100).toLocaleString('en-IN')} / {billingCycle === 'yearly' ? 'year' : 'month'}
+                      </span>
+                    </p>
+                    {estimatedBundleQuote && (selectedAddons.length > 0 || extraTerminals > 0) && (
+                      <p className="text-[11px] text-muted-foreground">
+                        À la carte value: ₹{(estimatedBundleQuote.effectiveAmountMinor / 100).toLocaleString('en-IN')}/{billingCycle === 'yearly' ? 'yr' : 'mo'}
+                        {' '}• Or compare bundles: Starter ₹{CANONICAL_PLAN_PRICING.starter.monthly}/mo, Pro ₹{CANONICAL_PLAN_PRICING.pro.monthly.toLocaleString('en-IN')}/mo, Enterprise ₹{CANONICAL_PLAN_PRICING.enterprise.monthly.toLocaleString('en-IN')}/mo.
+                      </p>
                     )}
-                    <span className="truncate">{feature.name}</span>
-                  </span>
-                );
-              })}
-            </div>
+                    <input
+                      type="text"
+                      value={addonNotes}
+                      onChange={(e) => setAddonNotes(e.target.value)}
+                      placeholder="Optional note (e.g. number of outlets, preferred activation date)"
+                      className="mt-2 w-full sm:max-w-md rounded-lg border border-border bg-background px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand/40"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={handleRequestAddons}
+                    disabled={requestingAddons || !isAdmin || (selectedAddons.length === 0 && extraTerminals === 0)}
+                    className="gap-2 shrink-0"
+                  >
+                    <Send size={14} />
+                    {requestingAddons ? 'Submitting...' : 'Request Selected Add-ons'}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

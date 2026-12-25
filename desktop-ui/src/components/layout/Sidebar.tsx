@@ -76,6 +76,7 @@ interface NavItem {
   roles: readonly Role[];
   businessTypes: string[] | null;
   requiredFeature?: FeatureKey;
+  hideOnStarter?: boolean;
 }
 
 // null = show for all business types
@@ -93,8 +94,8 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { href: '/products', labelKey: 'products', icon: Package, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
   { href: '/tables', labelKey: 'tables', icon: Grid3X3, roles: ROLE_ACCESS.ownerManager, businessTypes: ['restaurant'], requiredFeature: 'tablesReservations' },
   { href: '/settings?tab=kds', labelKey: 'kds', icon: ChefHat, roles: ROLE_ACCESS.ownerManager, businessTypes: ['restaurant'], requiredFeature: 'kdsStations' },
-  { href: '/customers', labelKey: 'customers', icon: Users, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
-  { href: '/staff', labelKey: 'staff', icon: UserCog, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
+  { href: '/customers', labelKey: 'customers', icon: Users, roles: ROLE_ACCESS.ownerManager, businessTypes: null, hideOnStarter: true },
+  { href: '/staff', labelKey: 'staff', icon: UserCog, roles: ROLE_ACCESS.ownerManager, businessTypes: null, hideOnStarter: true },
   { href: '/settings', labelKey: 'settings', icon: Settings, roles: ROLE_ACCESS.ownerManager, businessTypes: null },
 ];
 
@@ -102,7 +103,7 @@ export default function AppSidebar() {
   const pathname = usePathname();
   const { user, currentTenant, logout, updateCurrentTenant } = useAuthStore();
   const { tablesRequired, kdsEnabled, whatsappEnabled, setTablesRequired, setKdsEnabled, setWhatsappEnabled } = usePosSettingsStore();
-  const { fetchSubscription, hasFeature } = useSubscriptionStore();
+  const { subscription, loaded: subscriptionLoaded, fetchSubscription, hydrateFromBootstrap, hasFeature } = useSubscriptionStore();
   const { isMobile, setOpenMobile } = useSidebar();
   const t = useTranslations('nav');
   const tCommon = useTranslations('common');
@@ -125,11 +126,10 @@ export default function AppSidebar() {
   const businessType = currentTenant?.business_type || 'restaurant';
   const navItems = ALL_NAV_ITEMS.filter((item) => {
     if (shouldHideInCloud(item.href, isElectron)) return false;
-    // Hide KDS settings navigation when KDS is disabled.
-    if (item.href === '/settings?tab=kds' && !kdsEnabled) return false;
-    // WhatsApp integration not enabled on this tenant → hide the nav entry.
-    if (item.href === '/whatsapp' && !whatsappEnabled) return false;
+    // Basic (starter) plan keeps only core counter workflows; hide Customers and Staff.
+    if (item.hideOnStarter && (!subscriptionLoaded || subscription?.plan === 'starter')) return false;
     // Modular subscription feature gating → keep disabled features hidden.
+    // Plan-included features (including KDS and WhatsApp) remain visible even before setup.
     if (item.requiredFeature && !hasFeature(item.requiredFeature)) return false;
     return hasRole(role, item.roles)
       && (item.businessTypes === null || item.businessTypes.includes(businessType));
@@ -147,6 +147,10 @@ export default function AppSidebar() {
           void fetchSubscription();
           return;
         }
+        if (boot.subscription) {
+          hydrateFromBootstrap(boot.subscription);
+        }
+        void fetchSubscription();
         if (boot.business) {
           setTablesRequired(typeof boot.business.tables_required === 'boolean' ? boot.business.tables_required : false);
           const resolvedName = boot.business.business_name || boot.business.name;
