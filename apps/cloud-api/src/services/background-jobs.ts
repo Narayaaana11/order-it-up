@@ -116,36 +116,46 @@ export async function processSingleJob(env: Env, jobId: string, job: BackgroundJ
     // Job execution hooks (idempotent by idempotencyKey)
     if (job.jobType === 'analytics.rollup') {
       const targetBranchId = job.branchId || '';
-      const today = now.slice(0, 10);
+      const targetDate = (job.createdAt || now).slice(0, 10);
       if (targetBranchId) {
-        const agg = await env.DB.prepare(
-          `SELECT COUNT(*) AS orders_count, COALESCE(SUM(grand_total), 0) AS total_revenue,
-                  COALESCE(SUM(tax_total), 0) AS total_tax, COALESCE(SUM(discount_total), 0) AS total_discount
+        await env.DB.prepare(
+          `INSERT INTO daily_branch_sales (
+             organization_id, branch_id, business_date,
+             order_count, total_sales, subtotal_total, tax_total, discount_total,
+             cash_sales, card_sales, upi_sales, other_sales, updated_at
+           )
+           SELECT
+             organization_id,
+             branch_id,
+             substr(ordered_at, 1, 10) AS business_date,
+             COUNT(id) AS order_count,
+             COALESCE(SUM(grand_total), 0) AS total_sales,
+             COALESCE(SUM(subtotal), 0) AS subtotal_total,
+             COALESCE(SUM(tax_total), 0) AS tax_total,
+             COALESCE(SUM(discount_total), 0) AS discount_total,
+             COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN grand_total ELSE 0 END), 0) AS cash_sales,
+             COALESCE(SUM(CASE WHEN payment_method = 'card' THEN grand_total ELSE 0 END), 0) AS card_sales,
+             COALESCE(SUM(CASE WHEN payment_method = 'upi' THEN grand_total ELSE 0 END), 0) AS upi_sales,
+             COALESCE(SUM(CASE WHEN payment_method NOT IN ('cash', 'card', 'upi') THEN grand_total ELSE 0 END), 0) AS other_sales,
+             ? AS updated_at
            FROM synced_orders
-           WHERE organization_id = ? AND branch_id = ? AND status != 'cancelled' AND substr(ordered_at, 1, 10) = ?`
-        ).bind(job.organizationId, targetBranchId, today).first<{ orders_count: number; total_revenue: number; total_tax: number; total_discount: number }>();
-        if (agg) {
-          await env.DB.prepare(
-            `INSERT INTO daily_sales_summary (
-               organization_id, branch_id, summary_date, orders_count, total_revenue, total_tax, total_discount, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(organization_id, branch_id, summary_date) DO UPDATE SET
-               orders_count = excluded.orders_count,
-               total_revenue = excluded.total_revenue,
-               total_tax = excluded.total_tax,
-               total_discount = excluded.total_discount,
-               updated_at = excluded.updated_at`
-          ).bind(
-            job.organizationId,
-            targetBranchId,
-            today,
-            Number(agg.orders_count || 0),
-            Number(agg.total_revenue || 0),
-            Number(agg.total_tax || 0),
-            Number(agg.total_discount || 0),
-            now,
-          ).run();
-        }
+           WHERE organization_id = ?
+             AND branch_id = ?
+             AND status != 'cancelled'
+             AND substr(ordered_at, 1, 10) = ?
+           GROUP BY organization_id, branch_id, substr(ordered_at, 1, 10)
+           ON CONFLICT(organization_id, branch_id, business_date) DO UPDATE SET
+             order_count = excluded.order_count,
+             total_sales = excluded.total_sales,
+             subtotal_total = excluded.subtotal_total,
+             tax_total = excluded.tax_total,
+             discount_total = excluded.discount_total,
+             cash_sales = excluded.cash_sales,
+             card_sales = excluded.card_sales,
+             upi_sales = excluded.upi_sales,
+             other_sales = excluded.other_sales,
+             updated_at = excluded.updated_at`
+        ).bind(now, job.organizationId, targetBranchId, targetDate).run();
       }
     } else if (job.jobType === 'webhook.notify') {
       const targetUrl = typeof job.payload?.url === 'string' ? job.payload.url.trim() : '';
