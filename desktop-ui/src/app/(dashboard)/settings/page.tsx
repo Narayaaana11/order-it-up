@@ -413,16 +413,17 @@ export default function SettingsPage() {
   useEffect(() => {
     // This is navigation state arriving from Next.js, not an async data effect.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setActiveTab(requestedTab);
+    setActiveTab(requestedTab === 'bill-generation' ? 'receipts-printers' : requestedTab);
   }, [requestedTab]);
 
   const handleSettingsTabChange = (value: string) => {
-    setActiveTab(value);
+    const normalized = value === 'bill-generation' ? 'receipts-printers' : value;
+    setActiveTab(normalized);
     const nextParams = new URLSearchParams(searchParams?.toString());
-    if (value === 'store') {
+    if (normalized === 'store') {
       nextParams.delete('tab');
     } else {
-      nextParams.set('tab', value);
+      nextParams.set('tab', normalized);
     }
     const query = nextParams.toString();
     router.replace(query ? `/settings?${query}` : '/settings');
@@ -2705,8 +2706,7 @@ export default function SettingsPage() {
               className="w-full"
               options={[
                 { value: 'store', label: t('storeDetails') },
-                { value: 'receipts-printers', label: t('tabPrinters') },
-                { value: 'bill-generation', label: 'Bill Generation' },
+                { value: 'receipts-printers', label: 'Printers & Bill Generation' },
                 { value: 'payments', label: t('paymentMethods') },
                 ...(isAdmin ? [{ value: 'appearance', label: t('tabAppearance') }] : []),
                 ...(canViewTaxConfiguration ? [{ value: 'tax', label: t('taxConfiguration') }] : []),
@@ -2736,8 +2736,7 @@ export default function SettingsPage() {
               <p className="text-[11px] font-bold uppercase tracking-widest text-gray-400">{t('navGroupGeneral')}</p>
             </div>
             <SettingsNavItem label={t('storeDetails')} value="store" active={activeTab} onClick={handleSettingsTabChange} icon={Building2} />
-            <SettingsNavItem label={t('tabPrinters')} value="receipts-printers" active={activeTab} onClick={handleSettingsTabChange} icon={Printer} />
-            <SettingsNavItem label="Bill Generation" value="bill-generation" active={activeTab} onClick={handleSettingsTabChange} icon={FileText} />
+            <SettingsNavItem label="Printers & Bill Generation" value="receipts-printers" active={activeTab} onClick={handleSettingsTabChange} icon={Printer} />
             <SettingsNavItem label={t('paymentMethods')} value="payments" active={activeTab} onClick={handleSettingsTabChange} icon={CreditCard} />
             {isAdmin && (
               <SettingsNavItem label={t('tabAppearance')} value="appearance" active={activeTab} onClick={handleSettingsTabChange} icon={SunMoon} />
@@ -4123,11 +4122,7 @@ export default function SettingsPage() {
           </div>
         </TabsContent>
 
-        {/* Printers sub-page */}
-        <TabsContent value="bill-generation">
-          <BillGenerationPanel />
-        </TabsContent>
-
+        {/* Unified Printers & Bill Generation page */}
         <TabsContent value="receipts-printers">
           <div className="pb-6 max-w-6xl space-y-6">
             <div className="space-y-6">
@@ -4450,42 +4445,6 @@ export default function SettingsPage() {
                 </div>
                 <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
                   <div className="flex-1 min-w-0">
-                    <p className="font-medium text-foreground">{t('kotPrintingEnabledToggle')}</p>
-                    <p className="text-sm text-muted-foreground">{t('kotPrintingEnabledToggleHint')}</p>
-                  </div>
-                  <Toggle value={kotPrintingEnabledSetting} onChange={(v) => { if (!savingKotPrintingEnabled) saveKotPrintingEnabled(v); }} />
-                </div>
-                <div className={`flex items-center justify-between gap-4 ${!kotPrintingEnabledSetting ? 'opacity-50' : ''}`}>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium text-foreground">{t('autoPrintKot')}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {kotPrintingEnabledSetting
-                        ? t('autoPrintKotHint')
-                        : t('autoPrintKotDisabledHint')}
-                    </p>
-                  </div>
-                  <Toggle
-                    value={printingForm.autoPrintKot && kotPrintingEnabledSetting}
-                    onChange={(v) => { if (kotPrintingEnabledSetting) setPrintingForm((p) => ({ ...p, autoPrintKot: v })); }}
-                  />
-                </div>
-                {!kdsEnabledSetting && !kotPrintingEnabledSetting && (
-                  <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-                    <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
-                    <p className="text-xs text-amber-800">
-                      {t('kitchenWorkflowBothOffNote')}
-                    </p>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium text-foreground">{t('autoPrintBill')}</p>
-                    <p className="text-sm text-muted-foreground">{t('autoPrintBillHint')}</p>
-                  </div>
-                  <Toggle value={printingForm.autoPrintBill} onChange={(v) => setPrintingForm((p) => ({ ...p, autoPrintBill: v }))} />
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex-1 min-w-0">
                     <p className="font-medium text-foreground">{t('printerUnicode')}</p>
                     <p className="text-sm text-muted-foreground">
                       {t('printerUnicodeHint')}
@@ -4632,44 +4591,8 @@ export default function SettingsPage() {
           </div>
 
             <div className="space-y-6">
-            <div className="bg-card rounded-2xl border-2 border-border p-6">
-              <div className="flex items-center gap-2 mb-4">
-                <FileText size={20} className="text-muted-foreground" />
-                <h2 className="font-bold text-foreground">{t('billTemplate')}</h2>
-              </div>
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                {billTemplateCards.map((card) => {
-                  const isSelected = isTemplateCardSelected(billForm, card);
-                  return (
-                    <button key={card.id} onClick={() => setBillForm((p) => ({ ...p, billTemplate: card.id, billTemplateSource: card.selectionSource }))}
-                      className={`text-start rounded-xl border-2 p-4 transition-all ${
-                        isSelected ? 'border-brand bg-brand/5' : 'border-border hover:border-gray-300 dark:border-border bg-card'
-                      }`}>
-                      <p className="font-semibold text-foreground mb-2 flex items-center gap-2">
-                        <span className="flex-1">{card.nameKey ? t(card.nameKey) : card.displayName}</span>
-                        {card.source === 'merchant' && card.originBadgeKey && (
-                          <span className="shrink-0 rounded-full bg-brand/10 px-2 py-0.5 text-[10px] font-medium text-brand">
-                            {t(card.originBadgeKey)}
-                          </span>
-                        )}
-                      </p>
-                      <pre className="font-mono text-[9px] leading-tight text-muted-foreground bg-muted p-2 rounded overflow-hidden mb-3 whitespace-pre">
-                        {card.preview}
-                      </pre>
-                      <p className="text-xs text-muted-foreground">
-                        {card.source === 'plugin' || card.source === 'merchant'
-                          ? card.description
-                          : card.id === 'classic'
-                            ? t('billTemplateClassicDesc')
-                            : t('billTemplateCompactDesc')}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
+              <BillGenerationPanel />
             </div>
-
-          </div>
           </div>
         </TabsContent>
 

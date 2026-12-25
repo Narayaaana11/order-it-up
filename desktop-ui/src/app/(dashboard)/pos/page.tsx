@@ -529,6 +529,9 @@ export default function POSPage() {
       if (s.bill_show_payment_qr !== undefined) {
         store.setBillShowPaymentQr(s.bill_show_payment_qr !== 'false');
       }
+      if (s.bill_show_upi_qr_on_screen !== undefined) {
+        store.setShowUpiQrOnScreen(s.bill_show_upi_qr_on_screen !== 'false');
+      }
       if (s.bill_template) {
         store.setBillTemplate(s.bill_template);
       }

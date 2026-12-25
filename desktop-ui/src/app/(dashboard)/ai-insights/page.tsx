@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import api, { isCloudApiActive } from '@/lib/api';
+import { useSubscriptionStore } from '@/store/subscription';
 import { Button } from '@/components/ui/button';
 import { AppSelect } from '@/components/ui/select';
 import {
@@ -243,7 +244,14 @@ export default function AiInsightsPage() {
     },
   ]);
 
+  const subscriptionLoaded = useSubscriptionStore((s) => s.loaded);
+  const canUseAiInsights = useSubscriptionStore((s) => s.hasFeature('aiCopilot'));
+
   const fetchInsights = async () => {
+    if (isCloudApiActive() && !canUseAiInsights) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const { data } = await api.get('/ai/insights');
@@ -436,13 +444,19 @@ export default function AiInsightsPage() {
   };
 
   useEffect(() => {
+    if (isCloudApiActive() && !subscriptionLoaded) return;
+    if (isCloudApiActive() && !canUseAiInsights) {
+      setLoading(false);
+      return;
+    }
     fetchInsights();
     fetchConfig();
     if (!isCloudApiActive()) {
       fetchBriefing();
       fetchRelease2Ops();
     }
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subscriptionLoaded, canUseAiInsights]);
 
   const handleTestConnection = async () => {
     setTestingConnection(true);

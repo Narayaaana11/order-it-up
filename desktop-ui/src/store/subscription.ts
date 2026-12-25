@@ -36,17 +36,18 @@ interface SubscriptionState {
 
 const DEFAULT_SNAPSHOT: SubscriptionSnapshot = {
   status: 'trial',
-  plan: 'pro',
+  plan: 'starter',
   billingCycle: 'monthly',
   amountMinor: null,
   isCustomBundle: false,
+  quoteNotes: null,
   trialExpiresAt: null,
   currentPeriodEnd: null,
   gracePeriodEnd: null,
   daysRemaining: 14,
   isInGracePeriod: false,
   isOperational: true,
-  entitlements: LEGACY_PLAN_ENTITLEMENTS.pro,
+  entitlements: LEGACY_PLAN_ENTITLEMENTS.starter,
 };
 
 export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
@@ -101,9 +102,8 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
 
   hasFeature: (feature: FeatureKey) => {
     const sub = get().subscription;
-    if (!sub) return true; // Permissive until initial fetch completes
+    if (!sub) return false;
     if (!sub.isOperational) return false;
-    if (!sub.isCustomBundle && sub.status === 'trial') return true;
     return Boolean(sub.entitlements[feature]);
   },
 }));

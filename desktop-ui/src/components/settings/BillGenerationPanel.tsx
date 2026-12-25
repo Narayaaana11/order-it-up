@@ -26,6 +26,7 @@ export function BillGenerationPanel() {
     billTemplate,
     printerPaperSize,
     billShowPaymentQr,
+    showUpiQrOnScreen,
     setBillingType,
     setPreorderFlowMode,
     setPlaceOrderPrintMode,
@@ -37,6 +38,7 @@ export function BillGenerationPanel() {
     setBillTemplate,
     setPrinterPaperSize,
     setBillShowPaymentQr,
+    setShowUpiQrOnScreen,
   } = usePosSettingsStore();
 
   const [mode, setMode] = useState<'postpaid' | 'prepaid'>(billingType);
@@ -50,6 +52,7 @@ export function BillGenerationPanel() {
   const [template, setTemplate] = useState<string>(billTemplate || 'classic');
   const [paperSize, setPaperSize] = useState<PaperSize>(printerPaperSize || 'thermal80');
   const [showQr, setShowQr] = useState<boolean>(billShowPaymentQr);
+  const [showQrOnScreen, setShowQrOnScreen] = useState<boolean>(showUpiQrOnScreen);
   const [previewTab, setPreviewTab] = useState<'bill' | 'kot'>('bill');
   const [saving, setSaving] = useState(false);
 
@@ -118,6 +121,11 @@ export function BillGenerationPanel() {
           setShowQr(qrVal);
           setBillShowPaymentQr(qrVal);
         }
+        if (s.bill_show_upi_qr_on_screen !== undefined) {
+          const onScreenVal = s.bill_show_upi_qr_on_screen !== 'false';
+          setShowQrOnScreen(onScreenVal);
+          setShowUpiQrOnScreen(onScreenVal);
+        }
       })
       .catch(() => {});
     return () => {
@@ -135,6 +143,7 @@ export function BillGenerationPanel() {
     setBillTemplate,
     setPrinterPaperSize,
     setBillShowPaymentQr,
+    setShowUpiQrOnScreen,
   ]);
 
   const handleSave = async () => {
@@ -152,6 +161,7 @@ export function BillGenerationPanel() {
         ['bill_template', template],
         ['paper_size', paperSize === 'thermal58' ? '58mm' : '80mm'],
         ['bill_show_payment_qr', String(showQr)],
+        ['bill_show_upi_qr_on_screen', String(showQrOnScreen)],
       ];
       await Promise.all(updates.map(([key, value]) => api.put(`/settings/${key}`, { value })));
 
@@ -166,6 +176,7 @@ export function BillGenerationPanel() {
       setBillTemplate(template);
       setPrinterPaperSize(paperSize);
       setBillShowPaymentQr(showQr);
+      setShowUpiQrOnScreen(showQrOnScreen);
 
       toast.success('Bill generation settings saved');
     } catch {
@@ -489,6 +500,24 @@ export function BillGenerationPanel() {
               type="checkbox"
               checked={showQr}
               onChange={(e) => setShowQr(e.target.checked)}
+              className="h-4 w-4 rounded border-input text-brand focus:ring-brand"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-4 p-3 rounded-lg border border-border cursor-pointer hover:bg-muted/30">
+            <div className="flex items-start gap-2.5">
+              <QrCode className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+              <div>
+                <div className="text-sm font-medium text-foreground">Show Dynamic UPI QR on Screen</div>
+                <div className="text-xs text-muted-foreground">
+                  Automatically generate and display a scannable amount-encoded UPI QR code on screen during POS checkout.
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={showQrOnScreen}
+              onChange={(e) => setShowQrOnScreen(e.target.checked)}
               className="h-4 w-4 rounded border-input text-brand focus:ring-brand"
             />
           </label>

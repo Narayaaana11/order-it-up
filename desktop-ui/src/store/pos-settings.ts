@@ -26,6 +26,7 @@ export interface PosSettingsState {
   billPrintCopies: number;
   tablesRequired: boolean;
   billShowPaymentQr: boolean;
+  showUpiQrOnScreen: boolean;
   // UI language synced from tenant on auth load with browser default fallback.
   language: Language;
   // Printer settings
@@ -99,6 +100,7 @@ export interface PosSettingsState {
   setBillPrintCopies: (copies: number) => void;
   setTablesRequired: (v: boolean) => void;
   setBillShowPaymentQr: (v: boolean) => void;
+  setShowUpiQrOnScreen: (v: boolean) => void;
   setPrinterUseUnicode: (v: boolean) => void;
   setPrinterArabicShaping: (v: boolean) => void;
   setPrinterTrimDecimals: (v: boolean) => void;
@@ -122,6 +124,7 @@ export const usePosSettingsStore = create<PosSettingsState>()(
       billPrintCopies: 1,
       tablesRequired: false,
       billShowPaymentQr: true,
+      showUpiQrOnScreen: true,
       language: 'en',
       // Printer defaults
       printerPaperSize: 'thermal58',
@@ -192,6 +195,7 @@ export const usePosSettingsStore = create<PosSettingsState>()(
       setBillPrintCopies: (copies) => set({ billPrintCopies: Math.min(3, Math.max(1, Math.trunc(copies) || 1)) }),
       setTablesRequired: (v) => set({ tablesRequired: v }),
       setBillShowPaymentQr: (v) => set({ billShowPaymentQr: v }),
+      setShowUpiQrOnScreen: (v) => set({ showUpiQrOnScreen: v }),
       setPrinterUseUnicode: (v) => set({ printerUseUnicode: v }),
       setPrinterArabicShaping: (v) => set({ printerArabicShaping: v }),
       setPrinterTrimDecimals: (v) => set({ printerTrimDecimals: v }),

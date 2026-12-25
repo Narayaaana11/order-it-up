@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useTransition } from 'react';
 import api, { isCloudApiActive, isElectronEnvironment } from '@/lib/api';
 import { useBranchStore } from '@/store/branch';
+import { useSubscriptionStore } from '@/store/subscription';
 import { AppSelect } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
@@ -79,6 +80,8 @@ export default function ReportsPage() {
   const [startDate, setStartDate] = useState(() => toLocalDateStr(new Date()));
   const [endDate, setEndDate] = useState(() => toLocalDateStr(new Date()));
   const { branches, selectedBranchId: globalBranchId, resolved: branchResolved, setSelectedBranchId: setGlobalBranchId } = useBranchStore();
+  const subscriptionLoaded = useSubscriptionStore((s) => s.loaded);
+  const canViewReports = useSubscriptionStore((s) => s.hasFeature('advancedReports'));
   const selectedBranchId = globalBranchId === 'all' ? '' : globalBranchId;
   const setSelectedBranchId = (val: string) => setGlobalBranchId(val || 'all');
 
@@ -198,12 +201,16 @@ export default function ReportsPage() {
   };
 
   useEffect(() => {
-    if (isCloudApiActive() && !branchResolved) return;
+    if (isCloudApiActive() && (!branchResolved || !subscriptionLoaded)) return;
+    if (isCloudApiActive() && !canViewReports) {
+      setLoading(false);
+      return;
+    }
     startTransition(() => {
       void fetchReports();
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startDate, endDate, selectedBranchId, branchResolved]);
+  }, [startDate, endDate, selectedBranchId, branchResolved, subscriptionLoaded, canViewReports]);
 
   // Export CSV generator
   const exportToCSV = () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { X, Wallet, ArrowLeftRight, CheckCircle2, Sparkles, User, Percent, Send, ChevronDown, Printer } from 'lucide-react';
+import { X, Wallet, ArrowLeftRight, CheckCircle2, Sparkles, User, Percent, Send, ChevronDown, Printer, QrCode } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppSelect } from '@/components/ui/select';
 import { usePrinterStore } from '@/hooks/usePrinter';
@@ -23,6 +23,7 @@ import { getDiscountInputStep, normalizeFixedDiscountValue } from '@/lib/currenc
 import { useWhatsAppReady } from '@/hooks/useWhatsAppReady';
 import { sendBillViaOTU, shareBillViaWhatsApp } from '@/lib/whatsapp-share';
 import { useAuthStore } from '@/store/auth';
+import { usePosSettingsStore } from '@/store/pos-settings';
 import { CurrencyTouchNumberPad } from '@/components/pos/TouchNumberPad';
 import {
   defaultDiscountTypeForMode,
@@ -86,6 +87,8 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
         | 'error.rateLimited',
     );
   const { currentTenant } = useAuthStore();
+  const showUpiQrOnScreen = usePosSettingsStore((s) => s.showUpiQrOnScreen);
+  const [manualShowUpiQr, setManualShowUpiQr] = useState(false);
   const isWhatsAppReady = useWhatsAppReady();
   const unitAdapter = useCurrencyUnitAdapter();
   const { toDisplay: toDisplayUnit, toStored: toStoredUnit, label: inputCurrencyLabel, step: inputCurrencyStep, formatInput } = unitAdapter;
@@ -735,6 +738,19 @@ export default function PaymentModal({ bill, currency, onClose, onPaid, onBillUp
             const upiLine = payments.find((p) => p.payment_method_id === undefined && p.method === 'upi');
             const upiAmt = toStoredUnit(parseFloat(upiLine?.amount || '0') || 0);
             if (upiAmt <= 0) return null;
+            if (!showUpiQrOnScreen && !manualShowUpiQr) {
+              return (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full justify-center gap-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                  onClick={() => setManualShowUpiQr(true)}
+                >
+                  <QrCode size={16} />
+                  Show Dynamic UPI QR ({currencyFmt(upiAmt)})
+                </Button>
+              );
+            }
             return (
               <UpiQrPaymentCard
                 upiId={storeUpiId}

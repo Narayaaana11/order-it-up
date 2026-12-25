@@ -7,6 +7,7 @@ import { getLandingUrl } from '@/lib/urls';
 import { useAuthStore } from '@/store/auth';
 import { useBranchStore } from '@/store/branch';
 import { useConnectionModeStore } from '@/store/connection-mode';
+import { useSubscriptionStore } from '@/store/subscription';
 import api, { isCloudApiActive } from '@/lib/api';
 import { useCloudRealtime } from '@/hooks/useCloudRealtime';
 import { Banknote, ChefHat, Clock, LayoutGrid, TrendingUp, ClipboardList, ArrowRight, Timer, Trophy, Tags, BarChart3, Wallet, RotateCcw, ReceiptText, Hourglass, Lock } from 'lucide-react';
@@ -221,6 +222,9 @@ export default function DashboardPage() {
   }
 
   const { selectedBranchId, resolved: branchResolved } = useBranchStore();
+  const subscriptionLoaded = useSubscriptionStore((s) => s.loaded);
+  const canViewReports = useSubscriptionStore((s) => s.hasFeature('advancedReports'));
+  const currentPlan = useSubscriptionStore((s) => s.subscription?.plan || 'starter');
   const isOnline = useConnectionModeStore((s) => s.isOnline);
   const wasOfflineRef = useRef(!isOnline);
 
@@ -252,7 +256,12 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!isOwnerOrManager) return;
-    if (isCloudApiActive() && !branchResolved) return;
+    if (isCloudApiActive() && (!branchResolved || !subscriptionLoaded)) return;
+    if (isCloudApiActive() && !canViewReports) {
+      setLoading(false);
+      setReportError(false);
+      return;
+    }
     const controller = new AbortController();
     if (isCloudApiActive()) {
       api.get('/reports/dashboard-bundle', {
@@ -335,7 +344,7 @@ export default function DashboardPage() {
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOwnerOrManager, periodMode, selectedDate, selectedMonth, reloadReports, selectedBranchId, branchResolved]);
+  }, [isOwnerOrManager, periodMode, selectedDate, selectedMonth, reloadReports, selectedBranchId, branchResolved, subscriptionLoaded, canViewReports]);
 
   // Day-close wizard lives in useCashClose + CashCloseModal; the page
   // only opens it and mounts it.
@@ -496,6 +505,55 @@ export default function DashboardPage() {
       href: '/orders',
     }] : []),
   ];
+
+  if (isCloudApiActive() && subscriptionLoaded && !canViewReports) {
+    return (
+      <div className="p-4 sm:p-6 max-w-4xl space-y-6">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h1 className="text-2xl font-bold text-foreground">{t('title')}</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              Active plan: <span className="font-semibold capitalize text-foreground">{currentPlan}</span>
+            </p>
+          </div>
+          <Link href="/pos">
+            <Button>Open POS</Button>
+          </Link>
+        </div>
+
+        <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center">
+              <Lock size={20} className="text-amber-600" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-foreground">Advanced Reports &amp; Insights are on Pro and Enterprise</h2>
+              <p className="text-sm text-muted-foreground">
+                Your current <span className="capitalize font-medium">{currentPlan}</span> plan includes core POS billing, orders, menu, customers, staff, and settings. Upgrade to unlock live sales dashboards, tax reports, and AI insights.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+            {[
+              { href: '/pos', label: 'POS Billing' },
+              { href: '/orders', label: 'Orders' },
+              { href: '/products', label: 'Menu & Items' },
+              { href: '/settings', label: 'Settings' },
+            ].map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm font-semibold text-foreground hover:bg-muted transition-colors"
+              >
+                <span>{item.label}</span>
+                <ArrowRight size={15} className="text-muted-foreground" />
+              </Link>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-2 sm:p-6">
