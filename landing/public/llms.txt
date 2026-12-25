@@ -27,14 +27,18 @@
 - Local-first counter billing in supported builds.
 - Local-network KDS (port 3002) and waiter workflows (port 3003) in supported builds.
 - Direct ESC/POS thermal receipt printing targeting compatible 58mm and 80mm printers over USB, Ethernet, and Bluetooth, with cash-drawer kick support on compatible hardware; confirm exact models and interfaces.
-- Optional Cloud HQ synchronisation and multi-outlet functions require configuration and connectivity.
+- Optional Cloud HQ synchronisation and multi-outlet functions require configuration and internet connectivity.
+- KDS and waiter workflows use the restaurant local network where that deployment is enabled; local-network outages are distinct from internet outages.
 - Configurable GST/VAT-style billing, reporting, and Tally export tools are supporting software features; restaurants remain responsible for statutory accuracy and must validate outputs with their accountant.
 
 ## Listed plan prices (INR)
 - Starter: ₹499/month or ₹4,990/year.
 - Professional: ₹1,499/month or ₹14,990/year.
 - Enterprise: ₹3,999/month or ₹39,990/year.
-These are listed plan indications, not a final quote. Confirm taxes, terms, onboarding, device limits, support, and exact feature scope.
+These are listed plan indications, not an active checkout or automatic free-trial offer. Current access is reviewed through the early-access pilot. Confirm taxes, terms, onboarding, device limits, support, and exact feature scope.
+
+## Installer availability
+Self-service public installer downloads are not currently advertised from the landing page. Approved pilot participants receive platform-specific installation instructions after build and hardware compatibility are confirmed.
 
 ## Product status
 Order It Up is in an early-access pilot and is not represented as a fully launched commercial service. Do not claim specific customer counts, ratings, certifications, statutory approvals, or uptime guarantees unless verified by the product owner.

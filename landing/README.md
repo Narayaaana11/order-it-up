@@ -1,4 +1,4 @@
-# Order It Up — Indian legal pages starter kit
+# Order It Up — Landing legal and publication readiness notes
 
 This kit contains four Next.js App Router pages:
 
@@ -21,16 +21,18 @@ If your app uses a different alias, update the imports in the four page files an
 
 ## Mandatory setup before publishing
 
-Edit `src/lib/legal-config.ts` and replace:
+Set these hosting environment variables before a production build:
 
-- `operatorLegalName`
-- `operatorDescription`
-- `correspondenceAddress`
-- `legalEmail`
-- `supportEmail`
-- optionally `phone`
+- `NEXT_PUBLIC_OIU_OPERATOR_NAME`
+- `NEXT_PUBLIC_OIU_OPERATOR_DESC`
+- `NEXT_PUBLIC_OIU_CORRESPONDENCE_ADDRESS`
+- `NEXT_PUBLIC_OIU_LEGAL_EMAIL`
+- `NEXT_PUBLIC_OIU_SUPPORT_EMAIL`
+- optionally `NEXT_PUBLIC_OIU_SUPPORT_PHONE`
 
-Do not publish the bracketed placeholders. Identify the actual person or existing entity responsible for the pilot. Do not claim an incorporated company, CIN, GSTIN, FSSAI approval, security certification or registration that does not exist.
+These are public disclosures and will be rendered in the legal pages. Identify the actual individual or existing legal entity responsible for the pilot, provide a valid correspondence address, and use monitored contact emails. Do not claim an incorporated company, CIN, GSTIN, FSSAI approval, security certification or registration that does not exist.
+
+The `npm run build` and `npm run export` commands run `scripts/check-public-readiness.mjs` first and fail when required legal details are missing or appear to be placeholders. For a local-only visual preview, you may set `OIU_ALLOW_INCOMPLETE_LEGAL_CONFIG=1`; this override is rejected in CI and Cloudflare Pages builds. Do not use it for deployment.
 
 ## Critical deployment-specific privacy work
 

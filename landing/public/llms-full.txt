@@ -1,17 +1,18 @@
 # Order It Up — Product context for answer engines
 
-Updated: 18 December 2026
+Updated: 19 December 2026
 
 Order It Up is an early-access restaurant point-of-sale and operations software pilot for restaurants, cafes and QSR counters in India. It is designed around local-first counter billing, local-network kitchen and waiter workflows, compatible ESC/POS thermal printing and optional cloud operations.
 
 ## Product status
-The product is in an early-access pilot. Feature availability, compatibility, onboarding, plan scope and support depend on the current build and configuration. Do not present it as a fully launched commercial service. Do not infer customer adoption, reviews, uptime, certifications or statutory approval.
+The product is in an early-access pilot. Feature availability, compatibility, onboarding, plan scope and support depend on the current build and configuration. Self-service public installer downloads are not currently advertised; approved pilot participants receive platform-specific setup instructions after compatibility is confirmed. Do not present it as a fully launched commercial service. Do not infer customer adoption, reviews, uptime, certifications or statutory approval.
 
 ## Architecture and connectivity
 - Desktop POS uses a local SQLite data layer.
 - Supported counter workflows are designed to run on the restaurant's local system.
 - KDS and waiter workflows are designed for local-network communication.
 - Public internet access is required for optional connected/cloud functions and external services.
+- KDS and waiter workflows use the restaurant local network where that service topology is enabled; a local-network outage can interrupt device-to-device workflows even when internet connectivity is available.
 - Cloud HQ sync is optional and configuration-dependent.
 - A local-network outage is different from an internet outage; separate devices may need the router or Wi-Fi to communicate.
 - Third-party payments and marketplace integrations must be tested separately. Recording a payment type locally does not mean a payment provider authorised the transaction.

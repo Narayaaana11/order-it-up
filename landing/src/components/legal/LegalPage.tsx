@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { legalConfig } from "@/lib/legal-config";
+import { isLegalConfigComplete, legalConfig } from "@/lib/legal-config";
 import { getBreadcrumbSchema } from "@/lib/seo";
 import JsonLd from "@/components/JsonLd";
 
@@ -40,16 +40,22 @@ export function LegalPage({ title, description, path, children }: LegalPageProps
           </div>
         </div>
 
+        {!isLegalConfigComplete() && (
+          <div role="alert" className="mb-8 rounded-xl border border-amber-700/60 bg-amber-950/40 p-4 text-sm leading-6 text-amber-200">
+            Publication blocked: the legal operator identity, correspondence address and verified contact emails have not all been configured. This preview is not ready to serve as the final public legal notice.
+          </div>
+        )}
+
         <article className="legal-content space-y-8 text-sm leading-7 text-neutral-300 sm:text-[15px]">
           {children}
         </article>
 
         <div className="mt-14 border-t border-neutral-800 pt-7 text-xs leading-6 text-neutral-500">
           <p className="font-semibold text-neutral-300">Operator details</p>
-          <p className="mt-2">{legalConfig.operatorLegalName}</p>
-          {legalConfig.correspondenceAddress ? <p>{legalConfig.correspondenceAddress}</p> : null}
-          <p>Legal and privacy contact: {legalConfig.legalEmail}</p>
-          <p>Support: {legalConfig.supportEmail}</p>
+          <p className="mt-2">{legalConfig.operatorLegalName || "Not configured"}</p>
+          <p>{legalConfig.correspondenceAddress || "Correspondence address not configured"}</p>
+          <p>Legal and privacy contact: {legalConfig.legalEmail || "Not configured"}</p>
+          <p>Support: {legalConfig.supportEmail || "Not configured"}</p>
           {legalConfig.phone ? <p>Phone: {legalConfig.phone}</p> : null}
           <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2">
             <Link className="hover:text-orange-400" href="/legal/terms">Terms</Link>

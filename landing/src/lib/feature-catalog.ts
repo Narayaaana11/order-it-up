@@ -293,7 +293,7 @@ export const CANONICAL_PLAN_PRICING: Record<PlanCode, CanonicalPlanDefinition> =
     monthly: 1499,
     yearly: 14990,
     popular: true,
-    ctaText: 'Start 14-Day Free Trial',
+    ctaText: 'Request Pilot Access',
   },
   enterprise: {
     id: 'enterprise',
